@@ -1,0 +1,44 @@
+<section id="editor" class="deck" aria-label="Montage">
+<div class="editBar">
+<h2>Montage</h2>
+<input type="text" id="mixTitle" aria-label="Montage title">
+<div class="grow"></div>
+<button id="undo">Undo</button><button id="redo">Redo</button>
+<input type="file" id="openFile" accept=".json,application/json" hidden>
+<button id="openEdit">Open list</button>
+<a id="saveEdit" download="montage.json">Save list</a>
+<a id="saveMix" download="montage-preview.wav">Preview WAV</a>
+</div>
+<div class="editTransport">
+<audio id="mixAudio" preload="auto"></audio>
+<button id="mixPlay">Play mix</button>
+<button id="mixLoop" aria-label="Loop mix" title="Loop mix" aria-pressed="false"><svg><use href="#i-loop"/></svg></button>
+<span id="mixClock"></span>
+<span class="grow"></span>
+<span id="mixOrigin"></span>
+</div>
+<div id="mixStrip" tabindex="0" role="slider" aria-label="Montage position in samples" aria-valuemin="0">
+<canvas id="mixWave"></canvas><div id="mixHead"></div>
+</div>
+<nav id="clipList" aria-label="Select a clip"></nav>
+<div class="editControls">
+<div class="editTools">
+<b id="clipName"></b>
+<button id="moveEarlier" aria-label="Move earlier" title="Move earlier"><svg><use href="#i-left"/></svg></button>
+<button id="moveLater" aria-label="Move later" title="Move later"><svg><use href="#i-right"/></svg></button>
+<button id="duplicate">Duplicate</button>
+<button id="removeClip">Remove</button>
+</div>
+<div class="editFields">
+<label>Gain / 1000<input id="gain" type="number" min="0" max="1000"></label>
+<label>Fade in<input id="fade_in" type="number" min="0"></label>
+<label>Fade out<input id="fade_out" type="number" min="0"></label>
+<label>Overlap<input id="join" type="number" min="0"></label>
+<button id="reverse" aria-pressed="false">Reverse</button>
+</div>
+</div>
+<div class="editFoot">
+<span id="editMessage" role="status">Drag over the source to add or replace a clip.</span>
+<span id="mixInfo"></span>
+</div>
+</section>

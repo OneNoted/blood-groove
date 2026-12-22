@@ -1,0 +1,61 @@
+.hero{padding-block:18px;gap:18px}
+#sleeve,#coverButton{width:84px;height:84px}
+h1{font-size:clamp(29px,3vw,42px);margin:3px 0}
+#timeline{height:clamp(160px,24vh,240px)}
+#editor{margin-top:16px;overflow:hidden}
+.editBar,.editTransport,.editTools,.editFields,.editControls,.editFoot{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.editBar,.editTransport,.editControls,.editFoot{padding:10px 20px}
+.editBar{border-bottom:1px solid var(--line)}
+#mixTitle{flex:1;min-width:120px;max-width:400px;margin-left:10px;color:var(--ink);font:500 15px system-ui}
+#editor input{border-radius:5px;border:1px solid var(--line);background:#101618;color:var(--ink);padding:7px 8px}
+#saveEdit,#appendClip{background:var(--teal);color:#08241c}
+#saveEdit:hover,#appendClip:hover{background:#c9f8e1}
+.editTransport{padding-block:8px}
+#mixClock,#mixOrigin,.editFoot{font:12px var(--mono);color:var(--muted)}
+#mixClock{color:var(--ink)}
+#mixPlay{border:1px solid var(--teal);color:var(--teal);min-width:102px}
+#mixStrip{height:96px;position:relative;cursor:crosshair;margin-inline:20px;touch-action:none}
+#mixStrip:focus-visible{outline:2px solid var(--gold)}
+#mixWave{width:100%;height:100%;display:block}
+#mixHead{width:2px;height:100%;background:#fff;position:absolute;left:0;top:0;pointer-events:none}
+#clipList{display:flex;gap:7px;overflow-x:auto;padding:9px 20px 11px;scrollbar-color:#586769 transparent}
+#clipList button{padding:0 12px;color:#c2d0cb;background:#111719;height:34px;gap:10px;font:12px var(--mono)}
+#clipList b{color:var(--teal)}
+#clipList button[aria-current=true]{border-color:var(--gold);background:#ffad6810;color:#ffce9d}
+#clipList button[aria-current=true] b{color:var(--gold)}
+#clipList button:hover{background:#324045}
+.editControls,.editFoot{justify-content:space-between;border-top:1px solid var(--line)}
+.editControls{gap:15px}
+.editFields{align-items:flex-end;gap:12px}
+.editFields label{display:flex;flex-direction:column;gap:3px;font-size:12px;color:var(--muted)}
+.editFields input{font:13px var(--mono);width:105px;appearance:textfield}
+#clipName{margin-right:5px;font:600 14px system-ui;color:var(--gold)}
+#editor button[aria-pressed=true]{color:var(--gold);background:#ffac6817}
+#reverse,.editTools button,#replaceClip{border-color:var(--line)}
+.editTools svg{width:14px}
+.editFoot{line-height:1.55}
+#editMessage{color:var(--teal);font:13px system-ui}
+#editMessage[data-error=true]{color:#ffb496}
+#mixInfo{font-size:11px}
+@media(max-width:850px){
+.editBar,.editTransport,.editControls,.editFoot,#clipList{padding-inline:12px}
+#mixStrip{margin-inline:12px}
+.editTools,.editFields,.selectionBar{gap:6px}
+#mixTitle{margin:0}
+.editBar .grow{display:none}
+.editFields label{flex:1;min-width:78px}
+.editFields input{width:100%;min-width:0}
+.editTools button,.editBar button,.editBar a,.selectionBar button{padding-inline:6px}
+#clipName{flex-basis:100%}
+}
+@media(max-width:520px){
+#sleeve,#coverButton{width:64px;height:64px}
+#mixOrigin{flex-basis:100%}
+.editBar h2{width:100%}
+#mixTitle{flex-basis:100%}
+.editBar,.editTools{gap:5px}
+.editFields{display:grid;grid-template-columns:1fr 1fr;width:100%}
+.editFields label{min-width:0}
+.editBar button,.editBar a{font-size:12px}
+}
+#clipList{position:relative}

@@ -88,3 +88,6 @@ run = "python3 tools/check_salvage.py"
 
 [tasks.test-reconcile]
 run = "python3 tools/check_reconcile.py"
+
+[tasks.test-review]
+run = "python3 tools/check_review.py"

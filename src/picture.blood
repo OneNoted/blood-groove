@@ -1,0 +1,101 @@
+namespace groove
+
+struct Picture {
+    index: u64 = 0,
+    block: u64 = 0,
+    kind: u64,
+    role: str = "",
+    media: str,
+    description: str,
+    width: u64,
+    height: u64,
+    depth: u64,
+    colors: u64,
+    offset: u64 = 0,
+    length: u64 = 0,
+    linked: bool = false,
+}
+
+fn be32(bytes: [u8], at: u64) -> u64 {
+    be16(bytes,at)*65536+be16(bytes,at+2)
+}
+
+fn picture_role(kind: u64) -> str {
+    let names = [
+        "Other","PNG file icon","File icon","Front cover","Back cover","Liner notes","Media label",
+        "Lead artist","Artist","Conductor","Ensemble","Composer","Lyricist","Recording location",
+        "Recording session","Performance","Film still","Brightly colored fish","Illustration","Artist logo","Publisher logo",
+    ]
+    if kind < names.len() { names[kind] } else { "Reserved" }
+}
+
+fn picture_string(bytes: [u8], mut at: u64, media: bool) -> str fails { Invalid } {
+    if at+4 > bytes.len() { fail Invalid { why: "missing picture string length" } }
+    let count = be32(bytes,at)
+    let begin = at+4
+    at = begin+count
+    if at > bytes.len() { fail Invalid { why: "picture string exceeds metadata block" } }
+    if media {
+        for b in bytes[begin..at] {
+            if b < 32 || b > 126 { fail Invalid { why: "picture media type must be printable ASCII" } }
+        }
+    }
+    std.text.from_utf8_slice(bytes[begin..at]) ?? fail Invalid { why: "invalid UTF-8 picture description" }
+}
+
+fn read_picture(bytes: [u8], base: u64) -> Picture fails { Invalid } {
+    if bytes.len() < 32 { fail Invalid { why: "incomplete picture descriptor" } }
+    let kind = be32(bytes,0)
+    let at = 4u64
+    let media = picture_string(bytes,mut at,true)?
+    let description = picture_string(bytes,mut at,false)?
+    if at+20 > bytes.len() || at+20+be32(bytes,at+16) != bytes.len() {
+        fail Invalid { why: "picture payload length disagrees with block" }
+    }
+    Picture {
+        kind: kind, role: picture_role(kind), media: media, description: description,
+        width: be32(bytes,at), height: be32(bytes,at+4), depth: be32(bytes,at+8), colors: be32(bytes,at+12),
+        offset: base+at+20, length: be32(bytes,at+16), linked: media == "-->",
+    }
+}
+
+fn pictures(bytes: [u8], meta: Metadata) -> Vec<Picture> fails { Invalid } {
+    let images: Vec<Picture> = []
+    let icons: Map<u64,bool> = Map.new()
+    for i in 0..meta.blocks.len() {
+        let block = meta.blocks[i]
+        if block.kind != 6 { continue }
+        let start = block.offset+4
+        let p = read_picture(bytes[start..start+block.length],start)?
+        if p.kind == 1 || p.kind == 2 {
+            if icons.contains(p.kind) { fail Invalid { why: "duplicate FLAC icon role" } }
+            icons.insert(p.kind,true)
+        }
+        p.block = i
+        p.index = images.len()
+        images.push(p)
+    }
+    images
+}
+
+fn picture_body(p: Picture, data: [u8]) -> Vec<u8> fails { Invalid } {
+    if 32+p.media.len()+p.description.len()+data.len() > 16777215 { fail Invalid { why: "picture exceeds FLAC metadata limit" } }
+    let bytes: Vec<u8> = []
+    put_be(mut bytes,p.kind,4)
+    for value in [p.media,p.description] {
+        put_be(mut bytes,value.len(),4)
+        bytes.push_str(value)
+    }
+    for value in [p.width,p.height,p.depth,p.colors,data.len()] { put_be(mut bytes,value,4) }
+    bytes.push_bytes(data)
+    bytes
+}
+
+fn picture_text(items: Vec<Picture>) -> str {
+    let text = std.text.to_bytes("Index\tRole\tMedia\tPixels\tBytes\tDescription\n")
+    for p in items {
+        let media = if p.linked { "Link" } else { p.media }
+        text.push_str("${p.index}\t${p.role}\t$media\t${p.width}×${p.height}\t${p.length}\t${printable(p.description)}\n")
+    }
+    std.text.from_utf8_slice(text.view_of()) ?? ""
+}

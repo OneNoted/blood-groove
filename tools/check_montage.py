@@ -1,4 +1,6 @@
 import json
+import random
+import struct
 import wave
 from fractions import Fraction
 
@@ -104,7 +106,34 @@ def extremes(channels, bits):
     render(source, recipe, raw, channels, bits)
 
 
+def fractional_dissolves():
+    rng = random.Random(8908)
+    values = [750, -750, 100, -100, -(2**31), 2**31 - 1]
+    values += [rng.randrange(-(2**31), 2**31) for _ in range(506)]
+    raw = struct.pack("<512i", *values)
+    source = ROOT / "quantization.wav"
+    with wave.open(str(source), "wb") as stream:
+        stream.setparams((1, 4, 48000, 512, "NONE", ""))
+        stream.writeframes(raw)
+    cuts = [dict(start=0, end=2, gain=18), dict(start=2, end=4, gain=145)]
+    free = 0
+    while len(cuts) < 256:
+        length = rng.randrange(3, 96)
+        join = rng.randint(0, min(free, length))
+        head = rng.randint(0, length)
+        tail = rng.randint(0, length - head)
+        start = rng.randrange(512 - length)
+        cuts.append(dict(start=start, end=start + length, join=join,
+                         fade_in=head, fade_out=tail, gain=rng.randint(0, 1000),
+                         reverse=rng.choice([True, False])))
+        free = length - join
+    recipe = dict(version=1, title="Half samples", rate=48000, samples=512,
+                  region=dict(start=0, end=512), cuts=cuts)
+    render(source, recipe, raw, 1, 32)
+
+
 if __name__ == "__main__":
+    fractional_dissolves()
     music()
     for case in [(1, 8), (6, 24), (2, 32)]:
         extremes(*case)

@@ -57,6 +57,12 @@ Each clip plays once. The second clip above starts at output sample 46800 and pl
 
 A [slice](releases/v0.26.0.md) uses output positions and returns another list. Both trim and split reject boundaries inside a fade or overlap to keep surviving samples unchanged. Use a straight cut on a rendered master to extract such a region.
 
+## Rounding
+
+For integer rendering, Groove multiplies the signed sample by its thousandths gain and exact linear fade ratio. Overlapping values combine with complementary weights before rounding once to the nearest integer. Exact half samples round away from zero. For example, 750 at a gain of 18 produces 14. The same calculation runs in the browser at preview depth.
+
+The intermediate products fit in 64 bits because each clip spans at most four million samples, and the largest signed magnitude is 2³¹. The mixer separates whole units and remainders before applying the overlap weights. This avoids multiplying two long fade lengths by a sample at full scale. Older floating-point renders can differ by one count at ties.
+
 ## Limits
 
 The editor previews four million interleaved source samples across one or two channels. For longer sources choose a shorter range before you begin. Native montage accepts sixteen million interleaved samples across all source channels. Both allow up to 256 clips and four million output samples per channel. For whole albums, consider [assembly](releases/v0.6.0.md) or an [album manifest](albums.md).

@@ -1,0 +1,15 @@
+{
+  "version": 1,
+  "title": "Turning Glass",
+  "rate": 24000,
+  "samples": 384000,
+  "region": {"start": 0, "end": 384000},
+  "cuts": [
+    {"start": 0, "end": 48000, "fade_in": 480, "gain": 900},
+    {"start": 144000, "end": 198000, "reverse": true, "join": 6000, "gain": 720},
+    {"start": 186000, "end": 240000, "join": 6000},
+    {"start": 236000, "end": 264000, "join": 4000, "gain": 950},
+    {"start": 236000, "end": 264000, "join": 4000, "reverse": true, "gain": 870},
+    {"start": 282000, "end": 384000, "join": 6000, "fade_out": 2400}
+  ]
+}

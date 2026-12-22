@@ -1,0 +1,56 @@
+namespace groove
+
+struct NoteSpan {
+    start: u64,
+    end: u64,
+    frames: u64,
+    name: str,
+    midi: i64,
+    cents: f64,
+    spread: f64,
+    clarity: f64,
+}
+
+fn point_start(frames: [PitchFrame], index: u64) -> u64 {
+    if index == 0 { return frames[0].start }
+    if index == frames.len() { return frames[index-1].end }
+    (frames[index-1].center+frames[index].center)/2
+}
+
+fn note_spans(frames: [PitchFrame], minimum: u64) -> Vec<NoteSpan> {
+    let spans: Vec<NoteSpan> = []
+    let i = 0u64
+    while i < frames.len() {
+        if frames[i].note is .Some(target) {
+            let start = point_start(frames,i)
+            let mean = 0.0
+            let m2 = 0.0
+            let quality = 0.0
+            let j = i
+            while j < frames.len() {
+                if frames[j].note is .Some(current) {
+                    let cents = (current.midi-target.midi).to_f64()*100.0+current.cents
+                    if cents.abs() > 60.0 { break }
+                    let right = point_start(frames,j+1)
+                    let weight = (right-point_start(frames,j)).to_f64()
+                    let delta = cents-mean
+                    mean += delta*weight/(right-start).to_f64()
+                    m2 += weight*delta*(cents-mean)
+                    quality += weight*frames[j].clarity
+                    j += 1
+                } else { break }
+            }
+            if j-i >= minimum {
+                let end = point_start(frames,j)
+                let duration = (end-start).to_f64()
+                spans.push(NoteSpan {
+                    start: start, end: end, frames: j-i, name: target.name, midi: target.midi,
+                    cents: mean, spread: if m2 > 0.0 { (m2/duration).sqrt() } else { 0.0 },
+                    clarity: quality/duration,
+                })
+            }
+            i = j
+        } else { i += 1 }
+    }
+    spans
+}

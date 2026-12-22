@@ -1,0 +1,76 @@
+namespace groove
+
+fn test_recovery(bytes: Vec<u8>) -> RecoveryReport fails { Invalid } {
+    let meta = metadata(bytes.view_of())?
+    let scan = recovery_start(meta,bytes.len())?
+    scan.cursor.base = 0
+    scan.cursor.consumed = meta.audio
+    scan.cursor.bytes = bytes
+    while recovery_buffer(mut scan,meta,true)? is .Some {}
+    recovery_end(scan,meta)?
+}
+
+test "bad CRC, lost header and missing tail occupy different sample spans" {
+    let raw = test_track(false)
+    raw[55] = raw[55]^1u8
+    let a = test_recovery(raw)?
+    assert a.frames == 1 && a.intact == 7 && a.missing == 16 && a.skipped == 15
+    assert a.damage[0].start == 0 && a.damage[0].end == 16 && a.damage[0].reason.contains("CRC")
+    raw = test_track(false)
+    raw[57] = 0u8
+    let b = test_recovery(raw)?
+    assert b.intact == 16 && b.damage[0].start_byte == 57 && b.damage[0].end_byte == 72
+    let tail: Vec<u8> = []
+    tail.push_bytes(raw[0..57])
+    let c = test_recovery(tail)?
+    assert c.skipped == 0 && c.missing == 7 && c.damage[0].end == 23
+}
+
+test "extra bytes or duplicate packets cause no loss of decoded samples" {
+    let raw = test_track(true)
+    let mixed: Vec<u8> = []
+    mixed.push_bytes(raw[0..57])
+    mixed.push_bytes(raw[42..57])
+    mixed.push(99u8)
+    mixed.push_bytes(raw[57..72])
+    mixed.push(255u8)
+    let r = test_recovery(mixed)?
+    assert r.intact == 23 && r.missing == 0 && r.skipped == 17
+    assert r.damage.len() == 2 && r.damage[0].start == 16 && r.damage[0].end == 16
+    assert r.damage[1].start == 23
+}
+
+test "scanning leaves a partial sync for the next positioned read" {
+    let v = test_track(true)
+    let meta = metadata(v.view_of())?
+    meta.seek.points.push(SeekPoint { offset: 0, count: 16, sample: 0 })
+    meta.seek.points.push(SeekPoint { offset: 10, count: 7, sample: 16 })
+    let scan = recovery_start(meta,v.len())?
+    scan.cursor.bytes.push_bytes(v[42..58])
+    assert recovery_buffer(mut scan,meta,false)? is .Some
+    assert recovery_buffer(mut scan,meta,false)? is .None
+    assert scan.cursor.consumed == 15
+    scan.cursor.bytes.push_bytes(v[58..72])
+    assert recovery_buffer(mut scan,meta,true)? is .Some
+    assert recovery_end(scan,meta)?.stale_seek == 1
+}
+
+test "declared timeline and exact ledger lengths are mandatory" {
+    let v = test_track(false)
+    let meta = metadata(v.view_of())?
+    let scan = recovery_start(meta,v.len())?
+    let rejected = try { recovery_end(scan,meta)?; false } catch { Invalid { .. } => true }
+    assert rejected
+    meta.info.total = 0
+    rejected = try { recovery_start(meta,v.len())?; false } catch { Invalid { .. } => true }
+    assert rejected
+}
+
+test "damage inside an intact outer frame is never inferred from sync-like PCM" {
+    let raw = test_nested_audio()
+    let intact = test_recovery(raw)?
+    assert intact.damage.len() == 0 && intact.frames == 2
+    raw[86] = raw[86]^1u8
+    let damaged = test_recovery(raw)?
+    assert damaged.missing == 16 && damaged.skipped == 45 && damaged.frames == 1
+}

@@ -1,0 +1,25 @@
+namespace groove
+
+fn recovery_text(r: RecoveryReport) -> str {
+    let text = std.text.to_bytes("${r.frames} intact frames · ${r.intact}/${r.total} samples · ${r.rate} Hz\n")
+    text.push_str("${r.missing} missing samples · ${r.skipped} skipped bytes · ${r.stale_seek} stale seek points\n")
+    if r.damage.len() > 0 { text.push_str("First byte\tEnd byte\tFirst sample\tEnd sample\tMissing\tReason\n") }
+    for gap in r.damage {
+        text.push_str("${gap.start_byte}\t${gap.end_byte}\t${gap.start}\t${gap.end}\t${gap.end-gap.start}\t${gap.reason}\n")
+    }
+    std.text.from_utf8_slice(text.view_of()) ?? ""
+}
+
+fn recovery_plan(path: str, args: Vec<str>) -> str needs { std.sys.Fs } fails { Invalid, std.sys.IoError } {
+    if path == "" || args.len() > 1 || (args.len() == 1 && args[0] != "--json") {
+        fail Invalid { why: "usage: groove salvage-plan INPUT.flac [--json]" }
+    }
+    let size = regular_size(path)?
+    let fd = std.sys.Fs.open(path,std.sys.OpenHow.Read)?
+    defer { let _ = try std.sys.Fs.close(move fd) }
+    let meta = metadata(read_prefix(fd,size)?.view_of())?
+    let state = recovery_start(meta,size)?
+    while recover_next(fd,mut state,meta)? is .Some {}
+    let report = recovery_end(state,meta)?
+    if args.len() != 0 { "${std.json.encode(report)}\n" } else { recovery_text(report) }
+}

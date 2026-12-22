@@ -15,7 +15,7 @@ fn out(text: str) needs { std.sys.Stdio } fails { std.sys.IoError } {
 
 fn usage() -> str {
     let text = std.text.to_bytes("Groove · lossless audio tools\n\n")
-    for command in ["info","stats","verify"] {
+    for command in ["info","stats","verify","salvage-plan"] {
         text.push_str("  groove $command FILE [--json]\n")
     }
     for command in ["frames","inspect"] { text.push_str("  groove $command FILE [--range START END] [--json]\n") }
@@ -183,6 +183,7 @@ fn run() needs { std.sys.Fs, std.sys.Stdio, std.sys.Env } fails { Invalid, Diffe
         else { out(location_text(result))? }
         return
     }
+    if command == "salvage-plan" { out(recovery_plan(path,arguments(2))?)?; return }
     if command == "stats" || command == "verify" {
         if path == "" || (mode != "" && mode != "--json") || (std.sys.Env.arg(3) ?? "") != "" {
             fail Invalid { why: "usage: groove $command INPUT.flac [--json]" }

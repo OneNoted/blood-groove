@@ -37,3 +37,32 @@ test "packet decoder consumes exactly the two coded channels" {
     let bad = try { decode_packet(v.view_of(),report.info,short)?; false } catch { Invalid { .. } => true }
     assert bad
 }
+
+test "exact range spans a frame boundary in a stream with unknown length" {
+    let v = test_track(false)
+    v[25] = 0u8
+    let bytes = decode_wave(v.view_of(),13,18)?
+    let w = wave(bytes.view_of())?
+    assert w.total == 5 && w.rate == 44100 && bytes.len() == 64
+    let a = pcm_read(bytes.view_of(),w,0,w.total)?
+    assert a.channels[0][4] == -8i64 && a.channels[1][0] == 0i64
+    let whole = decode_wave(v.view_of(),0,0)?
+    assert wave(whole.view_of())?.total == 23
+    let bad = try { decode_wave(v.view_of(),0,24)?; false } catch { Invalid { .. } => true }
+    assert bad
+}
+
+test "case-insensitive layout tags and invalid masks" {
+    let tags = Comments { fields: [TagField { name: "WaveFormatExtensible_CHANNEL_mask", value: "0X060f" }] }
+    assert speaker_mask(tags)? == 1551
+    tags.fields[0].value = "0x0z"
+    let bad = try { speaker_mask(tags)?; false } catch { Invalid { .. } => true }
+    assert bad
+}
+
+test "invalid range syntax fails before creating a wave" {
+    for pair in [["1",""],["","1"],["-1","12"],["3","3"],["10","2"],["0","0"]] {
+        let bad = try { decode_range(pair[0],pair[1])?; false } catch { Invalid { .. } => true }
+        assert bad
+    }
+}

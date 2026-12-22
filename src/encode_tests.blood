@@ -1,0 +1,49 @@
+namespace groove
+
+fn test_recording(count: u64) -> Vec<u8> fails { Invalid } {
+    let w = pcm_format(8000,2,16,0,count)?
+    let result = wave_header(w)
+    for i in 0..count {
+        put_le(mut result,i&65535,2)
+        put_le(mut result,65535-(i&65535),2)
+    }
+    result
+}
+
+test "serialize a multi-frame track with repeated fields and a short tail" {
+    let source = test_recording(1031)?
+    let tags = Comments { vendor: "Groove", fields: [tag_field("ARTIST=Béla")?,tag_field("ARTIST=Jae")?] }
+    let raw = encode_wave(source.view_of(),EncodeOptions { block: 256, interval: 450, tags: tags })?
+    let meta = metadata(raw.view_of())?
+    assert meta.info.total == 1031 && meta.info.max_block == 256 && meta.info.min_block == 256
+    assert meta.info.md5 == "00000000000000000000000000000000"
+    assert meta.comments.fields.len() == 2 && meta.comments.fields[0].value == "Béla"
+    let rows = packets(raw.view_of(),meta)?
+    assert rows.len() == 5 && rows[4].count == 7
+    assert meta.info.min_frame == rows[4].length && meta.info.max_frame == rows[0].length
+    assert meta.seek.points.len() == 3 && meta.seek.points[1].sample == 256 && meta.seek.points[2].sample == 768
+    let decoded = decode_wave(raw.view_of(),0,0)?
+    assert std.bytes.eq(source.view_of(),decoded.view_of())
+}
+
+test "a custom channel layout survives WAVE to FLAC to WAVE" {
+    let w = pcm_format(48000,2,24,48,1)?
+    let source = wave_header(w)
+    for i in 0..6 { source.push(i.to_u8()) }
+    let raw = encode_wave(source.view_of(),EncodeOptions { interval: 0 })?
+    let report = metadata(raw.view_of())?
+    assert speaker_mask(report.comments)? == 48 && report.seek.points.len() == 0
+    assert std.bytes.eq(decode_wave(raw.view_of(),0,0)?.view_of(),source.view_of())
+}
+
+test "empty audio, wrong mask and out-of-range block length are rejected" {
+    let source = test_recording(0)?
+    let bad = try { encode_wave(source.view_of(),EncodeOptions {})?; false } catch { Invalid { .. } => true }
+    assert bad
+    source = test_recording(1)?
+    bad = try { encode_wave(source.view_of(),EncodeOptions { block: 2 })?; false } catch { Invalid { .. } => true }
+    assert bad
+    let tags = Comments { fields: [tag_field("WAVEFORMATEXTENSIBLE_CHANNEL_MASK=0x40")?] }
+    bad = try { encode_wave(source.view_of(),EncodeOptions { tags: tags })?; false } catch { Invalid { .. } => true }
+    assert bad
+}

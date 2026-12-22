@@ -1,0 +1,69 @@
+namespace groove
+
+fn write_block(mut dest: Vec<u8>, kind: u64, body: [u8], last: bool) fails { Invalid } {
+    if kind >= 127 || body.len() > 16777215 { fail Invalid { why: "unsupported FLAC metadata size or type" } }
+    dest.push(if last { (kind+128).to_u8() } else { kind.to_u8() })
+    put_be(mut dest,body.len(),3)
+    dest.push_bytes(body)
+}
+
+fn stream_body(info: StreamInfo) -> Vec<u8> {
+    let dest: Vec<u8> = []
+    put_be(mut dest,info.min_block,2)
+    put_be(mut dest,info.max_block,2)
+    put_be(mut dest,info.min_frame,3)
+    put_be(mut dest,info.max_frame,3)
+    let summary = (info.rate << 44)|((info.channels-1) << 41)|((info.bits-1) << 36)|info.total
+    put_be(mut dest,summary,8)
+    for i in 0..16 { dest.push(0u8) }
+    dest
+}
+
+fn comment_body(tags: Comments) -> Vec<u8> fails { Invalid } {
+    let dest: Vec<u8> = []
+    put_le(mut dest,tags.vendor.len(),4)
+    dest.push_str(tags.vendor)
+    if tags.fields.len() > 100000 { fail Invalid { why: "too many comments" } }
+    put_le(mut dest,tags.fields.len(),4)
+    for field in tags.fields {
+        let text = "${field.name}=${field.value}"
+        let parsed = tag_field(text)?
+        if parsed.name != field.name { fail Invalid { why: "comment name contains =" } }
+        put_le(mut dest,text.len(),4)
+        dest.push_str(text)
+    }
+    dest
+}
+
+fn seek_body(points: Vec<SeekPoint>) -> Vec<u8> {
+    let dest: Vec<u8> = []
+    for p in points {
+        put_be(mut dest,p.sample,8)
+        put_be(mut dest,p.offset,8)
+        put_be(mut dest,p.count,2)
+    }
+    dest
+}
+
+fn channel_tags(w: Wave, tags: Comments) -> Comments fails { Invalid } {
+    let output = tags
+    for field in tags.fields {
+        if field.name.to_ascii_lowercase() == "waveformatextensible_channel_mask" { fail Invalid { why: "channel mask is derived from the WAVE input" } }
+    }
+    if w.mask != 0 && w.mask != default_mask(w.channels) {
+        if w.mask.count_ones() != w.channels { fail Invalid { why: "invalid channel mask" } }
+        let bytes: Vec<u8> = []
+        put_be(mut bytes,w.mask,4)
+        let mask = std.enc.hex_str(bytes.view_of())
+        output.fields.push(TagField { name: "WAVEFORMATEXTENSIBLE_CHANNEL_MASK", value: "0x$mask" })
+    }
+    output
+}
+
+fn flac_prefix(info: StreamInfo, points: Vec<SeekPoint>, tags: Comments) -> Vec<u8> fails { Invalid } {
+    let dest = std.text.to_bytes("fLaC")
+    write_block(mut dest,0,stream_body(info).view_of(),false)?
+    if points.len() != 0 { write_block(mut dest,3,seek_body(points).view_of(),false)? }
+    write_block(mut dest,4,comment_body(tags)?.view_of(),true)?
+    dest
+}

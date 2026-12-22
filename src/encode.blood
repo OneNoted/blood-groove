@@ -1,0 +1,41 @@
+namespace groove
+
+struct EncodeOptions {
+    block: u64 = 4096,
+    interval: u64 = 441000,
+    tags: Comments = Comments { vendor: "Groove" },
+}
+
+fn encode_wave(data: [u8], options: EncodeOptions) -> Vec<u8> fails { Invalid } {
+    let w = wave(data)?
+    if w.total == 0 { fail Invalid { why: "expected nonempty PCM" } }
+    if options.block < 16 || options.block > 65535 { fail Invalid { why: "block length must be 16 to 65535" } }
+    let info = StreamInfo {
+        min_block: options.block, max_block: options.block,
+        min_frame: 16777215, max_frame: 0,
+        rate: w.rate, channels: w.channels, bits: w.bits, total: w.total, md5: "",
+    }
+    let tags = channel_tags(w,options.tags)?
+    let table = crc_table()
+    let frames: Vec<u8> = []
+    let points: Vec<SeekPoint> = []
+    let target = 0u64
+    let start = 0u64
+    while start < w.total {
+        let end = if options.block < w.total-start { start+options.block } else { w.total }
+        let audio = pcm_read(data,w,start,end)?
+        let raw = simple_frame(w,audio,start/options.block,false,table.view_of())?
+        if raw.len() < info.min_frame { info.min_frame = raw.len() }
+        if raw.len() > info.max_frame { info.max_frame = raw.len() }
+        if options.interval > 0 && target < end {
+            if points.len() >= 932067 { fail Invalid { why: "too many seek points, use a longer interval" } }
+            points.push(SeekPoint { sample: start, offset: frames.len(), count: end-start })
+            target = ((end-1)/options.interval+1)*options.interval
+        }
+        frames.push_bytes(raw.view_of())
+        start = end
+    }
+    let result = flac_prefix(info,points,tags)?
+    result.push_bytes(frames.view_of())
+    result
+}

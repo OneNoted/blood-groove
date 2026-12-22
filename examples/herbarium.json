@@ -1,0 +1,24 @@
+{
+  "title": "Herbarium",
+  "catalog": "HERB-01",
+  "tracks": [
+    {
+      "title": "Coltsfoot",
+      "clips": [{"input": 1}],
+      "pickup": "0:00.333333",
+      "indices": ["0:03.666667"]
+    },
+    {
+      "title": "Foxglove",
+      "clips": [{"input": 2}],
+      "silence": "0:00.25",
+      "indices": ["0:05"]
+    },
+    {
+      "title": "Sea Holly",
+      "clips": [{"input": 3}],
+      "silence": "0:00.375",
+      "indices": ["0:06"]
+    }
+  ]
+}

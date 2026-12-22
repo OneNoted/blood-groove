@@ -73,3 +73,6 @@ run = "python3 tools/check_split.py"
 
 [tasks.test-audit]
 run = "python3 tools/check_audit.py"
+
+[tasks.test-album]
+run = "python3 tools/check_album.py"

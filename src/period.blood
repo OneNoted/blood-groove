@@ -1,0 +1,71 @@
+namespace groove
+
+copy struct Period {
+    period: f64 = 0.0,
+    clarity: f64 = 0.0,
+    ac_level: f64 = 0.0,
+}
+
+fn lag_curve(plan: FourierPlan, values: [f64]) -> Vec<f64> fails { Invalid } {
+    let n = values.len()
+    if n < 4 || n*2 > plan.size { fail Invalid { why: "autocorrelation needs four samples and double-length padding" } }
+    let buffer = empty_spectrum(plan.size)
+    let energy = 0.0
+    for i in 0..n {
+        buffer.real[i] = values[i]
+        energy += 2.0*values[i]*values[i]
+    }
+    transform(plan,mut buffer,false)?
+    for i in 0..plan.size {
+        let a = buffer.real[i]
+        let b = buffer.imag[i]
+        buffer.real[i] = a*a+b*b
+        buffer.imag[i] = 0.0
+    }
+    transform(plan,mut buffer,true)?
+    let curve: Vec<f64> = []
+    for k in 0..n/2+2 {
+        curve.push(if energy > 0.0 { 2.0*buffer.real[k]/energy } else { 0.0 })
+        let a = values[k]
+        let b = values[n-1-k]
+        energy -= a*a+b*b
+    }
+    curve
+}
+
+fn estimate_period(plan: FourierPlan, values: [f64], gate: f64, threshold: f64) -> Period fails { Invalid } {
+    if values.len() < 4 { fail Invalid { why: "need at least four samples to estimate a period" } }
+    let mean = 0.0
+    for x in values { mean += x }
+    mean /= values.len().to_f64()
+    let centered: Vec<f64> = []
+    let energy = 0.0
+    for x in values {
+        let y = x-mean
+        centered.push(y)
+        energy += y*y
+    }
+    let level = (energy/values.len().to_f64()).sqrt()
+    let best = Period { ac_level: level }
+    if level <= gate { return best }
+    let curve = lag_curve(plan,centered.view_of())?
+    let peaks: Vec<Period> = []
+    let crossed = false
+    for i in 1..curve.len()-1 {
+        if curve[i] <= 0.0 { crossed = true; continue }
+        if !crossed || curve[i] <= curve[i-1] || curve[i] < curve[i+1] { continue }
+        let a = curve[i-1]
+        let b = curve[i+1]
+        let offset = 0.5*(a-b)/(a-2.0*curve[i]+b)
+        let score = curve[i]-0.25*(a-b)*offset
+        let clarity = if score > 1.0 { 1.0 } else { score }
+        if clarity > best.clarity { best.clarity = clarity }
+        if clarity >= threshold {
+            peaks.push(Period { period: i.to_f64()+offset, clarity: clarity, ac_level: level })
+        }
+    }
+    for p in peaks {
+        if p.clarity >= best.clarity-0.03 { return p }
+    }
+    best
+}

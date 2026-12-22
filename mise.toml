@@ -94,3 +94,6 @@ run = "python3 tools/check_review.py"
 
 [tasks.test-montage]
 run = "python3 tools/check_montage.py"
+
+[tasks.editor-module]
+run = "mkdir -p build && transfusion build groove.arrange_edits --target wasm32-unknown-unknown -o build/timeline.wasm"

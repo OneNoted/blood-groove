@@ -67,6 +67,10 @@ Build [Herbarium](docs/albums.md) from three original reed studies. The [album c
 
 Run `mise run run -- loudness build/citrus.flac --timeline` to follow a mix in 100 ms steps. The [meter guide](docs/releases/v0.20.0.md) covers the gates, post-roll, speaker weighting and unavailable readings.
 
+## Set a delivery level
+
+[Preview a linked gain](docs/releases/v0.21.0.md) with `mise run run -- normalize-plan build/citrus.flac --target -16`. Use `normalize` with a fresh FLAC path to render a level-adjusted copy. This changes sample values.
+
 ## Commands
 
 Use `mise run run -- --help` for the full syntax.
@@ -86,6 +90,7 @@ Use `mise run run -- --help` for the full syntax.
 | `encode` | [Compress integer PCM](docs/releases/v0.3.0.md) with repeated tags and optional [linear prediction and partition search](docs/releases/v0.4.0.md). |
 | `decode` | Export a WAVE file, optionally specifying a start and exclusive end in samples. |
 | `compare` | [Check exact PCM](docs/releases/v0.7.0.md). Exit 0 means equal, 1 means different and 2 means invalid input. |
+| `headroom`, `normalize-plan`, `normalize` | Analyze intersample peaks and apply a measured programme gain. |
 | `loudness` | Measure integrated, momentary and short-term levels, loudness range and sample peaks. |
 | `measure`, `marks` | [Check levels and find takes](docs/releases/v0.8.0.md). Add `--json` for machine-readable results. |
 | `spectrum` | Analyze a sample range or export linear amplitudes and interpolated peaks with `--json`. |
@@ -128,4 +133,5 @@ mise run test-split
 mise run test-audit
 mise run test-album
 mise run test-loudness
+mise run test-gain
 ```

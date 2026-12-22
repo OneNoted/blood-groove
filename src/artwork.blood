@@ -1,0 +1,94 @@
+namespace groove
+
+fn artwork_header(data: [u8]) -> Picture fails { Invalid } {
+    let png: Vec<u8> = [137,80,78,71,13,10,26,10]
+    if data.len() >= 8 && std.bytes.eq(data[0..8],png.view_of()) { return png_header(data)? }
+    if data.len() >= 4 && be16(data,0) == 65496 { return jpeg_header(data)? }
+    fail Invalid { why: "expected a PNG or JPEG picture" }
+}
+
+fn png_channels(color: u64, bits: u64) -> u64 fails { Invalid } {
+    if bits > 16 || bits == 0 || !bits.is_power_of_two() { fail Invalid { why: "invalid PNG bit depth" } }
+    if color == 0 || (color == 3 && bits <= 8) { return 1 }
+    if bits >= 8 {
+        if color == 2 { return 3 }
+        if color == 4 { return 2 }
+        if color == 6 { return 4 }
+    }
+    fail Invalid { why: "unsupported PNG color type or depth" }
+}
+
+fn png_header(data: [u8]) -> Picture fails { Invalid } {
+    if data.len() < 33 || be32(data,8) != 13 || be32(data,12) != 0x49484452 {
+        fail Invalid { why: "expected an initial PNG IHDR chunk" }
+    }
+    let width = be32(data,16)
+    let height = be32(data,20)
+    let bits = data[24].to_u64()
+    let color = data[25].to_u64()
+    let depth = bits*png_channels(color,bits)?
+    if width == 0 || height == 0 || width > 2147483647 || height > 2147483647 || data[26] != 0 || data[27] != 0 || data[28] > 1 {
+        fail Invalid { why: "invalid PNG image header" }
+    }
+    let palette = 0u64
+    let payload = 0u64
+    let at = 8u64
+    while at+12 <= data.len() {
+        let length = be32(data,at)
+        let kind = be32(data,at+4)
+        let end = at+8+length
+        if end+4 > data.len() { fail Invalid { why: "PNG chunk outside image" } }
+        if std.hash.crc32(data[at+4..end]).to_u64() != be32(data,end) { fail Invalid { why: "PNG checksum mismatch" } }
+        if kind == 0x49484452 && at != 8 { fail Invalid { why: "duplicate PNG header" } }
+        if kind == 0x504c5445 {
+            if palette != 0 || payload != 0 || length == 0 || length > 768 || length%3 != 0 || color == 0 || color == 4 {
+                fail Invalid { why: "invalid PNG palette" }
+            }
+            palette = length/3
+        }
+        if kind == 0x49444154 {
+            if color == 3 && (palette == 0 || palette > (1u64 << bits)) { fail Invalid { why: "missing or excessive PNG palette" } }
+            payload += length
+        }
+        if kind == 0x49454e44 {
+            if length != 0 || end+4 != data.len() || payload == 0 { fail Invalid { why: "invalid PNG ending" } }
+            return Picture {
+                kind: 3, media: "image/png", description: "", width: width,
+                height: height, depth: depth, colors: if color == 3 { palette } else { 0u64 },
+            }
+        }
+        at = end+4
+    }
+    fail Invalid { why: "missing PNG ending" }
+}
+
+fn jpeg_header(data: [u8]) -> Picture fails { Invalid } {
+    if be16(data,data.len()-2) != 65497 { fail Invalid { why: "expected JPEG end marker" } }
+    let at = 2u64
+    let p = Picture { kind: 3, media: "image/jpeg", description: "", width: 0, height: 0, depth: 0, colors: 0 }
+    while at+4 <= data.len()-2 {
+        if data[at] != 255 { fail Invalid { why: "expected JPEG marker" } }
+        while at < data.len() && data[at] == 255 { at += 1 }
+        if at+3 > data.len() { fail Invalid { why: "truncated JPEG marker" } }
+        let marker = data[at].to_u64()
+        at += 1
+        let length = be16(data,at)
+        if length < 2 || at+length > data.len()-2 { fail Invalid { why: "truncated JPEG segment" } }
+        if marker >= 192 && marker <= 194 {
+            if p.width != 0 || length < 11 { fail Invalid { why: "invalid JPEG frame header" } }
+            let precision = data[at+2].to_u64()
+            let components = data[at+7].to_u64()
+            p.width = be16(data,at+5)
+            p.height = be16(data,at+3)
+            if components == 0 || 8+3*components != length || (precision != 8 && (marker == 192 || precision != 12)) || p.width == 0 || p.height == 0 {
+                fail Invalid { why: "unsupported JPEG frame layout" }
+            }
+            p.depth = precision*components
+        } else if marker == 218 {
+            if p.width == 0 || length < 8 || at+length >= data.len()-2 { fail Invalid { why: "missing JPEG frame or image data" } }
+            return p
+        }
+        at += length
+    }
+    fail Invalid { why: "missing JPEG scan" }
+}

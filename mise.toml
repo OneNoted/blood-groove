@@ -61,3 +61,6 @@ run = "python3 tools/check_practice.py"
 
 [tasks.test-metadata]
 run = "python3 tools/check_metadata.py"
+
+[tasks.test-art]
+run = "python3 tools/check_art.py"

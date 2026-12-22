@@ -4,6 +4,8 @@ struct Assessment {
     target: PracticeNote,
     measurements: Vec<PitchFrame>,
     voiced: u64 = 0,
+    beats: Option<f64> = .None,
+    profile: Option<HarmonicProfile> = .None,
     cents: Option<f64> = .None,
     span: Option<f64> = .None,
     verdict: str = "unclear",
@@ -14,6 +16,7 @@ struct Coaching {
     rate: u64,
     reference: u64,
     tolerance: u64,
+    partials: bool = false,
     centered: u64 = 0,
     measured: u64 = 0,
     results: Vec<Assessment> = [],
@@ -35,6 +38,7 @@ fn assess_note(target: PracticeNote, frames: Vec<PitchFrame>, tolerance: u64) ->
     if span >= 100.0 { result.verdict = "unstable"; return result }
     let cents = 0.5*(offsets[last/2]+offsets[(last+1)/2])
     result.cents = .Some(cents)
+    result.beats = .Some(target.hz*((cents/1200.0).exp2()-1.0).abs())
     result.verdict = if cents.abs() <= tolerance.to_f64() { "centered" } else if cents < 0.0 { "flat" } else { "sharp" }
     result
 }
@@ -48,5 +52,6 @@ fn coach_text(report: Coaching) -> str {
         let span = if item.span is .Some(s) { hundredths(s) } else { "·" }
         text.push_str("${n.line}\t${n.name}\t${n.start}\t${n.end}\t$error\t$span\t${item.verdict}\n")
     }
+    if report.partials { text.push_str(partial_text(report)) }
     std.text.from_utf8_slice(text.view_of()) ?? ""
 }

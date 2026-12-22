@@ -36,7 +36,7 @@ fn usage() -> str {
     text.push_str("    Edits: --set KEY=VALUE | --add KEY=VALUE | --drop KEY | --clear | --load FILE.json | --pad auto|keep|N\n")
     text.push_str("  groove exercise SCORE [--json]\n")
     text.push_str("  groove duet SCORE OUTPUT.wav [--voice reed|wire|nylon]\n")
-    text.push_str("  groove coach SCORE AUDIO [--channel N] [--start POSITION] [--tolerance CENTS] [--json]\n")
+    text.push_str("  groove coach SCORE AUDIO [--channel N] [--start POSITION] [--tolerance CENTS] [--partials] [--json]\n")
     text.push_str("  groove demo OUTPUT.wav [--bars N] [--stem mix|keys|lead|kit|bass]\n")
     text.push_str("  groove editor INPUT OUTPUT.html [--edit FILE.json] [study options]\n")
     text.push_str("  groove study INPUT OUTPUT.html [--range START END] [--review [--ceiling DB]] [--pair L R] [--title TEXT] [--map N|mid|side] [--size N] [--columns N] [--tune] [--art INDEX] [--tracks [--credits FILE.json] [--gaps next|previous|omit]]\n")

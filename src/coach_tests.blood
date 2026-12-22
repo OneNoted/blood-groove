@@ -38,3 +38,38 @@ test "practice options use a stereo right-hand take by default and accept a cloc
         assert bad
     }
 }
+
+test "optional coaching profiles measure the played second harmonic and beat rate at the score offset" {
+    let lesson = read_lesson("duet 120 440\nA4 24\n")?
+    let chart = exercise(lesson,8000,200)
+    let signal = unit_tone(4000,444.0/8000.0,0.5)
+    let upper = unit_tone(4000,888.0/8000.0,0.1)
+    for i in 0..4000 { signal[i] += upper[i] }
+    for enabled in [true,false] {
+        let options = CoachOptions { channel: "0", partials: enabled }
+        let scan = practice_scan(chart)?
+        scan.partials = enabled
+        scan_practice(mut scan,signal[0..2350])?
+        scan_practice(mut scan,signal[2350..4000])?
+        let report = practice_report(chart,scan,options)?
+        let result = report.results[0]
+        assert result.verdict == "sharp" && ((result.beats ?? 0.0)-4.0).abs() < 0.3
+        assert coach_text(report).contains("H2") == enabled
+        if enabled {
+            let profile = result.profile ?? fail Invalid { why: "missing harmonic measurement" }
+            assert profile.start == 1944 && profile.end == 2456
+            assert (profile.bands[1].amplitude-0.1).abs() < 0.001
+        } else { assert result.profile is .None }
+    }
+}
+
+test "unvoiced passages keep missing beat and timbre values distinct from unison" {
+    let chart = exercise(read_lesson("duet 120 440\nA4 24")?,8000,0)
+    let options = coach_options(["--partials","--json"],8000,1)?
+    let scan = practice_scan(chart)?
+    scan.partials = options.partials
+    scan_practice(mut scan,zeros(4000).view_of())?
+    let item = practice_report(chart,scan,options)?.results[0]
+    assert item.profile is .None && item.beats is .None
+    assert assess_note(chart.notes[0],[test_coach_point(440.0),test_coach_point(440.0)],12).beats is .Some
+}

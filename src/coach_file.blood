@@ -5,6 +5,7 @@ struct CoachOptions {
     start: u64 = 0,
     tolerance: u64 = 12,
     json: bool = false,
+    partials: bool = false,
 }
 
 fn coach_options(args: Vec<str>, rate: u64, channels: u64) -> CoachOptions fails { Invalid } {
@@ -16,6 +17,7 @@ fn coach_options(args: Vec<str>, rate: u64, channels: u64) -> CoachOptions fails
         if seen.contains(key) { fail Invalid { why: "duplicate practice option: $key" } }
         seen.insert(key,true)
         i += 1
+        if key == "--partials" { opts.partials = true; continue }
         if key == "--json" { opts.json = true; continue }
         if i >= args.len() { fail Invalid { why: "missing value for $key" } }
         if key == "--channel" {
@@ -42,18 +44,12 @@ fn coach_file(lesson: Lesson, path: str, args: Vec<str>) -> str needs { std.sys.
     let chart = exercise(lesson,w.rate,opts.start)
     let reader = audio_reader(source,size,Window { start: chart.start, end: chart.end })?
     let scan = practice_scan(chart)?
+    scan.partials = opts.partials
     while reader.position < reader.window.end {
         let audio = next_audio(fd,mut reader)?
         let samples = project(audio,w.bits,opts.channel)?
         scan_practice(mut scan,samples.view_of())?
     }
-    let readings = finish_practice(scan)?
-    let report = Coaching { channel: opts.channel, rate: w.rate, reference: lesson.reference, tolerance: opts.tolerance }
-    for i in 0..chart.notes.len() {
-        let result = assess_note(chart.notes[i],readings[i],opts.tolerance)
-        if result.cents is .Some { report.measured += 1 }
-        if result.verdict == "centered" { report.centered += 1 }
-        report.results.push(result)
-    }
+    let report = practice_report(chart,scan,opts)?
     if opts.json { "${std.json.encode(report)}\n" } else { coach_text(report) }
 }

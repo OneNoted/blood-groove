@@ -1,0 +1,18 @@
+namespace groove
+
+fn rehearsal_template(base: StudyTemplate, panel: str, css: str, controls: str) -> StudyTemplate {
+    let result = base
+    result.layout = base.layout.replace("@REHEARSAL@",panel)
+    if panel != "" {
+        result.styles = "${base.styles}\n$css"
+        result.script = "${base.script}\n$controls"
+    }
+    result
+}
+
+fn with_rehearsal(base: StudyTemplate) -> StudyTemplate needs { std.sys.Fs } fails { Invalid, std.sys.IoError } {
+    let panel = asset("studio/rehearsal.html")?
+    let css = asset("studio/rehearsal.css")?
+    let controls = asset("studio/rehearsal.js")?
+    rehearsal_template(base,panel,css,controls)
+}

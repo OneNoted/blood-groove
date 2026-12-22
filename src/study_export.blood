@@ -36,6 +36,7 @@ fn export_study(path: str, dest: str, args: Vec<str>, mixing: bool) needs { std.
     let assets = if data.review is .Some {
         review_template(layout,styles,script,asset("studio/review.html")?,asset("studio/review.css")?,asset("studio/review.js")?)
     } else { review_template(layout,styles,script,"","","") }
+    assets = if data.rehearsal is .Some { with_rehearsal(assets)? } else { rehearsal_template(assets,"","","") }
     assets = if mixing { with_editor(assets)? } else { editor_template(assets,"","","","") }
     let page = package_study(assets.layout,assets.styles,assets.script,std.json.encode(data))?
     write_output(dest,std.text.to_bytes(page).view_of())?

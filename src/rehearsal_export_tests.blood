@@ -1,0 +1,13 @@
+namespace groove
+
+test "practice markup composes with existing study panels without changing ordinary exports" {
+    let source = StudyTemplate { layout: "@REVIEW@ @REHEARSAL@ @EDITOR@ @TRIM@", styles: "base", script: "start" }
+    let plain = rehearsal_template(source,"","","")
+    assert plain.layout == "@REVIEW@  @EDITOR@ @TRIM@" && plain.script == "start" && plain.styles == "base"
+    let page = rehearsal_template(source,"practice","scale","coaching")
+    assert page.layout == "@REVIEW@ practice @EDITOR@ @TRIM@"
+    assert page.script == "start\ncoaching" && page.styles == "base\nscale"
+    let combined = editor_template(page,"mix","edges","cuts","listen")
+    assert combined.layout == "@REVIEW@ practice mix edges"
+    assert combined.script == "start\ncoaching\nlisten"
+}

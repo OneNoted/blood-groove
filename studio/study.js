@@ -26,7 +26,7 @@ const element=(tag,text,klass)=>{
 const listen=(id,event,handler)=>byId(id).addEventListener(event,handler)
 const describe=message=>show("notice",message)
 let start=range.start,end=range.end,cursor=start,index=-1,loop=false,monitor=0
-let auditionGain=1,reviewProgress=()=>{}
+let auditionGain=1,reviewProgress=()=>{},rehearsalProgress=()=>{}
 let context,buffer,source,volume,origin,initial,raf,request=0
 
 function sleeve(){
@@ -182,6 +182,7 @@ function move(next){
     byId("head").style.left=percent(cursor)
     markChapter(cursor)
     reviewProgress(cursor)
+    rehearsalProgress(cursor)
     if(mapVisible) updateReading(cursor)
     show("elapsed",time(cursor-range.start))
     show("position","Sample "+number(cursor))
@@ -572,6 +573,7 @@ function toggleView(enabled){
 }
 
 function initializeMap(){
+    show("mapRef","A4 · "+options.map.reference+" Hz")
     if(!mapData) return
     mapPixels=Uint8Array.from(atob(mapData.pixels),s=>s.charCodeAt(0))
     for(const id of ["viewTools","viewKey","viewHelp"]) byId(id).hidden=false

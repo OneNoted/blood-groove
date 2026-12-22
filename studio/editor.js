@@ -52,6 +52,7 @@ function initializeEditor(project){
         const at=Math.min(mix.length,Math.round(audio.currentTime*rate))
         byId("mixHead").style.left=100*at/mix.length+"%"
         strip.setAttribute("aria-valuenow",at)
+        if(document.activeElement!==byId("mixAt")) byId("mixAt").value=at
         show("mixClock",time(at)+" / "+time(mix.length))
         const trace=engine.trace(at)
         show("mixOrigin",trace?"Clip "+(trace.index+1)+" · Source "+number(trace.sample):"End of mix")
@@ -94,6 +95,7 @@ function initializeEditor(project){
         setURL("saveEdit",new Blob([JSON.stringify(mix.edit,null,2)+"\n"],{type:"application/json"}))
         audio.src=byId("saveMix").href
         strip.setAttribute("aria-valuemax",mix.length)
+        byId("mixAt").max=mix.length
         list.replaceChildren()
         mix.edit.cuts.forEach((clip,i)=>{
             const button=element("button","")
@@ -168,6 +170,25 @@ function initializeEditor(project){
     audio.onseeked=progress
     audio.ontimeupdate=progress
     click("mixLoop",()=>{audio.loop=!audio.loop;pressed("mixLoop",audio.loop)})
+    listen("mixAt","focus",()=>audio.pause())
+    listen("mixAt","change",()=>{
+        const at=byId("mixAt").valueAsNumber
+        if(Number.isInteger(at)&&at>=0&&at<=mix.length) seekMix(at)
+        else note("Use a whole sample inside the mix.",true)
+    })
+    for(const action of ["splitHere","trimStart","trimEnd"]){
+        click(action,()=>{
+            audio.pause()
+            const at=byId("mixAt").valueAsNumber
+            if(!(at>0&&at<mix.length)) return note("Choose a point inside the mix.",true)
+            try{
+                const cuts=engine.slice(action==="trimEnd"?0:at,action==="trimStart"?mix.length:at)
+                if(cuts.length===mix.edit.cuts.length&&action==="splitHere") return note("There is already a split here.")
+                const index=action==="splitHere"?Math.min(engine.trace(at).index+1,cuts.length-1):0
+                update({...mix.edit,cuts},index,action==="splitHere"?"Split at sample "+number(at)+".":"Trimmed the mix.")
+            }catch(error){note(error.message,true)}
+        })
+    }
     click("appendClip",()=>change(cuts=>cuts.push({start,end}),mix.edit.cuts.length,"Selection appended."))
     click("replaceClip",()=>change((cuts,c)=>Object.assign(c,{start,end}),active,"Replaced from source selection."))
     click("quietEdges",()=>{

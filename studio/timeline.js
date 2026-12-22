@@ -71,5 +71,16 @@ function createMontageEngine(project,preview){
         if(p===4294967295) invalid("Select a range inside the source.")
         return region.start+p
     }
-    return {render,trace,quiet,prepare}
+    function slice(left,right){
+        integer(left)
+        integer(right)
+        if(left>right||right>length) invalid("Choose a sample inside the mix.")
+        const count=w.slice(words,clips*7,BigInt(region.start),BigInt(region.end),left,right,scratch,256*7)
+        if(!count) invalid("Choose an interior point outside fades and overlaps. Use at most 256 clips.")
+        return Array.from({length:count},(_,i)=>{
+            const [start,end,join,gain,fade_in,fade_out,direction]=Array.from(wide(scratch+i*56,7),Number)
+            return {start,end,join,gain,fade_in,fade_out,reverse:!!direction}
+        })
+    }
+    return {render,trace,quiet,slice}
 }

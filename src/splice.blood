@@ -1,0 +1,69 @@
+namespace groove
+
+struct Assembly {
+    track: Track,
+    pending: Audio = Audio {},
+}
+
+fn copy_selection(job: Selection, last: bool, output: std.os.Fd, mut session: Assembly) needs { std.sys.Fs } fails { Invalid, std.sys.IoError } {
+    let size = regular_size(job.path)?
+    let source = std.sys.Fs.open(job.path,std.sys.OpenHow.Read)?
+    defer { let _ = try std.sys.Fs.close(move source) }
+    let meta = metadata(read_prefix(source,size,false)?.view_of())?
+    let w = source_format(meta)?
+    if !compatible(w,session.track.format) { fail Invalid { why: "all selections need the same rate, precision and speaker layout" } }
+    let total = meta.info.total
+    if job.range.end == 0 && total == 0 { total = count_samples(source,meta,size)? }
+    let range = resolved_window(job.range,total)?
+    let anchor = seek_origin(meta,range.start,size)?
+    let scan = begin_cursor(meta,anchor,size)
+    while scan.sample < range.end {
+        if scan.base+scan.consumed >= size { fail Invalid { why: "selection extends beyond audio" } }
+        let row = next_packet(source,mut scan,meta.info)?
+        let local = local_window(row,range)
+        if local.start == local.end { continue }
+        let final = last && scan.sample >= range.end
+        if reusable(session.pending,local,row.count,final) {
+            let frame = retime(scan.bytes.view_of(),row,meta.info,w,session.track.info.total,scan.table.view_of())?
+            accept_block(mut session.track,row.count,frame.len(),true)?
+            std.sys.Fs.write_all(output,frame.view_of())?
+        } else {
+            let audio = decode_packet(scan.bytes.view_of(),meta.info,row)?
+            let blocks = collect_edge(mut session.pending,audio,local,final)?
+            for block in blocks {
+                let frame = encode_frame(w,block,session.track.info.total,true,scan.table.view_of(),EncodeOptions {})?
+                accept_block(mut session.track,block.channels[0].len(),frame.len(),false)?
+                std.sys.Fs.write_all(output,frame.view_of())?
+            }
+        }
+    }
+}
+
+fn commit_track(stage: str, dest: str, body: str, track: Track, tags: Comments) needs { std.sys.Fs } fails { Invalid, std.sys.IoError } {
+    let prefix = track_prefix(track,tags)?
+    let source = std.sys.Fs.open(body,std.sys.OpenHow.Read)?
+    defer { let _ = try std.sys.Fs.close(move source) }
+    let output = std.sys.Fs.open(stage,std.sys.OpenHow.CreateNew)?
+    defer { let _ = try std.sys.Fs.remove(stage) }
+    defer { let _ = try std.sys.Fs.close(move output) }
+    std.sys.Fs.write_all(output,prefix.view_of())?
+    copy_extent(source,output,0,track.bytes)?
+    publish(stage,dest)?
+}
+
+fn assemble(dest: str, jobs: Vec<Selection>) -> Track needs { std.sys.Fs } fails { Invalid, std.sys.IoError } {
+    let stage = stage_path(dest)?
+    let body = "${stage}.frames"
+    let first = metadata(info_bytes(jobs[0].path)?.view_of())?
+    let w = source_format(first)?
+    let session = Assembly { track: new_track(w,w.rate*10) }
+    let output = std.sys.Fs.open(body,std.sys.OpenHow.CreateNew)?
+    defer { let _ = try std.sys.Fs.remove(body) }
+    defer { let _ = try std.sys.Fs.close(move output) }
+    for i in 0..jobs.len() {
+        copy_selection(jobs[i],i+1 == jobs.len(),output,mut session)?
+    }
+    if session.pending.channels.len() != 0 { fail Invalid { why: "unwritten final edit" } }
+    commit_track(stage,dest,body,session.track,edit_tags(first.comments))?
+    session.track
+}

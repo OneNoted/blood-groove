@@ -1,0 +1,32 @@
+namespace groove
+
+test "assembly arguments preserve selection order, blanks in names and end markers" {
+    let jobs = parse_selections(["part two.flac","21","end","first.flac","0","3"])?
+    assert jobs.len() == 2 && jobs[0].path == "part two.flac" && jobs[1].range.end == 3
+    assert resolved_window(jobs[0].range,50)?.end == 50
+    let bad = try { resolved_window(jobs[0].range,19)?; false } catch { Invalid { .. } => true }
+    assert bad
+    let cases: Vec<Vec<str>> = [[],["a","0"],["","0","10"],["a","-1","end"],["a","1","1"]]
+    for args in cases {
+        bad = try { parse_selections(args)?; false } catch { Invalid { .. } => true }
+        assert bad
+    }
+}
+
+test "sample format agreement includes the speaker layout" {
+    let a = stream_format(48000,2,16,0,0)?
+    assert compatible(a,stream_format(48000,2,16,3,200)?)
+    assert !compatible(a,stream_format(48000,2,16,48,0)?)
+    assert !compatible(a,stream_format(44100,2,16,0,0)?)
+    assert !compatible(a,stream_format(48000,2,24,0,0)?)
+}
+
+test "edits copy descriptive tags but exclude stale measurements and cues" {
+    let tags = Comments { vendor: "Example" }
+    for text in ["TITLE=Day","Artist=Mia","ARTIST=Ellis","REPLAYGAIN_TRACK_GAIN=0 dB","cuesheet=x","WAVEFORMATEXTENSIBLE_CHANNEL_MASK=0x3","R128_ALBUM_GAIN=10"] {
+        tags.fields.push(tag_field(text)?)
+    }
+    let edited = edit_tags(tags)
+    assert edited.vendor == "Groove" && edited.fields.len() == 3
+    assert edited.fields[0].value == "Day" && edited.fields[2].value == "Ellis"
+}

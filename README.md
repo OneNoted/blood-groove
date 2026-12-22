@@ -1,6 +1,6 @@
 # Groove
 
-A lossless audio workstation in Blood. Read and write FLAC audio, inspect the coding choices and audition edits against the original samples.
+Groove reads native FLAC files and integer PCM WAVE recordings in Blood. Inspect the sample format, see how a stereo recording was stored or find the byte range containing a given sample. The application runs offline and needs no external audio library.
 
 ## Build
 
@@ -12,3 +12,20 @@ mise install
 mise run test
 mise run run -- --help
 ```
+
+## Commands
+
+With the reference `flac` and `metaflac` utilities on PATH, `mise run oracle` creates a short two-voice recording in `build/` and checks Groove against an independent frame analysis.
+
+```sh
+mise run oracle
+mise run run -- info build/glass.wav
+mise run run -- info build/glass.flac --json
+mise run run -- frames build/glass.flac
+```
+
+**info** reads [native FLAC metadata](https://www.rfc-editor.org/rfc/rfc9639.html#section-8), including repeated comments, seek points and reserved slots. The directory uses absolute offsets to block headers and payload lengths excluding those four-byte headers. Seek offsets count from the first audio frame. The MD5 is the recorded value. A zero sample total means unknown. RIFF inputs support integer PCM in 8-, 16-, 24- and 32-bit containers with up to eight channels, including [extensible WAVE](https://learn.microsoft.com/en-us/windows-hardware/drivers/ddi/ksmedia/ns-ksmedia-waveformatextensible) files with a smaller valid precision.
+
+**frames** displays a tab-separated packet table. Add `--json` for machine-readable rows. Positions are zero-based samples per channel. A row starting at 6144 with a count of 1024 covers samples 6144 through 7167 inclusive. Offsets and lengths describe whole frames, including their checksums. Assignments 0 through 7 represent independent channels, 8 stores left and difference, 9 stores difference and right, and 10 stores mid and difference.
+
+The scanner tests candidate sync boundaries against frame CRCs, header checksums, sequence numbers and any supplied seek points. It reads a constant audio format throughout the stream. This packet inspection does not decode subframes or verify the recorded PCM digest. Inputs are regular files up to 256 MiB held in memory. Start with short recordings. Ogg FLAC, floating-point WAVE, RF64 and trailing tags are outside this reader.

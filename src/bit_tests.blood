@@ -1,0 +1,50 @@
+namespace groove
+
+test "unaligned fields span byte and word boundaries" {
+    let v: Vec<u8> = [171,205,239,1,35,69,103,137,255,1]
+    let pos = 4u64
+    assert bits(v.view_of(),mut pos,12)? == 3021
+    assert bits(v.view_of(),mut pos,4)? == 14
+    assert bits(v.view_of(),mut pos,12)? == 3841
+    assert bits(v.view_of(),mut pos,16)? == 9029
+    assert bits(v.view_of(),mut pos,32)? == 1737096961
+    assert pos == 80 && bits(v.view_of(),mut pos,0)? == 0
+}
+
+test "signed fields include asymmetric extrema and a stereo side channel" {
+    assert sign_extend(1,1) == -1i64
+    assert sign_extend(2048,12) == -2048i64
+    assert sign_extend(2147483647,32) == 2147483647i64
+    assert sign_extend(4294967296,33) == -4294967296i64
+    let v: Vec<u8> = [255,255,255,255,128]
+    let pos = 0u64
+    assert signed_bits(v.view_of(),mut pos,33)? == -1i64
+    assert signed_bits(v.view_of(),mut pos,0)? == 0i64
+}
+
+test "unary codes respect short tails and long all-zero prefixes" {
+    let v: Vec<u8> = [193,0,0,0,0,0,0,0,0,0,8]
+    let pos = 0u64
+    assert unary(v.view_of(),mut pos,14)? == 0
+    assert unary(v.view_of(),mut pos,14)? == 0
+    assert unary(v.view_of(),mut pos,14)? == 5
+    assert unary(v.view_of(),mut pos,80)? == 76
+    assert pos == 85
+    padding_bits(v.view_of(),mut pos)?
+    assert pos == 88
+}
+
+test "field, quotient and alignment errors are explicit failures" {
+    let v: Vec<u8> = [0,1]
+    let pos = 0u64
+    let bad = try { bits(v.view_of(),mut pos,18)?; false } catch { Invalid { .. } => true }
+    assert bad && pos == 0
+    bad = try { unary(v.view_of(),mut pos,14)?; false } catch { Invalid { .. } => true }
+    assert bad
+    pos = 10
+    bad = try { padding_bits(v.view_of(),mut pos)?; false } catch { Invalid { .. } => true }
+    assert bad
+    pos = 16
+    bad = try { unary(v.view_of(),mut pos,20)?; false } catch { Invalid { .. } => true }
+    assert bad
+}

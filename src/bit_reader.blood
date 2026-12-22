@@ -1,0 +1,51 @@
+namespace groove
+
+fn bits(data: [u8], mut position: u64, n: u64) -> u64 fails { Invalid } {
+    if n > 56 || position > data.len()*8 || n > data.len()*8-position { fail Invalid { why: "truncated bit field at bit $position" } }
+    if n == 0 { return 0 }
+    let at = position >> 3
+    let skip = position&7
+    position += n
+    if at+8 <= data.len() {
+        let window = std.bytes.load_u64_be(data,at)
+        return (window << skip) >> (64-n)
+    }
+    let value = 0u64
+    let count = (n+skip+7)/8
+    for i in 0..count { value = (value << 8)|data[at+i].to_u64() }
+    (value >> (count*8-skip-n))&((1u64 << n)-1)
+}
+
+fn sign_extend(value: u64, n: u64) -> i64 {
+    if n == 0 { return 0i64 }
+    let sign = 1u64 << (n-1)
+    if value < sign { value.to_i64() } else { value.to_i64()-(sign*2).to_i64() }
+}
+
+fn signed_bits(data: [u8], mut position: u64, n: u64) -> i64 fails { Invalid } {
+    sign_extend(bits(data,mut position,n)?,n)
+}
+
+fn unary(data: [u8], mut position: u64, maximum: u64) -> u64 fails { Invalid } {
+    let start = position
+    while position < data.len()*8 {
+        let at = position >> 3
+        let skip = position&7
+        let window = if at+8 <= data.len() { std.bytes.load_u64_be(data,at) } else { data[at].to_u64() << 56 }
+        let visible = if at+8 <= data.len() { 64-skip } else { 8-skip }
+        let zeros = (window << skip).leading_zeros()
+        if zeros < visible {
+            position += zeros+1
+            if position-1-start > maximum { fail Invalid { why: "unary code exceeds limit" } }
+            return position-1-start
+        }
+        position += visible
+        if position-start > maximum { fail Invalid { why: "unary code exceeds limit" } }
+    }
+    fail Invalid { why: "unterminated unary code" }
+}
+
+fn padding_bits(data: [u8], mut position: u64) fails { Invalid } {
+    let remaining = (8-position%8)%8
+    if bits(data,mut position,remaining)? != 0 { fail Invalid { why: "nonzero FLAC padding bits" } }
+}

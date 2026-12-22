@@ -1,0 +1,54 @@
+namespace groove
+
+copy struct CutPart {
+    clip: Cut,
+    keep: bool = false,
+    valid: bool = true,
+}
+
+fn cut_part(cut: Cut, offset: u64, span: Window) -> CutPart {
+    let part = CutPart { clip: cut }
+    let size = cut.end-cut.start
+    let stop = offset+size
+    if offset >= span.end || stop <= span.start { return part }
+    part.keep = true
+    let skip = if span.start > offset { span.start-offset } else { 0u64 }
+    let tail = if stop > span.end { stop-span.end } else { 0u64 }
+    if skip > 0 {
+        if skip < cut.join || skip < cut.fade_in || size-skip < cut.fade_out { part.valid = false }
+        part.clip.join = 0
+        part.clip.fade_in = 0
+    }
+    if tail > 0 {
+        if tail < cut.fade_out || size-tail < cut.fade_in || size-tail < cut.join { part.valid = false }
+        part.clip.fade_out = 0
+    }
+    if cut.reverse {
+        part.clip.end -= skip
+        part.clip.start += tail
+    } else {
+        part.clip.start += skip
+        part.clip.end -= tail
+    }
+    part
+}
+
+fn montage_slice(plan: MontagePlan, span: Window) -> Montage fails { Invalid } {
+    if span.start >= span.end || span.end > plan.total { fail Invalid { why: "choose a nonempty interval inside the mix" } }
+    let edit = plan.edit
+    edit.cuts = []
+    for i in 0..plan.edit.cuts.len() {
+        let part = cut_part(plan.edit.cuts[i],plan.offsets[i],span)
+        if !part.valid { fail Invalid { why: "clip ${i+1}: move the boundary outside its fade or overlap" } }
+        if part.keep { edit.cuts.push(part.clip) }
+    }
+    edit
+}
+
+fn slice_command(path: str, list: str, args: Vec<str>) -> str needs { std.sys.Fs } fails { Invalid, std.sys.IoError } {
+    if path == "" || list == "" || args.len() != 2 { fail Invalid { why: "expected SOURCE EDIT.json START END" } }
+    let edit = read_montage(list)?
+    let plan = montage_plan(edit,edit_source(path)?.format)?
+    let span = resolved_window(selection_range(args[0],args[1],edit.rate)?,plan.total)?
+    "${std.json.encode(montage_slice(plan,span)?)}\n"
+}

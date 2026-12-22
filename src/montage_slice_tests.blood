@@ -1,0 +1,52 @@
+namespace groove
+
+test "cropping retains reversed spans in listening order" {
+    let source = test_album_w(200)?
+    let plan = montage_plan(test_montage(),source)?
+    let edit = montage_slice(plan,Window { start: 5, end: 18 })?
+    assert edit.cuts[0].start == 22 && edit.cuts[0].end == 30
+    assert edit.cuts[1].start == 43 && edit.cuts[1].end == 50 && edit.cuts[1].join == 2
+    let tail = montage_slice(plan,Window { start: 13, end: 20 })?
+    assert tail.cuts.len() == 1 && tail.cuts[0].start == 41 && tail.cuts[0].end == 48
+    assert tail.cuts[0].join == 0
+}
+
+test "all admitted output slices reproduce their original integer samples" {
+    let source = test_album_w(200)?
+    let m = test_montage()
+    m.cuts[0].fade_in = 3
+    m.cuts[1].fade_out = 4
+    m.cuts[1].gain = 725
+    let plan = montage_plan(m,source)?
+    let cache = test_montage_cache()
+    let original = montage_audio(plan,cache,0,20)?
+    for a in 0..20 {
+        for b in a+1..21 {
+            let trial: Option<Montage> = try { .Some(montage_slice(plan,Window { start: a, end: b })?) } catch { Invalid { .. } => .None }
+            let valid = (a == 0 || a >= 3) && a != 12 && a <= 16 && b >= 3 && b != 12 && (b <= 16 || b == 20)
+            assert valid == (trial is .Some)
+            if trial is .Some(edit) {
+                let revised = montage_plan(edit,source)?
+                assert revised.total == b-a
+                let mix = montage_audio(revised,cache,0,revised.total)?
+                for c in 0..2 {
+                    for i in 0..b-a { assert original.channels[c][a+i] == mix.channels[c][i] }
+                }
+            }
+        }
+    }
+}
+
+test "packed divide preserves edges and fails cleanly within a fade" {
+    let words: Vec<u64> = [17,30,0,815,3,2,1]
+    let result: Vec<u64> = [0,0,0,0,0,0,0,0,0,0,0,0,0,0]
+    assert preview_slice(words.view_of(),17,100,5,5,mut result) == 2
+    let a = unpack_cut(result.view_of(),0)
+    let b = unpack_cut(result.view_of(),1)
+    assert a.start == 25 && a.end == 30 && a.fade_in == 3 && a.fade_out == 0
+    assert b.start == 17 && b.end == 25 && b.fade_in == 0 && b.fade_out == 2 && b.gain == 815
+    assert preview_slice(words.view_of(),17,100,2,2,mut result) == 0
+    assert preview_slice(words.view_of(),17,100,4,10,mut result) == 1
+    assert result[0] == 20 && result[1] == 26
+    assert preview_slice(words.view_of(),17,100,4,14,mut result) == 0
+}

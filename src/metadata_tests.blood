@@ -67,3 +67,53 @@ test "invalid bit depth and duplicate streaminfo" {
     raw.push_bytes(copy_bytes[4..42])
     assert rejects_metadata(raw)
 }
+
+fn comment_example() -> Vec<u8> {
+    let v: Vec<u8> = [2,0,0,0,65,66,2,0,0,0,9,0,0,0]
+    v.push_str("ARTIST=Å")
+    for n in [10u8,0u8,0u8,0u8] { v.push(n) }
+    v.push_str("artist=a=b")
+    v
+}
+
+test "comment fields preserve duplicate spellings and embedded separators" {
+    let v = comment_example()
+    let tags = comments(v.view_of())?
+    assert tags.vendor == "AB" && tags.fields.len() == 2
+    assert tags.fields[0].value == "Å" && tags.fields[1].value == "a=b"
+    assert tags.fields[0].name == "ARTIST" && tags.fields[1].name == "artist"
+    assert printable("x\ny\tz") == "x y z"
+}
+
+test "invalid lengths and invalid field names are rejected" {
+    for index in [0u64,6u64,10u64,15u64,21u64] {
+        let v = comment_example()
+        v[index] = 255u8
+        let bad = try { comments(v.view_of())?; false } catch { Invalid { .. } => true }
+        assert bad
+    }
+    let missing = try { tag_field("no separator")?; false } catch { Invalid { .. } => true }
+    assert missing
+}
+
+test "seek table placeholder slots must follow increasing sample numbers" {
+    let bytes: Vec<u8> = []
+    for i in 0..72 { bytes.push(if i>=36 { 255u8 } else { 0u8 }) }
+    bytes[17] = 16u8
+    bytes[25] = 16u8
+    bytes[33] = 45u8
+    bytes[35] = 14u8
+    let table = seek_table(bytes.view_of())?
+    assert table.points.len() == 2 && table.placeholders == 2
+    assert table.points[1].sample == 16 && table.points[1].offset == 45 && table.points[1].count == 14
+    bytes[25] = 0u8
+    let bad = try { seek_table(bytes.view_of())?; false } catch { Invalid { .. } => true }
+    assert bad
+}
+
+test "duplicate singleton metadata blocks do not shadow earlier values" {
+    let bytes = test_header()
+    bytes[4] = 0u8
+    for b in [3u8,0u8,0u8,0u8,131u8,0u8,0u8,0u8] { bytes.push(b) }
+    assert rejects_metadata(bytes)
+}

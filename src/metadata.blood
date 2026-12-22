@@ -10,6 +10,8 @@ struct Metadata {
     info: StreamInfo,
     blocks: Vec<MetadataBlock>,
     audio: u64,
+    comments: Comments = Comments {},
+    seek: SeekTable = SeekTable {},
 }
 
 fn block_name(kind: u64) -> str {
@@ -37,7 +39,19 @@ fn metadata(data: [u8]) -> Metadata fails { Invalid } {
         if code >= 128 { break }
     }
     let info = streaminfo(data[8..8+blocks[0].length])?
-    Metadata { info: info, blocks: blocks, audio: at }
+    let result = Metadata { info: info, blocks: blocks, audio: at }
+    let seen: Map<u64,bool> = Map.new()
+    for block in blocks {
+        let kind = block.kind
+        if kind >= 3 && kind <= 5 && seen.contains(kind) { fail Invalid { why: "duplicate ${block_name(kind)} block" } }
+        seen.insert(kind,true)
+        let start = block.offset+4
+        let body = data[start..start+block.length]
+        if kind == 2 && block.length < 4 { fail Invalid { why: "missing application identifier" } }
+        if kind == 3 { result.seek = seek_table(body)? }
+        if kind == 4 { result.comments = comments(body)? }
+    }
+    result
 }
 
 fn metadata_text(report: Metadata) -> str {
@@ -51,5 +65,9 @@ fn metadata_text(report: Metadata) -> str {
     for block in report.blocks {
         rows.push_str("${block.offset}\t${block.length}\t${block_name(block.kind)}\n")
     }
+    let table = report.seek
+    if table.points.len()+table.placeholders > 0 { rows.push_str("\nSeek points  ${table.points.len()} · ${table.placeholders} reserved\n") }
+    if report.comments.vendor != "" { rows.push_str("\nVendor  ${printable(report.comments.vendor)}\n") }
+    for field in report.comments.fields { rows.push_str("${field.name}=${printable(field.value)}\n") }
     std.text.from_utf8_slice(rows.view_of()) ?? ""
 }

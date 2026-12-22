@@ -1,0 +1,39 @@
+namespace groove
+
+struct LinearModel {
+    shift: u64 = 0,
+    precision: u64 = 0,
+    coefficients: Vec<i64> = [],
+}
+
+fn quantize(weights: [f64], width: u64) -> LinearModel {
+    let shift = 15u64
+    while true {
+        let scale = (1u64 << shift).to_f64()
+        let coefficients: Vec<i64> = []
+        let used = 0i64
+        let error = 0.0
+        for weight in weights {
+            let exact = weight*scale+error
+            let rounded = exact.round()
+            let coefficient = rounded.to_i64()
+            if !fits_sample(coefficient,width) { break }
+            error = exact-rounded
+            coefficients.push(coefficient)
+            used = used|coefficient
+        }
+        if coefficients.len() == weights.len() {
+            let common = used.trailing_zeros().to_u64()
+            let remove = if common < shift { common } else { shift }
+            let precision = 1u64
+            for i in 0..coefficients.len() {
+                coefficients[i] = coefficients[i] >> remove.to_i64()
+                while !fits_sample(coefficients[i],precision) { precision += 1 }
+            }
+            return LinearModel { shift: shift-remove, precision: precision, coefficients: coefficients }
+        }
+        if shift == 0 { break }
+        shift -= 1
+    }
+    LinearModel {}
+}

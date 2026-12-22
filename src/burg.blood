@@ -1,0 +1,44 @@
+namespace groove
+
+struct Predictor {
+    weights: Vec<f64>,
+}
+
+fn burg(samples: [i64], limit: u64) -> Vec<Predictor> {
+    let choices: Vec<Predictor> = []
+    let forward: Vec<f64> = []
+    for value in samples { forward.push(value.to_f64()) }
+    let backward = forward
+    let previous: Vec<f64> = []
+    let count = samples.len()
+    for order in 1..limit+1 {
+        if order >= count { break }
+        let cross = 0.0
+        let power = 0.0
+        for i in order..count {
+            let f = forward[i]
+            let b = backward[i-1]
+            cross += f*b
+            power += f*f+b*b
+        }
+        if power <= 0.0 { break }
+        let reflection = 2.0*cross/power
+        let next: Vec<f64> = []
+        for i in 0..previous.len() {
+            next.push(previous[i]-reflection*previous[previous.len()-1-i])
+        }
+        next.push(reflection)
+        choices.push(Predictor { weights: next })
+        previous = next
+        if reflection.abs() >= 1.0 { break }
+        let at = count
+        while at > order {
+            at -= 1
+            let f = forward[at]
+            let b = backward[at-1]
+            forward[at] = f-reflection*b
+            backward[at] = b-reflection*f
+        }
+    }
+    choices
+}

@@ -1,0 +1,48 @@
+namespace groove
+
+fn test_sine(count: u64, step: f64) -> Vec<i64> {
+    let v: Vec<i64> = []
+    for i in 0..count {
+        let phase = i.to_f64()*step
+        v.push((phase.sin()*28000.0).round().to_i64())
+    }
+    v
+}
+
+test "Burg second order approximates the cosine recurrence" {
+    let v = test_sine(512,0.83)
+    let choices = burg(v.view_of(),8)
+    assert choices.len() == 8
+    let pair = choices[1].weights
+    assert (pair[0]-2.0*0.83f64.cos()).abs() < 0.01
+    assert (pair[1]+1.0).abs() < 0.01
+    let exact = quantize(pair.view_of(),15)
+    assert exact.shift > 0 && exact.precision <= 15
+    for i in 2..v.len() {
+        let restored = lpc_prediction(v[0..i],exact.coefficients.view_of(),exact.shift)
+        assert (v[i]-restored).abs() < 400i64
+    }
+}
+
+test "silence and degenerate blocks stop cleanly" {
+    let silence: Vec<i64> = [0,0,0,0,0]
+    assert burg(silence.view_of(),12).len() == 0
+    let single: Vec<i64> = [13]
+    assert burg(single.view_of(),12).len() == 0
+    let alternating: Vec<i64> = [-3,3,-3,3,-3,3]
+    let result = burg(alternating.view_of(),12)
+    assert result.len() == 1 && result[0].weights[0] == -1.0
+}
+
+test "quantization bounds precision and strips common powers of two" {
+    let weights: Vec<f64> = [1.5,-1.0]
+    let result = quantize(weights.view_of(),12)
+    assert result.shift == 1 && result.precision == 3
+    assert result.coefficients[0] == 3i64 && result.coefficients[1] == -2i64
+    let large: Vec<f64> = [127.9999,-64.7,7.125]
+    for width in 9..16 {
+        let q = quantize(large.view_of(),width)
+        assert q.precision <= width && q.shift <= 15
+        for c in q.coefficients { assert fits_sample(c,q.precision) }
+    }
+}

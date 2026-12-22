@@ -83,6 +83,8 @@ Use `study --review` to [compare listening levels](docs/releases/v0.24.0.md), se
 
 **Rearrange a take** with [Turning Glass](docs/releases/v0.25.0.md). Run `mise run run -- montage build/citrus.wav examples/turning.json build/turning.flac` on the full demo. `montage-plan SOURCE EDIT.json` previews timing. `montage-show INPUT.flac` recovers the edit list.
 
+**Open the [offline editor](docs/releases/v0.26.0.md)** with `mise run editor -- build/citrus.wav build/studio.html --edit examples/turning.json`. The file includes the mixer. Save the list before closing and render that JSON against your original source for a full-precision master.
+
 ## Commands
 
 Use `mise run run -- --help` for the full syntax.

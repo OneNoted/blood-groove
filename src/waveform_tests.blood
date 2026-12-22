@@ -1,0 +1,51 @@
+namespace groove
+
+test "opposed and identical channels have opposite correlation" {
+    let a: Vec<i64> = [2000,-2000,1100,-1100]
+    let b: Vec<i64> = [-2000,2000,-1100,1100]
+    let same = StereoMeter {}
+    feed_stereo(mut same,a.view_of(),a.view_of())
+    let r = stereo_levels(same,16)
+    assert (r.correlation ?? 0.0) > 0.99999 && r.side_db is .None
+    let opposite = StereoMeter {}
+    feed_stereo(mut opposite,a[0..2],b[0..2])
+    feed_stereo(mut opposite,a[2..4],b[2..4])
+    let s = stereo_levels(opposite,16)
+    assert (s.correlation ?? 0.0) < -0.99999 && s.mid_db is .None
+}
+
+test "DC offsets are removed before correlation" {
+    let left: Vec<i64> = [11,21,31,41]
+    let right: Vec<i64> = [-21,-11,-1,9]
+    let meter = StereoMeter {}
+    feed_stereo(mut meter,left.view_of(),right.view_of())
+    assert (stereo_levels(meter,8).correlation ?? 0.0) > 0.99999
+    meter = StereoMeter {}
+    let silent: Vec<i64> = [7,7,7,7]
+    feed_stereo(mut meter,left.view_of(),silent.view_of())
+    assert stereo_levels(meter,8).correlation is .None
+}
+
+test "uneven waveform bins are independent of input block cuts" {
+    let raw: Vec<i64> = [6,4,-1,1,2,2,1,-1,6,9]
+    let a = begin_bins(Window { start: 5, end: 15 },3)
+    let b = begin_bins(Window { start: 5, end: 15 },3)
+    feed_bins(mut a,raw.view_of())
+    feed_bins(mut b,raw[0..2])
+    feed_bins(mut b,raw[2..9])
+    feed_bins(mut b,raw[9..10])
+    assert std.json.encode(a.rows) == std.json.encode(b.rows)
+    assert a.rows.len() == 3 && a.rows[1].start == 8 && a.rows[2].end == 15
+    assert a.rows[0].minimum == -1i64 && a.rows[2].maximum == 9i64
+    assert (a.rows[1].rms-3.0f64.sqrt()).abs() < 0.00001
+}
+
+test "too many requested columns clamp to one per sample" {
+    let bins = begin_bins(Window { start: 100, end: 102 },1000)
+    let v: Vec<i64> = [-7,3]
+    feed_bins(mut bins,v.view_of())
+    assert bins.rows.len() == 2 && bins.rows[0].rms == 7.0
+    let empty = begin_bins(Window { start: 5, end: 7 },0)
+    feed_bins(mut empty,v.view_of())
+    assert empty.rows.len() == 0
+}

@@ -1,7 +1,7 @@
 namespace groove
 
 fn bits(data: [u8], mut position: u64, n: u64) -> u64 fails { Invalid } {
-    if n > 56 || position > data.len()*8 || n > data.len()*8-position { fail Invalid { why: "truncated bit field at bit $position" } }
+    if n > 56 || position > data.len()*8 || n > data.len()*8-position { fail Invalid { why: "truncated bit field at bit $position", incomplete: true } }
     if n == 0 { return 0 }
     let at = position >> 3
     let skip = position&7
@@ -42,7 +42,7 @@ fn unary(data: [u8], mut position: u64, maximum: u64) -> u64 fails { Invalid } {
         position += visible
         if position-start > maximum { fail Invalid { why: "unary code exceeds limit" } }
     }
-    fail Invalid { why: "unterminated unary code" }
+    fail Invalid { why: "unterminated unary code", incomplete: true }
 }
 
 fn padding_bits(data: [u8], mut position: u64) fails { Invalid } {

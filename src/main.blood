@@ -1,6 +1,6 @@
 namespace groove
 
-struct Invalid { why: str }
+struct Invalid { why: str, incomplete: bool = false }
 
 fn input_file(path: str) -> Vec<u8> needs { std.sys.Fs } fails { Invalid, std.sys.IoError } {
     let stat = std.sys.Fs.stat(path)?

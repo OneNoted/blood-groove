@@ -19,10 +19,10 @@ test "partial buffers need sync or actual EOF for final CRC" {
     let report = metadata(v.view_of())?
     let header = frame_header(v.view_of(),42,report.info)?
     let table = crc_table()
-    assert packet_boundary(v[0..57],42,header,table.view_of(),false) == 0
-    assert packet_boundary(v[0..58],42,header,table.view_of(),false) == 0
-    assert packet_boundary(v[0..59],42,header,table.view_of(),false) == 57
-    assert packet_boundary(v[0..57],42,header,table.view_of(),true) == 57
+    assert packet_boundary(v[0..57],42,header,report.info,table.view_of(),false)? == 0
+    assert packet_boundary(v[0..58],42,header,report.info,table.view_of(),false)? == 0
+    assert packet_boundary(v[0..59],42,header,report.info,table.view_of(),false)? == 57
+    assert packet_boundary(v[0..57],42,header,report.info,table.view_of(),true)? == 57
 }
 
 test "fixed and variable frame numbers are checked at a nonzero anchor" {

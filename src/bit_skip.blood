@@ -1,7 +1,7 @@
 namespace groove
 
 fn skip_field(data: [u8], mut position: u64, count: u64) fails { Invalid } {
-    if position > data.len()*8 || count > data.len()*8-position { fail Invalid { why: "truncated bit field at bit $position" } }
+    if position > data.len()*8 || count > data.len()*8-position { fail Invalid { why: "truncated bit field at bit $position", incomplete: true } }
     position += count
 }
 

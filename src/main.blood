@@ -27,6 +27,16 @@ fn run() needs { std.sys.Fs, std.sys.Stdio, std.sys.Env } fails { Invalid, std.s
     if command == "--help" || command == "-h" { out(usage())?; return }
     let path = std.sys.Env.arg(1) ?? ""
     let mode = std.sys.Env.arg(2) ?? ""
+    if command == "stats" {
+        if path == "" || (mode != "" && mode != "--json") || (std.sys.Env.arg(3) ?? "") != "" {
+            fail Invalid { why: "usage: groove stats INPUT.flac [--json]" }
+        }
+        let bytes = input_file(path)?
+        let result = storage(bytes.view_of())?
+        if mode == "--json" { out("${std.json.encode(result)}\n")? }
+        else { out(storage_text(result))? }
+        return
+    }
     if command == "encode" {
         if path == "" || mode == "" { fail Invalid { why: "usage: groove encode INPUT.wav OUTPUT.flac [options]" } }
         let bytes = input_file(path)?

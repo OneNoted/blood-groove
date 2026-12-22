@@ -1,0 +1,79 @@
+namespace groove
+
+struct ModelUsage {
+    kind: str,
+    planes: u64 = 0,
+    bits: u64 = 0,
+}
+
+struct Storage {
+    file_bytes: u64,
+    metadata_bytes: u64,
+    frames: u64,
+    samples: u64 = 0,
+    pcm_bits: u64 = 0,
+    framing_bits: u64 = 0,
+    padding_bits: u64 = 0,
+    omitted_zeros: u64 = 0,
+    partitions: u64 = 0,
+    escapes: u64 = 0,
+    modes: Vec<u64> = [0,0,0,0,0,0,0,0,0,0,0],
+    models: Vec<ModelUsage> = [],
+}
+
+fn account_plane(mut stats: Storage, coding: Coding, samples: u64) {
+    for i in 0..stats.models.len() {
+        if stats.models[i].kind == coding.kind {
+            stats.models[i].planes += 1
+            stats.models[i].bits += coding.length_bits
+            break
+        }
+    }
+    stats.omitted_zeros += coding.wasted*samples
+    if coding.kind == "lpc" || coding.kind == "fixed" {
+        stats.partitions += 1u64 << coding.partition_order
+        stats.escapes += coding.escapes
+    }
+}
+
+fn storage(data: [u8]) -> Storage fails { Invalid } {
+    let meta = metadata(data)?
+    let rows = packets(data,meta)?
+    let stats = Storage { file_bytes: data.len(), metadata_bytes: meta.audio, frames: rows.len() }
+    for kind in ["constant","verbatim","fixed","lpc"] {
+        stats.models.push(ModelUsage { kind: kind })
+    }
+    for row in rows {
+        let audio = decode_packet(data,meta.info,row)?
+        stats.samples += row.count
+        stats.modes[row.assignment] += 1
+        let coded = 0u64
+        for plane in audio.coding {
+            account_plane(mut stats,plane,row.count)
+            coded += plane.length_bits
+        }
+        let padding = (8-coded%8)%8
+        stats.padding_bits += padding
+        stats.framing_bits += row.length*8-coded-padding
+    }
+    stats.pcm_bits = stats.samples*meta.info.bits*meta.info.channels
+    stats
+}
+
+fn storage_text(r: Storage) -> str {
+    let text = std.text.to_bytes("${r.samples} samples · ${r.frames} frames · ${r.file_bytes} bytes\n")
+    let percent = r.file_bytes*80000/r.pcm_bits
+    let fraction = 100+percent%100
+    let digits = "$fraction"
+    text.push_str("File / PCM   ${percent/100}.${digits.slice(1,3)}% of ${r.pcm_bits} bits\n")
+    text.push_str("Metadata     ${r.metadata_bytes*8} bits\n")
+    text.push_str("Framing      ${r.framing_bits} bits\n")
+    text.push_str("Padding      ${r.padding_bits} bits\n\nModel\tPlanes\tBits\n")
+    for model in r.models { text.push_str("${model.kind}\t${model.planes}\t${model.bits}\n") }
+    text.push_str("\nLayout\tFrames\n")
+    for i in 0..r.modes.len() {
+        if r.modes[i] != 0 { text.push_str("${assignment_name(i)}\t${r.modes[i]}\n") }
+    }
+    text.push_str("\n${r.partitions} residual partitions · ${r.escapes} escaped · ${r.omitted_zeros} omitted low zeros\n")
+    std.text.from_utf8_slice(text.view_of()) ?? ""
+}

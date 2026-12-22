@@ -32,6 +32,7 @@ struct MixReview {
     events: Vec<ReviewEvent> = [],
     proposals: Vec<GainPreview> = [],
     cues: Vec<ChapterReading> = [],
+    csv: str = "",
 }
 
 fn surround_window(range: Window, start: u64, end: u64, extra: u64) -> Window {
@@ -49,14 +50,8 @@ fn review_bars(mut result: MixReview, levels: LoudReport) {
     let peak_s = levels.short_term_max
     let threshold = levels.integrated.gate ?? -70.0
     for p in levels.timeline {
-        let span = Window { start: p.end-levels.rate*2/5, end: p.end }
-        let bar = ReviewBar {
-            moment: span, momentary: p.momentary, short_term: p.short_term,
-            retained: (p.momentary ?? -1000.0) > threshold,
-        }
-        if p.end-levels.range.start >= levels.rate*3 {
-            bar.short = .Some(Window { start: p.end-3*levels.rate, end: p.end })
-        }
+        let bar = review_bar(p,levels.rate,levels.range.start,threshold)
+        let span = bar.moment
         if peak_m is .Some(m) {
             if (p.momentary ?? -1000.0) == m {
                 result.events.push(ReviewEvent {
@@ -103,6 +98,7 @@ fn finish_review(meter: ProgrammeMeter) -> MixReview fails { Invalid } {
     let levels = loud_result(meter.loud,true)?
     let peaks = headroom_result(meter.headroom)?
     let result = MixReview { integrated: levels.integrated, span: levels.range_lu, peaks: peaks }
+    result.csv = loud_csv(levels)
     review_bars(mut result,levels)
     review_peaks(mut result)
     let source = Programme { levels: levels, peaks: peaks }

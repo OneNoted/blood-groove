@@ -1,0 +1,25 @@
+namespace groove
+
+test "CSV preserves absent values and absolute timing" {
+    let meter = test_loud_meter(8000,4000)?
+    loud_audio(mut meter,Audio { channels: [test_sine(4000,0.0)] })?
+    let text = loud_csv(loud_result(meter,true)?)
+    assert text.contains("8000,17,3217,,,,0\r\n") && text.contains("8000,817,4017,,,,0\r\n")
+}
+
+test "CSV includes independently aligned three second starts" {
+    let r = test_review(8000,24000)?
+    let rows = r.csv.split("\r\n")
+    assert rows[27].starts_with("8000,20817,24017,-")
+    assert rows[27].contains(",17,-") && rows[27].ends_with(",1")
+    assert rows[1].contains(",,,1")
+}
+
+test "CSV requests a timeline and cannot share stdout with JSON" {
+    let opts = loud_options(["--csv"],16000)?
+    assert opts.csv && opts.timeline && !opts.json
+    for args in [["--csv","--json"],["--json","--csv"],["--csv","--csv"]] {
+        let rejected = try { loud_options(args,48000)?; false } catch { Invalid { .. } => true }
+        assert rejected
+    }
+}

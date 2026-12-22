@@ -47,6 +47,10 @@ Add `--map 0` to a study for an [interactive spectrogram](docs/releases/v0.12.0.
 
 [Foxglove](docs/releases/v0.13.0.md) pairs an equal-tempered guide with a deliberately detuned reed. [Render the score](docs/practice.md), listen for the five tuning slips and check your own performance.
 
+## Revise album credits
+
+Preview a new field with `mise run run -- tag-plan build/citrus.flac --set ALBUM=Studies`. See [tag editing](docs/releases/v0.14.0.md) for ordered credits, JSON backups and padding.
+
 ## Commands
 
 Use `mise run run -- --help` for the full syntax.
@@ -54,6 +58,7 @@ Use `mise run run -- --help` for the full syntax.
 | Command | Use |
 | --- | --- |
 | `info` | Read [FLAC metadata](https://www.rfc-editor.org/rfc/rfc9639.html#section-8) or PCM container fields. Block offsets are absolute, seek offsets relative to the first audio frame. |
+| `tags`, `tag-plan`, `tag` | Read, preview and save native FLAC comments in a new file. |
 | `frames` | List packet sizes, byte positions, sample ranges and stereo assignments after CRC and sequence checks. |
 | `inspect`, `stats` | [Decode the predictors](docs/releases/v0.2.0.md) or account for all storage bits. |
 | `locate`, `reindex` | [Find a sample or rebuild the index](docs/releases/v0.5.0.md) without rewriting coded audio. A zero interval removes seek points. |
@@ -94,4 +99,5 @@ mise run test-spectrum
 mise run test-tuner
 mise run test-map
 mise run test-practice
+mise run test-metadata
 ```

@@ -55,3 +55,6 @@ run = "python3 tools/check_tuner.py"
 
 [tasks.test-map]
 run = "python3 tools/check_map.py"
+
+[tasks.test-practice]
+run = "python3 tools/check_practice.py"

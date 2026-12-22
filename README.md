@@ -71,6 +71,10 @@ Run `mise run run -- loudness build/citrus.flac --timeline` to follow a mix in 1
 
 [Preview a linked gain](docs/releases/v0.21.0.md) with `mise run run -- normalize-plan build/citrus.flac --target -16`. Use `normalize` with a fresh FLAC path to render a level-adjusted copy. This changes sample values.
 
+## Recover an audio timeline
+
+[Map damaged frames](docs/releases/v0.22.0.md) with `mise run run -- salvage-plan damaged.flac`. Exporting a file with missing audio requires a separate silence budget. Recovery keeps the original file intact.
+
 ## Commands
 
 Use `mise run run -- --help` for the full syntax.
@@ -81,6 +85,7 @@ Use `mise run run -- --help` for the full syntax.
 | `tags`, `tag-plan`, `tag` | Read, preview and save native FLAC comments in a new file. |
 | `pictures`, `extract-art`, `art` | Inspect, extract, replace and remove embedded artwork. |
 | `verify` | Reconstruct the full FLAC stream and check frame CRCs, seek targets, cue ranges and padding. |
+| `salvage-plan`, `salvage` | Map damage and rebuild an indexed FLAC from validated frames. |
 | `cues`, `cue` | Read and revise native cue sheets using CD frames or sample positions. |
 | `album-plan`, `album` | Preview a manifest and author a single FLAC with indexed tracks. |
 | `split` | Preview or export individual FLAC tracks from an embedded cue sheet. |
@@ -134,4 +139,5 @@ mise run test-audit
 mise run test-album
 mise run test-loudness
 mise run test-gain
+mise run test-salvage
 ```

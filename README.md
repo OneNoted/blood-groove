@@ -85,6 +85,8 @@ Use `study --review` to [compare listening levels](docs/releases/v0.24.0.md), se
 
 **Open the [offline editor](docs/releases/v0.26.0.md)** with `mise run editor -- build/citrus.wav build/studio.html --edit examples/turning.json`. The file includes the mixer. Save the list before closing and render that JSON against your original source for a full-precision master.
 
+**Practice with [Cairn](docs/releases/v0.27.0.md)**, a fifteen-second original for paired plucked strings. See the [score guide](docs/practice.md) for a playable tuning study, harmonic readouts and a way to check a recording of your own.
+
 ## Commands
 
 Use `mise run run -- --help` for the full syntax.

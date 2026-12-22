@@ -1,0 +1,75 @@
+namespace groove
+
+fn pitch_hz(note: u64) -> f64 {
+    440.0*((note.to_f64()-69.0)/12.0).exp2()
+}
+
+fn pitched(hit: Hit) -> Vec<f64> {
+    let result: Vec<f64> = []
+    let step = pitch_hz(hit.note)*6.283185307179586/24000.0
+    let bass = hit.sound == "round"
+    let tine = hit.sound == "tine"
+    let attack = if bass { 108.0 } else { 51.0 }
+    for i in 0..hit.length {
+        let sample = i.to_f64()
+        let phase = step*sample
+        let t = sample/24000.0
+        let value = 0.0
+        if bass {
+            let wave = phase.sin()+0.26*(phase*2.0).sin()+0.085*(phase*3.0).sin()
+            value = wave*0.86*(-t*2.3).exp()
+        } else if tine {
+            let modulator = (phase*2.005).sin()*1.14*(-t*8.0).exp()
+            let body = (phase+modulator).sin()
+            let tine_ring = (phase*3.997).sin()*0.16*(-t*14.0).exp()
+            value = (body+tine_ring)*0.84*(-t*3.3).exp()
+        } else {
+            let fundamental = (phase+0.07*(t*32.0).sin()).sin()
+            let ring = 0.35*(phase*2.01).sin()+0.15*(phase*4.07).sin()
+            value = (fundamental+ring*(-t*8.0).exp())*0.80*(-t*3.7).exp()
+        }
+        let rise = if sample < attack { sample/attack } else { 1.0 }
+        let remaining = (hit.length-1-i).to_f64()
+        let fade = if remaining < 480.0 { remaining/480.0 } else { 1.0 }
+        result.push(value*rise*fade)
+    }
+    result
+}
+
+fn kit_voice(hit: Hit) -> Vec<f64> {
+    let result: Vec<f64> = []
+    let state = 173621u64+hit.length
+    let previous = 0.0
+    let filtered = 0.0
+    let kick = hit.sound == "kick"
+    let snare = hit.sound == "snare"
+    for i in 0..hit.length {
+        let t = i.to_f64()/24000.0
+        state = (state*1664525+1013904223)&4294967295
+        let noise = state.to_f64()/2147483648.0-1.0
+        let high = (noise-previous)*0.5
+        previous = noise
+        filtered += (noise-filtered)*0.58
+        let value = 0.0
+        if kick {
+            let phase = 6.283185307179586*(51.0*t+3.4*(1.0-(-41.0*t).exp()))
+            value = phase.sin()*(-t*11.0).exp()+0.1*high*(-t*230.0).exp()
+        } else if snare {
+            let tone = (t*1260.0).sin()*0.55*(-t*30.0).exp()
+            value = tone+(filtered+0.35*high)*(-t*18.0).exp()
+        } else {
+            let decay = if hit.length > 3000 { 22.0 } else { 49.0 }
+            value = high*(-t*decay).exp()
+        }
+        let rise = if i < 10 { i.to_f64()/10.0 } else { 1.0 }
+        let left = hit.length-i-1
+        let fade = if left < 160 { left.to_f64()/160.0 } else { 1.0 }
+        result.push(value*rise*fade)
+    }
+    result
+}
+
+fn voice(hit: Hit) -> Vec<f64> {
+    if hit.sound == "tine" || hit.sound == "round" || hit.sound == "glass" { pitched(hit) }
+    else { kit_voice(hit) }
+}

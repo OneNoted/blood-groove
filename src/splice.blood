@@ -19,21 +19,38 @@ fn copy_selection(job: Selection, last: bool, output: std.os.Fd, mut session: As
     }
     let meta = input.native ?? fail Invalid { why: "missing FLAC metadata" }
     let anchor = seek_origin(meta,range.start,size)?
-    let scan = begin_cursor(meta,anchor,size)
-    while scan.sample < range.end {
-        if scan.base+scan.consumed >= size { fail Invalid { why: "selection extends beyond audio" } }
-        let row = next_packet(source,mut scan,meta.info)?
-        let local = local_window(row,range)
-        if local.start == local.end { continue }
-        let final = last && scan.sample >= range.end
-        if reusable(session.pending,local,row.count,final) {
-            let frame = retime(scan.bytes.view_of(),row,meta.info,w,session.track.info.total,scan.table.view_of())?
-            accept_block(mut session.track,row.count,frame.len(),true)?
-            std.sys.Fs.write_all(output,frame.view_of())?
-        } else {
-            let audio = decode_packet(scan.bytes.view_of(),meta.info,row)?
-            emit_audio(output,mut session,audio,local,final)?
+    let scan = SpliceReader { cursor: begin_cursor(meta,anchor,size) }
+    write_window(source,mut scan,meta.info,range,last,output,mut session)?
+}
+
+struct SpliceReader {
+    cursor: Cursor,
+    retained: Option<Packet> = .None,
+}
+
+fn write_window(source: std.os.Fd, mut scan: SpliceReader, info: StreamInfo, range: Window, last: bool, output: std.os.Fd, mut session: Assembly) needs { std.sys.Fs } fails { Invalid, std.sys.IoError } {
+    let before = session.track.info.total
+    while scan.retained is .Some || scan.cursor.sample < range.end {
+        if scan.retained is .None {
+            if scan.cursor.base+scan.cursor.consumed >= scan.cursor.size { fail Invalid { why: "selection extends beyond audio" } }
+            scan.retained = .Some(next_packet(source,mut scan.cursor,info)?)
         }
+        let row = scan.retained ?? fail Invalid { why: "missing split packet" }
+        let local = local_window(row,range)
+        let done = scan.cursor.sample >= range.end
+        if local.start != local.end {
+            let final = last && done
+            if reusable(session.pending,local,row.count,final) {
+                let frame = retime(scan.cursor.bytes.view_of(),row,info,session.track.format,session.track.info.total,scan.cursor.table.view_of())?
+                accept_block(mut session.track,row.count,frame.len(),true)?
+                std.sys.Fs.write_all(output,frame.view_of())?
+            } else {
+                let audio = decode_packet(scan.cursor.bytes.view_of(),info,row)?
+                emit_audio(output,mut session,audio,local,final)?
+            }
+        }
+        if scan.cursor.sample <= range.end { scan.retained = .None }
+        if done { break }
     }
 }
 

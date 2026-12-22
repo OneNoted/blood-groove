@@ -1,0 +1,28 @@
+namespace groove
+
+test "split command accepts each option once and requires an explicit filename prefix" {
+    let opts = split_options(["build/set","--gaps","previous","--credits","parts.json","--plan","--json"])?
+    assert opts.prefix == "build/set" && opts.plan && opts.json && opts.credits == "parts.json"
+    assert opts.gaps == "previous"
+    for args in [[],[""],["A","--plan","--plan"],["A","--bad"],["A","--credits"],["A","--gaps","other"],["A","--gaps","next","--gaps","previous"]] {
+        let bad = try { split_options(args)?; false } catch { Invalid { .. } => true }
+        assert bad
+    }
+}
+
+test "split report shows measured sample counts and gap decisions before writing" {
+    let spans = cue_spans(test_sheet(),test_disc()?,"omit")?
+    let items = plan_split(spans,Comments {},[])?
+    let report = split_report(items,true)
+    assert report.contains("-01.flac") && report.contains("-02.flac")
+    assert report.contains("5880") && report.contains("37044")
+}
+
+test "multiple track boundaries in a frame leave correct local windows" {
+    let row = Packet { start: 1900, count: 420, offset: 0, length: 270, assignment: 1, variable: false }
+    let ranges = [Window { start: 1500, end: 1902 },Window { start: 1902, end: 1904 },Window { start: 1904, end: 2700 }]
+    let middle = local_window(row,ranges[1])
+    assert middle.start == 2 && middle.end == 4 && !reusable(Audio {},middle,420,true)
+    assert local_window(row,ranges[0]).end == middle.start
+    assert local_window(row,ranges[2]).start == middle.end
+}

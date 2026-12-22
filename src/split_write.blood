@@ -1,0 +1,65 @@
+namespace groove
+
+struct SplitPath {
+    dest: str,
+    stage: str,
+    body: str,
+}
+
+fn split_paths(prefix: str, items: Vec<SplitItem>) -> Vec<SplitPath> needs { std.sys.Fs } fails { Invalid, std.sys.IoError } {
+    let paths: Vec<SplitPath> = []
+    for item in items {
+        let dest = "$prefix${item.suffix}"
+        let stage = stage_path(dest)?
+        let body = "${stage}.frames"
+        if std.sys.Fs.exists(stage)? || std.sys.Fs.exists(body)? { fail Invalid { why: "staging path already exists for $dest" } }
+        paths.push(SplitPath { dest: dest, stage: stage, body: body })
+    }
+    paths
+}
+
+fn split_body(source: std.os.Fd, mut scan: SpliceReader, info: StreamInfo, w: Wave, range: Window, fd: std.os.Fd) -> Track needs { std.sys.Fs } fails { Invalid, std.sys.IoError } {
+    let session = Assembly { track: new_track(w,w.rate*10) }
+    write_window(source,mut scan,info,range,true,fd,mut session)?
+    if session.pending.channels.len() != 0 || session.track.info.total != range.end-range.start {
+        fail Invalid { why: "split track length disagrees with cue boundary" }
+    }
+    session.track
+}
+
+fn stage_split(source: std.os.Fd, mut scan: SpliceReader, info: StreamInfo, w: Wave, mut item: SplitItem, path: SplitPath) needs { std.sys.Fs } fails { Invalid, std.sys.IoError } {
+    let body = std.sys.Fs.open(path.body,std.sys.OpenHow.CreateNew)?
+    defer { let _ = try std.sys.Fs.remove(path.body) }
+    defer { let _ = try std.sys.Fs.close(move body) }
+    let track = split_body(source,mut scan,info,w,item.range,body)?
+    let prefix = track_prefix(track,item.tags)?
+    let input = std.sys.Fs.open(path.body,std.sys.OpenHow.Read)?
+    defer { let _ = try std.sys.Fs.close(move input) }
+    let output = std.sys.Fs.open(path.stage,std.sys.OpenHow.CreateNew)?
+    let complete = false
+    defer { if !complete { let _ = try std.sys.Fs.remove(path.stage) } }
+    defer { let _ = try std.sys.Fs.close(move output) }
+    std.sys.Fs.write_all(output,prefix.view_of())?
+    copy_extent(input,output,0,track.bytes)?
+    complete = true
+    item.reused = track.reused
+    item.rebuilt = track.rebuilt
+}
+
+fn split_album(source: std.os.Fd, size: u64, meta: Metadata, w: Wave, prefix: str, mut items: Vec<SplitItem>) needs { std.sys.Fs } fails { Invalid, std.sys.IoError } {
+    let paths = split_paths(prefix,items)?
+    let origin = SeekPoint { sample: 0, offset: 0, count: 0 }
+    let scan = SpliceReader { cursor: begin_cursor(meta,origin,size) }
+    let stages: Vec<str> = []
+    defer { for name in stages { let _ = try std.sys.Fs.remove(name) } }
+    for i in 0..items.len() {
+        let item = items[i]
+        stage_split(source,mut scan,meta.info,w,mut item,paths[i])?
+        stages.push(paths[i].stage)
+        items[i] = item
+    }
+    if scan.cursor.base+scan.cursor.consumed != size || scan.retained is .Some {
+        fail Invalid { why: "unexpected audio beyond final split point" }
+    }
+    for p in paths { publish(p.stage,p.dest)? }
+}

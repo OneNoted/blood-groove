@@ -18,6 +18,7 @@ fn usage() -> str {
     for command in ["info","frames","inspect","stats"] {
         text.push_str("  groove $command FILE [--json]\n")
     }
+    text.push_str("  groove split INPUT.flac PREFIX [--plan] [--credits FILE.json] [--gaps next|previous|omit] [--json]\n")
     text.push_str("  groove cues INPUT.flac [--json | --text | --gaps next|previous|omit]\n")
     text.push_str("  groove cue INPUT.flac OUTPUT.flac (--load FILE.cue | --from-json FILE.json | --drop) [--pad auto|keep|N]\n")
     text.push_str("  groove pictures INPUT.flac [--json]\n")
@@ -52,6 +53,10 @@ fn run() needs { std.sys.Fs, std.sys.Stdio, std.sys.Env } fails { Invalid, Diffe
     if command == "--help" || command == "-h" { out(usage())?; return }
     let path = std.sys.Env.arg(1) ?? ""
     let mode = std.sys.Env.arg(2) ?? ""
+    if command == "split" {
+        out(split_command(path,arguments(2))?)?
+        return
+    }
     if command == "cue" || command == "cues" {
         out(cue_command(path,arguments(2),command == "cues")?)?
         return

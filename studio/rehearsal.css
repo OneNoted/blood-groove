@@ -1,0 +1,42 @@
+#rehearsal{margin-block:16px;overflow:hidden}
+.lessonHead,.lessonFoot,#passages{display:flex;align-items:center;gap:12px}
+.lessonHead,.lessonFoot{flex-wrap:wrap}
+#rehearsal>.lessonHead,.lessonFoot{padding:10px 20px}
+#rehearsal .lessonHead{color:var(--muted);font-size:13px}
+#rehearsal h2,.lessonHead b{color:var(--ink)}
+#grade,#pitchTarget,#pitchBeats,#targetLine,#fundamental,#harmonicRead{font:12px var(--mono)}
+#grade{color:var(--teal)}
+#performanceCSV{height:31px;font-size:12px}
+#performanceCSV svg{width:15px}
+#passages{overflow:auto;gap:6px;position:relative;padding:12px 20px;scrollbar-color:#586769 transparent;border-block:1px solid var(--line);background:#101719}
+#passages button{height:56px;display:grid;grid-template-rows:1fr 1fr;gap:1px;flex-shrink:0;min-width:56px;padding:4px 8px;justify-items:center;border:1px solid transparent;background:#1f3434;color:var(--teal)}
+#passages button[data-flag=true]{color:#ffbc83;background:#3c2f26}
+#passages button b{font:600 14px var(--mono)}
+#passages button span{font:11px var(--mono)}
+#passages button:hover{border-color:currentColor}
+#passages button[aria-current=true]{border-color:#dae6df;box-shadow:0 2px 0 #dae6df}
+.lessonDetail{display:grid;grid-template-columns:4fr 5fr;padding:16px 21px;gap:32px}
+#pitchName{font:600 24px var(--mono);color:var(--ink)}
+#pitchVerdict{color:var(--teal);font:15px var(--mono)}
+#pitchVerdict[data-flag=true]{color:#ffbc83}
+.tuningRail{position:relative;border-radius:4px;background:repeating-linear-gradient(90deg,#61716e 0 1px,#11191b 1px 5%);height:12px;margin:12px 0}
+#passBand,#pitchPin{position:absolute;height:100%;background:#90e6bf45}
+#pitchPin{top:-4px;height:20px;width:3px;transform:translateX(-1px);background:#ffbc83}
+#harmonicBars{display:flex;gap:6px;margin-top:8px;align-items:center;color:var(--muted);font-size:13px}
+#harmonicBars button{padding:0 4px;flex:1;display:grid;gap:1px;height:56px;align-items:end;justify-items:center;justify-content:stretch;font:11px var(--mono)}
+#harmonicBars i{display:block;width:100%;height:34px;background:linear-gradient(to top,#9addc8 var(--level),#0f1719 var(--level));border-radius:3px}
+#harmonicBars [aria-pressed=true]{color:var(--gold)}
+#harmonicBars [aria-pressed=true] i{background:linear-gradient(to top,#ffbc83 var(--level),#0f1719 var(--level))}
+.lessonFoot{border-top:1px solid var(--line);gap:8px}
+.lessonFoot button{border-color:#485654}
+#loopTake{background:var(--teal);color:#08241c}
+#flagNext{color:var(--gold)}
+#flagNext svg{width:15px}
+@media(max-width:850px){
+.lessonDetail{grid-template-columns:1fr;gap:18px}
+#rehearsal>.lessonHead,.lessonDetail,.lessonFoot,#passages{padding-inline:13px}
+.lessonHead,.lessonFoot{gap:7px}
+.lessonFoot button{font-size:12px;padding:0 7px}
+#passages button{height:49px}
+#harmonicBars{gap:2px}
+}

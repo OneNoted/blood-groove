@@ -101,3 +101,7 @@ run = "mkdir -p build && transfusion build groove.arrange_edits --target wasm32-
 [tasks.editor]
 depends = ["editor-module"]
 run = "transfusion run -- editor"
+
+[tasks.test-editor]
+depends = ["editor-module"]
+run = "python3 tools/check_editor.py"

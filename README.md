@@ -37,6 +37,10 @@ mise run run -- decode build/remix.flac build/remix.wav
 
 Run `mise run run -- spectrum build/citrus.flac --range 0 0:01` to find the strongest frequencies in the first second. Try `--channel side` to measure differences between the channels. The [spectrum guide](docs/releases/v0.10.0.md) explains the amplitude scale and tuning estimates.
 
+## Tune a single instrument
+
+Render a solo with `mise run run -- demo build/bass.wav --bars 2 --stem bass`, then run `mise run run -- pitch build/bass.wav --low 45 --high 250`. The [tuner guide](docs/releases/v0.11.0.md) covers quiet passages, vibrato and uncertain estimates.
+
 ## Commands
 
 Use `mise run run -- --help` for the full syntax.
@@ -52,6 +56,7 @@ Use `mise run run -- --help` for the full syntax.
 | `compare` | [Check exact PCM](docs/releases/v0.7.0.md). Exit 0 means equal, 1 means different and 2 means invalid input. |
 | `measure`, `marks` | [Check levels and find takes](docs/releases/v0.8.0.md). Add `--json` for machine-readable results. |
 | `spectrum` | Analyze a sample range or export linear amplitudes and interpolated peaks with `--json`. |
+| `pitch` | Measure tuning and steadiness of one voice or export the whole contour with `--json`. |
 | `plan`, `cut`, `assemble` | Preview a timeline or join compatible passages from WAVE and FLAC. |
 | `demo`, `study` | Render the original instrumental or make an offline listening page for another recording. |
 
@@ -79,4 +84,5 @@ mise run test-measure
 mise run test-demo
 mise run test-study
 mise run test-spectrum
+mise run test-tuner
 ```

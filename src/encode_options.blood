@@ -2,6 +2,7 @@ namespace groove
 
 fn encode_options(args: Vec<str>, rate: u64) -> EncodeOptions fails { Invalid } {
     let opts = EncodeOptions { interval: 10*rate }
+    let stereo_seen = false
     let block_seen = false
     let seek_seen = false
     let i = 0u64
@@ -14,6 +15,12 @@ fn encode_options(args: Vec<str>, rate: u64) -> EncodeOptions fails { Invalid } 
             let field = tag_field(value)?
             if field.name == "" { fail Invalid { why: "missing tag name" } }
             opts.tags.fields.push(field)
+        } else if option == "--stereo" && !stereo_seen {
+            stereo_seen = true
+            if value != "auto" && value != "independent" && value != "left-side" && value != "side-right" && value != "mid-side" {
+                fail Invalid { why: "expected auto, independent, left-side, side-right or mid-side" }
+            }
+            opts.stereo = value
         } else if option == "--block" && !block_seen {
             block_seen = true
             opts.block = std.text.parse_u64(value) ?? fail Invalid { why: "expected a block length" }

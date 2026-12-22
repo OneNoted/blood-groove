@@ -6,14 +6,12 @@ fn close_frame(mut sink: BitWriter, table: [u64]) {
     put_be(mut sink.bytes,check,2)
 }
 
-fn encode_frame(w: Wave, audio: Audio, number: u64, variable: bool, table: [u64], predict: bool) -> Vec<u8> fails { Invalid } {
+fn encode_frame(w: Wave, audio: Audio, number: u64, variable: bool, table: [u64], options: EncodeOptions) -> Vec<u8> fails { Invalid } {
     if audio.channels.len() != w.channels || w.channels == 0 { fail Invalid { why: "incorrect channel count" } }
     let count = audio.channels[0].len()
-    let sink = BitWriter { bytes: make_header(w,count,number,variable,w.channels-1)? }
-    for plane in audio.channels {
-        if plane.len() != count { fail Invalid { why: "inconsistent plane lengths" } }
-        write_plan(mut sink,plan_plane(plane,w.bits,predict)?)
-    }
+    let plan = plan_channels(w,audio,options)?
+    let sink = BitWriter { bytes: make_header(w,count,number,variable,plan.assignment)? }
+    for plane in plan.planes { write_plan(mut sink,plane) }
     close_frame(mut sink,table)
     sink.bytes
 }

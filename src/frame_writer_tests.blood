@@ -21,7 +21,7 @@ test "constant and verbatim subframes share an unaligned boundary" {
     let w = pcm_format(48000,2,20,0,3)?
     let a = Audio { channels: [[-16,-16,-16],[64,-524288,524272]] }
     let table = crc_table()
-    let frame = encode_frame(w,a,0,false,table.view_of(),false)?
+    let frame = encode_frame(w,a,0,false,table.view_of(),EncodeOptions { predict: false })?
     assert crc16(frame.view_of(),table.view_of()) == 0
     let row = Packet { start: 0, count: 3, offset: 0, length: frame.len(), variable: false, assignment: 1 }
     let decoded = decode_packet(frame.view_of(),test_output_info(w,1024),row)?
@@ -36,7 +36,7 @@ test "one sample and the signed 32-bit floor" {
     let w = pcm_format(44100,1,32,0,1)?
     let a = Audio { channels: [[-2147483648]] }
     let table = crc_table()
-    let frame = encode_frame(w,a,0,false,table.view_of(),false)?
+    let frame = encode_frame(w,a,0,false,table.view_of(),EncodeOptions { predict: false })?
     let row = Packet { start: 0, count: 1, offset: 0, length: frame.len(), variable: false, assignment: 0 }
     let decoded = decode_packet(frame.view_of(),test_output_info(w,1024),row)?
     assert decoded.channels[0][0] == -2147483648i64

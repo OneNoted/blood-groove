@@ -20,7 +20,13 @@ test "serialize a multi-frame track with repeated fields and a short tail" {
     assert meta.comments.fields.len() == 2 && meta.comments.fields[0].value == "Béla"
     let rows = packets(raw.view_of(),meta)?
     assert rows.len() == 5 && rows[4].count == 7
-    assert meta.info.min_frame == rows[4].length && meta.info.max_frame == rows[0].length
+    let shortest = rows[0].length
+    let longest = shortest
+    for row in rows {
+        if row.length < shortest { shortest = row.length }
+        if row.length > longest { longest = row.length }
+    }
+    assert meta.info.min_frame == shortest && meta.info.max_frame == longest
     assert meta.seek.points.len() == 3 && meta.seek.points[1].sample == 256 && meta.seek.points[2].sample == 768
     let decoded = decode_wave(raw.view_of(),0,0)?
     assert std.bytes.eq(source.view_of(),decoded.view_of())

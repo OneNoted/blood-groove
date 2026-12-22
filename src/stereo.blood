@@ -1,0 +1,47 @@
+namespace groove
+
+struct FramePlan {
+    assignment: u64,
+    planes: Vec<PlanePlan> = [],
+    cost: u64 = 0,
+}
+
+fn pair_plan(assignment: u64, first: PlanePlan, second: PlanePlan) -> FramePlan {
+    FramePlan { assignment: assignment, planes: [first,second], cost: first.cost+second.cost }
+}
+
+fn plan_channels(w: Wave, audio: Audio, options: EncodeOptions) -> FramePlan fails { Invalid } {
+    let mode = options.stereo
+    let compare = mode == "auto" && options.predict && w.channels == 2
+    let independent = mode == "auto" || mode == "independent"
+    if w.channels != 2 && !independent { fail Invalid { why: "stereo coding requires two channels" } }
+    let best = FramePlan { assignment: w.channels-1 }
+    let count = audio.channels[0].len()
+    for channel in audio.channels {
+        if channel.len() != count { fail Invalid { why: "inconsistent plane lengths" } }
+        if independent {
+            let plan = plan_plane(channel,w.bits,options.predict)?
+            best.planes.push(plan)
+            best.cost += plan.cost
+        }
+    }
+    if independent && !compare { return best }
+    let left = audio.channels[0]
+    let right = audio.channels[1]
+    let side: Vec<i64> = []
+    for i in 0..count { side.push(left[i]-right[i]) }
+    let difference = plan_plane(side,w.bits+1,options.predict)?
+    if mode == "left-side" { return pair_plan(8,plan_plane(left,w.bits,options.predict)?,difference) }
+    if mode == "side-right" { return pair_plan(9,difference,plan_plane(right,w.bits,options.predict)?) }
+    if compare {
+        let left_side = pair_plan(8,best.planes[0],difference)
+        let side_right = pair_plan(9,difference,best.planes[1])
+        if left_side.cost < best.cost { best = left_side }
+        if side_right.cost < best.cost { best = side_right }
+        if difference.cost+8+w.bits >= best.cost { return best }
+    }
+    let middle: Vec<i64> = []
+    for i in 0..count { middle.push((left[i]+right[i]) >> 1i64) }
+    let candidate = pair_plan(10,plan_plane(middle,w.bits,options.predict)?,difference)
+    if mode == "mid-side" || candidate.cost < best.cost { candidate } else { best }
+}

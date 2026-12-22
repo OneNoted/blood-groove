@@ -1,0 +1,69 @@
+namespace groove
+
+struct SyncReading {
+    window: Window,
+    timing: LagEstimate,
+}
+
+struct SyncSurvey {
+    readings: Vec<SyncReading>,
+    spread: u64,
+    change_ppm: Option<f64> = .None,
+    status: str,
+}
+
+fn sync_width(span: Window, checks: u64) -> u64 {
+    let length = (span.end-span.start)/checks
+    if checks > 1 && length > 8192 { return 8192 }
+    length
+}
+
+fn sync_windows(opts: SyncOptions) -> Vec<Window> {
+    let windows: Vec<Window> = []
+    if opts.shift is .Some { return windows }
+    if opts.checks == 1 { return [opts.window] }
+    let width = sync_width(opts.window,opts.checks)
+    let extent = opts.window.end-opts.window.start-width
+    for i in 0..opts.checks {
+        let start = opts.window.start+i*extent/(opts.checks-1)
+        windows.push(Window { start: start, end: start+width })
+    }
+    windows
+}
+
+fn sync_survey(readings: Vec<SyncReading>) -> SyncSurvey {
+    let first = readings[0]
+    let last = readings[readings.len()-1]
+    let low = first.timing.best.shift
+    let high = low
+    let status = "distinct"
+    let swapped = false
+    for reading in readings {
+        let peak = reading.timing.best
+        if peak.shift < low { low = peak.shift }
+        if peak.shift > high { high = peak.shift }
+        if peak.correlation*first.timing.best.correlation < 0.0 { swapped = true }
+        if status == "distinct" && reading.timing.status != "distinct" { status = reading.timing.status }
+    }
+    let spread = (high-low).to_u64()
+    let ppm: Option<f64> = .None
+    if status == "distinct" && swapped { status = "polarity" }
+    if status == "distinct" && last.window.start > first.window.start {
+        if spread != 0 { status = "moving" }
+        let change = last.timing.best.shift-first.timing.best.shift
+        ppm = .Some(change.to_f64()*1000000.0/(last.window.start-first.window.start).to_f64())
+    }
+    SyncSurvey { readings: readings, spread: spread, status: status, change_ppm: ppm }
+}
+
+fn survey_text(report: SyncSurvey) -> str {
+    let out = std.text.to_bytes("Start\tEnd\tDelay\tSigned match\tStatus\n")
+    for item in report.readings {
+        let peak = item.timing.best
+        out.push_str("${item.window.start}\t${item.window.end}\t${peak.shift}\t${hundredths(peak.correlation*100.0)}%\t${item.timing.status}\n")
+    }
+    out.push_str("Spread ${report.spread} samples")
+    if report.change_ppm is .Some(change) { out.push_str(" · endpoint change ${hundredths(change)} ppm") }
+    out.push_str("\n")
+    std.text.from_utf8_slice(out.view_of()) ?? ""
+}

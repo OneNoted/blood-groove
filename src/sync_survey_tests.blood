@@ -1,0 +1,50 @@
+namespace groove
+
+fn test_sync_reading(at: u64, shift: i64, correlation: f64, status: str) -> SyncReading {
+    SyncReading {
+        window: Window { start: at, end: at+500 },
+        timing: LagEstimate { best: SyncPeak { shift: shift, correlation: correlation }, status: status },
+    }
+}
+
+test "distributed synchronization checks sample the full common interval" {
+    let a = stream_format(48000,1,16,0,500000)?
+    let b = stream_format(48000,2,24,0,450000)?
+    let options = sync_options(["--checks","4"],a,b)?
+    assert options.window.end == 450000 && options.search == 2048
+    let spans = sync_windows(options)
+    assert spans.len() == 4 && spans[0].start == 0 && spans[3].end == 450000
+    for i in 1..4 {
+        assert spans[i].start >= spans[i-1].end && spans[i].end-spans[i].start == 8192
+    }
+    let narrow = sync_options(["--checks","3","--range","100","1001"],a,b)?
+    let small = sync_windows(narrow)
+    assert small[0].start == 100 && small[2].end == 1001 && small[0].end == 400
+    assert narrow.search == 75
+}
+
+test "changing lag or polarity blocks auto-sync even with high peaks" {
+    let first = test_sync_reading(0,7,0.98,"distinct")
+    let later = test_sync_reading(100000,10,0.99,"distinct")
+    let report = sync_survey([first,later])
+    assert report.status == "moving" && report.spread == 3 && (report.change_ppm ?? 0.0) == 30.0
+    later.timing.best.shift = 7
+    assert sync_survey([first,later]).status == "distinct"
+    later.timing.best.correlation = -1.0
+    assert sync_survey([first,later]).status == "polarity"
+    later.timing.status = "ambiguous"
+    assert sync_survey([first,later]).status == "ambiguous"
+    assert sync_survey([first,later]).change_ppm is .None
+}
+
+test "survey counts and search radii respect the individual window length" {
+    let a = test_album_w(2048)?
+    let cases: Vec<Vec<str>> = [
+        ["--checks","0"],["--checks","17"],["--shift","0","--checks","2"],
+        ["--checks","4","--search","140"],["--range","100","300","--checks","2"],
+    ]
+    for args in cases {
+        let bad = try { sync_options(args,a,a)?; false } catch { Invalid { .. } => true }
+        assert bad
+    }
+}

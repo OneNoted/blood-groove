@@ -13,6 +13,7 @@ struct SyncPlan {
     timing: Option<LagEstimate>,
     window: Window,
     search: u64,
+    survey: Option<SyncSurvey> = .None,
 }
 
 fn sync_plan(a: Wave, b: Wave, opts: SyncOptions, estimate: Option<LagEstimate>) -> SyncPlan fails { Invalid } {
@@ -44,6 +45,7 @@ fn sync_text(plan: SyncPlan) -> str {
             text.push_str("Next peak ${other.shift} samples · ${hundredths(other.correlation*100.0)}%\n")
         }
     }
+    if plan.survey is .Some(summary) { text.push_str(survey_text(summary)) }
     text.push_str("Left · reference channel ${plan.left} [${plan.reference.start}, ${plan.reference.end})\n")
     text.push_str("Right · take channel ${plan.right} [${plan.take.start}, ${plan.take.end})\n")
     text.push_str("Common audio · ${plan.samples} samples · ${plan.rate} Hz\n")

@@ -23,12 +23,21 @@ fn sync_command(first: str, second: str, dest: str, args: Vec<str>) -> str needs
     let take = recording(b,b_size)?
     let opts = sync_options(args,reference.format,take.format)?
     let timing: Option<LagEstimate> = .None
-    if opts.shift is .None {
-        let left = sync_probe(a,reference,a_size,opts.left,opts.window)?
-        let right = sync_probe(b,take,b_size,opts.right,opts.window)?
-        timing = .Some(estimate_lag(left.view_of(),right.view_of(),opts.search)?)
+    let rows: Vec<SyncReading> = []
+    for span in sync_windows(opts) {
+        let left = sync_probe(a,reference,a_size,opts.left,span)?
+        let right = sync_probe(b,take,b_size,opts.right,span)?
+        let estimate = estimate_lag(left.view_of(),right.view_of(),opts.search)?
+        rows.push(SyncReading { window: span, timing: estimate })
     }
+    if rows.len() > 0 { timing = .Some(rows[0].timing) }
     let plan = sync_plan(reference.format,take.format,opts,timing)?
+    if rows.len() > 1 {
+        let survey = sync_survey(rows)
+        plan.status = survey.status
+        plan.window = rows[0].window
+        plan.survey = .Some(survey)
+    }
     if dest != "" {
         check_sync(plan.status)?
         let left = open_lane(reference,a_size,plan.left,plan.reference)?

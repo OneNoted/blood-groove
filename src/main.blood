@@ -49,7 +49,7 @@ fn usage() -> str {
     text.push_str("  groove measure INPUT [--range START END] [--bins N] [--json]\n")
     text.push_str("  groove marks INPUT [--range START END] [--quiet DB] [--hold N] [--bridge N] [--rails N] [--json]\n")
     text.push_str("  groove compare LEFT RIGHT [--json]\n")
-    text.push_str("  groove align REFERENCE TAKE [--pair L R] [--range START END] [--search N] [--shift N] [--json]\n")
+    text.push_str("  groove align REFERENCE TAKE [--pair L R] [--range START END] [--search N] [--checks N] [--shift N] [--json]\n")
     text.push_str("  groove stereo REFERENCE TAKE OUTPUT.flac [alignment options]\n")
     text.push_str("  groove solo INPUT OUTPUT.flac CHANNEL [START END]\n")
     text.push_str("  groove locate INPUT.flac SAMPLE [--json]\n")

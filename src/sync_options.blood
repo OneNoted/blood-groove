@@ -5,6 +5,7 @@ struct SyncOptions {
     right: u64 = 0,
     window: Window,
     search: u64 = 0,
+    checks: u64 = 1,
     shift: Option<i64> = .None,
     json: bool = false,
 }
@@ -33,6 +34,10 @@ fn sync_options(args: Vec<str>, a: Wave, b: Wave) -> SyncOptions fails { Invalid
         if key == "--json" { opts.json = true; continue }
         if i >= args.len() { fail Invalid { why: "missing value for $key" } }
         if key == "--shift" { opts.shift = .Some(signed_shift(args[i])?) }
+        else if key == "--checks" {
+            opts.checks = time_field(args[i],16)?
+            if opts.checks == 0 { fail Invalid { why: "use 1 through 16 synchronization checks" } }
+        }
         else if key == "--search" { opts.search = time_field(args[i],16384)? }
         else if key == "--pair" && i+1 < args.len() {
             opts.left = time_field(args[i],a.channels-1)?
@@ -45,14 +50,15 @@ fn sync_options(args: Vec<str>, a: Wave, b: Wave) -> SyncOptions fails { Invalid
         i += 1
     }
     if opts.shift is .Some(shift) {
-        if seen.contains("--range") || seen.contains("--search") { fail Invalid { why: "manual shift replaces automatic search options" } }
+        if seen.contains("--range") || seen.contains("--search") || seen.contains("--checks") { fail Invalid { why: "manual shift replaces automatic search options" } }
         if shift <= -a.total.to_i64() || shift >= b.total.to_i64() { fail Invalid { why: "shift leaves no common audio" } }
         opts.window = Window { start: 0, end: 0 }
     } else {
-        let length = opts.window.end-opts.window.start
-        if length < 128 || length > 65536 { fail Invalid { why: "choose a sync range from 128 through 65536 samples" } }
+        if opts.checks > 1 && !seen.contains("--range") { opts.window.end = limit }
+        let length = sync_width(opts.window,opts.checks)
+        if length < 128 || length > 65536 { fail Invalid { why: "choose a sync window from 128 through 65536 samples" } }
         if !seen.contains("--search") { opts.search = length/4 }
-        if opts.search == 0 || opts.search > length/4 { fail Invalid { why: "search must be positive and at most one quarter of the range" } }
+        if opts.search == 0 || opts.search > length/4 { fail Invalid { why: "search must be positive and at most one quarter of the individual window" } }
     }
     opts
 }

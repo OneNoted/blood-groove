@@ -19,7 +19,7 @@ fn out(text: str) needs { std.sys.Stdio } fails { std.sys.IoError } {
 }
 
 fn usage() -> str {
-    "Groove · lossless audio tools\n\n  groove info FILE [--json]\n  groove frames FILE [--json]\n  groove inspect FILE [--json]\n  groove decode INPUT.flac OUTPUT.wav [START END]\n"
+    "Groove · lossless audio tools\n\n  groove info FILE [--json]\n  groove frames FILE [--json]\n  groove inspect FILE [--json]\n  groove decode INPUT.flac OUTPUT.wav [START END]\n  groove encode INPUT.wav OUTPUT.flac [--block N] [--seek N] [--tag NAME=VALUE]...\n"
 }
 
 fn run() needs { std.sys.Fs, std.sys.Stdio, std.sys.Env } fails { Invalid, std.sys.IoError } {
@@ -27,6 +27,15 @@ fn run() needs { std.sys.Fs, std.sys.Stdio, std.sys.Env } fails { Invalid, std.s
     if command == "--help" || command == "-h" { out(usage())?; return }
     let path = std.sys.Env.arg(1) ?? ""
     let mode = std.sys.Env.arg(2) ?? ""
+    if command == "encode" {
+        if path == "" || mode == "" { fail Invalid { why: "usage: groove encode INPUT.wav OUTPUT.flac [options]" } }
+        let bytes = input_file(path)?
+        let w = wave(bytes.view_of())?
+        let options = encode_options(arguments(3),w.rate)?
+        let result = encode_wave(bytes.view_of(),options)?
+        write_output(mode,result.view_of())?
+        return
+    }
     if command == "decode" {
         if path == "" || mode == "" || (std.sys.Env.arg(5) ?? "") != "" {
             fail Invalid { why: "usage: groove decode INPUT.flac OUTPUT.wav [START END]" }

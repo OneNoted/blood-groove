@@ -1,0 +1,36 @@
+namespace groove
+
+fn encode_options(args: Vec<str>, rate: u64) -> EncodeOptions fails { Invalid } {
+    let opts = EncodeOptions { interval: 10*rate }
+    let block_seen = false
+    let seek_seen = false
+    let i = 0u64
+    while i < args.len() {
+        let option = args[i]
+        if i+1 == args.len() { fail Invalid { why: "missing value for $option" } }
+        let value = args[i+1]
+        if option == "--tag" {
+            let field = tag_field(value)?
+            if field.name == "" { fail Invalid { why: "missing tag name" } }
+            opts.tags.fields.push(field)
+        } else if option == "--block" && !block_seen {
+            block_seen = true
+            opts.block = std.text.parse_u64(value) ?? fail Invalid { why: "expected a block length" }
+            if opts.block < 16 || opts.block > 65535 { fail Invalid { why: "block length must be 16 to 65535" } }
+        } else if option == "--seek" && !seek_seen {
+            seek_seen = true
+            opts.interval = std.text.parse_u64(value) ?? fail Invalid { why: "expected a seek interval in samples" }
+        } else { fail Invalid { why: "unknown or repeated encoding option: $option" } }
+        i += 2
+    }
+    opts
+}
+
+fn arguments(start: u64) -> Vec<str> needs { std.sys.Env } {
+    let args: Vec<str> = []
+    while true {
+        let arg = std.sys.Env.arg(start+args.len()) ?? return args
+        args.push(arg)
+    }
+    args
+}

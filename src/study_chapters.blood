@@ -11,6 +11,7 @@ struct Chapter {
 fn public_study_options(options: StudyOptions) -> StudyOptions {
     let public = options
     public.credits = ""
+    public.rehearsal.score = ""
     public
 }
 

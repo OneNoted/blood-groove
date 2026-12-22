@@ -5,6 +5,7 @@ struct StudyOptions {
     range: Window,
     pair: Vec<u64>,
     map: MapOptions = MapOptions {},
+    rehearsal: RehearsalOptions = RehearsalOptions {},
     art: Option<u64> = .None,
     tracks: bool = false,
     credits: str = "",

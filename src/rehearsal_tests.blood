@@ -1,0 +1,51 @@
+namespace groove
+
+fn test_guide_options() -> StudyOptions {
+    StudyOptions {
+        title: "Test", range: Window { start: 108, end: 5300 }, pair: [3,0],
+        rehearsal: RehearsalOptions { score: "study.duet", count_in: "0:00.125", tolerance: 9 },
+    }
+}
+
+test "count-in, unused tail and reordered pairs retain source positions" {
+    let opts = test_guide_options()
+    let lesson = read_lesson("duet 120 442\nA4 24\n")?
+    let aligned = rehearsal_scan(lesson,opts,8000)?
+    assert aligned.chart.start == 1108 && aligned.chart.end == 5108
+    let pass: Option<RehearsalScan> = .Some(aligned)
+    let tone = unit_tone(5192,442.0/8000.0,0.5)
+    let begin = 0u64
+    for end in [513,1003,1704,3800,5192] {
+        let signal: Vec<i64> = []
+        let silent: Vec<i64> = []
+        for i in begin..end {
+            signal.push((tone[i]*32768.0).round().to_i64())
+            silent.push(0i64)
+        }
+        rehearsal_audio(mut pass,Audio { channels: [silent,signal] },16)?
+        begin = end
+    }
+    let report = finish_rehearsal(pass)? ?? fail Invalid { why: "missing report" }
+    assert report.bpm == 120 && report.slot == 1
+    assert report.report.channel == "0" && report.report.tolerance == 9
+    assert report.report.results[0].target.start == 1108 && report.report.centered == 1
+    assert report.report.results[0].profile is .Some
+}
+
+test "rehearsal refuses an unmonitored source channel or a cropped target" {
+    let lesson = read_lesson("duet 120 440\nA4 24\n")?
+    for i in 0..2 {
+        let opts = test_guide_options()
+        if i == 0 { opts.rehearsal.take = "1" }
+        if i == 1 { opts.range.end = 5107 }
+        let bad = try { rehearsal_scan(lesson,opts,8000)?; false } catch { Invalid { .. } => true }
+        assert bad
+    }
+}
+
+test "unrelated audio studies do not start a rehearsal scan" {
+    let opts = test_guide_options()
+    opts.rehearsal.score = ""
+    assert finish_rehearsal(.None)? is .None
+    assert !std.json.encode(public_study_options(test_guide_options())).contains("study.duet")
+}

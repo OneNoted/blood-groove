@@ -1,0 +1,100 @@
+namespace groove
+
+struct LessonEvent {
+    line: u64,
+    name: str,
+    midi: u64,
+    start: u64,
+    end: u64,
+    cents: i64,
+    vibrato: u64,
+}
+
+struct Lesson {
+    bpm: u64 = 0,
+    reference: u64 = 0,
+    ticks: u64 = 0,
+    events: Vec<LessonEvent> = [],
+}
+
+fn lesson_pitch(name: str) -> u64 fails { Invalid } {
+    if name.len() < 2 || name.len() > 3 { fail Invalid { why: "expected a pitch such as C4 or Bb3" } }
+    let letter = name.byte(0)
+    if letter < 65 || letter > 71 { fail Invalid { why: "pitch must begin with A through G" } }
+    let offsets: Vec<u64> = [9,11,0,2,4,5,7]
+    let digit = name.byte(name.len()-1)
+    if digit < 48 || digit > 57 { fail Invalid { why: "missing octave" } }
+    let note = offsets[(letter-65).to_u64()]+12*(digit-47).to_u64()
+    if name.len() == 3 {
+        if name.byte(1) == 35 { note += 1 }
+        else if name.byte(1) == 98 { note -= 1 }
+        else { fail Invalid { why: "accidental must be # or b" } }
+    }
+    if note < 36 || note > 84 { fail Invalid { why: "practice pitch range is C2 through C6" } }
+    note
+}
+
+fn lesson_number(value: str, limit: u64) -> u64 fails { Invalid } {
+    try { time_field(value,limit)? } catch {
+        Invalid { .. } => fail Invalid { why: "expected an integer from 0 to $limit" },
+    }
+}
+
+fn lesson_cents(value: str) -> i64 fails { Invalid } {
+    if value.len() > 0 && (value.byte(0) == 45 || value.byte(0) == 43) {
+        let amount = lesson_number(value.slice(1,value.len()),100)?.to_i64()
+        if value.byte(0) == 45 { return -amount }
+        return amount
+    }
+    lesson_number(value,100)?.to_i64()
+}
+
+fn lesson_row(mut score: Lesson, line: u64, fields: Vec<str>) fails { Invalid } {
+    if score.bpm == 0 {
+        if fields.len() != 3 || fields[0] != "duet" { fail Invalid { why: "start with duet BPM A4" } }
+        score.bpm = lesson_number(fields[1],200)?
+        score.reference = lesson_number(fields[2],500)?
+        if score.bpm < 40 || score.reference < 390 { fail Invalid { why: "tempo 40 to 200 and A4 390 to 500 required" } }
+        return
+    }
+    if fields.len() < 2 || fields.len() > 4 { fail Invalid { why: "expected PITCH TICKS [CENTS [VIBRATO]]" } }
+    let start = score.ticks
+    let duration = lesson_number(fields[1],384)?
+    if duration == 0 { fail Invalid { why: "use at least one tick" } }
+    score.ticks += duration
+    if score.ticks > score.bpm*48 { fail Invalid { why: "exercise exceeds two minutes" } }
+    if fields[0] == "_" {
+        if fields.len() != 2 { fail Invalid { why: "rests take only a tick count" } }
+        return
+    }
+    if score.events.len() >= 128 { fail Invalid { why: "exercise exceeds 128 notes" } }
+    let cents = if fields.len() > 2 { lesson_cents(fields[2])? } else { 0i64 }
+    let vibrato = if fields.len() > 3 { lesson_number(fields[3],60)? } else { 0u64 }
+    score.events.push(LessonEvent {
+        line: line, name: fields[0], midi: lesson_pitch(fields[0])?, start: start,
+        end: score.ticks, cents: cents, vibrato: vibrato,
+    })
+}
+
+fn read_lesson(text: str) -> Lesson fails { Invalid } {
+    if text.len() > 65536 { fail Invalid { why: "exercise exceeds 64 KiB" } }
+    let score = Lesson {}
+    let rows = text.replace("\r\n","\n").replace("\t"," ").split("\n")
+    for i in 0..rows.len() {
+        let words: Vec<str> = []
+        for field in rows[i].split(" ") {
+            if field.len() != 0 { words.push(field) }
+        }
+        if words.len() == 0 { continue }
+        try { lesson_row(mut score,i+1,words)? } catch {
+            Invalid { why } => fail Invalid { why: "line ${i+1}: $why" },
+        }
+    }
+    if score.events.len() == 0 { fail Invalid { why: "exercise needs a duet header and a sounding note" } }
+    score
+}
+
+fn lesson_sample(score: Lesson, rate: u64, tick: u64) -> u64 {
+    let denominator = score.bpm*24
+    (tick*rate*60+denominator/2)/denominator
+}

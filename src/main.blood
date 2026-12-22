@@ -14,7 +14,15 @@ fn out(text: str) needs { std.sys.Stdio } fails { std.sys.IoError } {
 }
 
 fn usage() -> str {
-    "Groove · lossless audio tools\n\n  groove info FILE [--json]\n  groove frames FILE [--json]\n  groove inspect FILE [--json]\n  groove decode INPUT.flac OUTPUT.wav [START END]\n  groove encode INPUT.wav OUTPUT.flac [--direct] [--stereo MODE] [--partitions N] [--lpc N] [--block N] [--seek N] [--tag NAME=VALUE]...\n"
+    let text = std.text.to_bytes("Groove · lossless audio tools\n\n")
+    for command in ["info","frames","inspect","stats"] {
+        text.push_str("  groove $command FILE [--json]\n")
+    }
+    text.push_str("  groove locate INPUT.flac SAMPLE [--json]\n")
+    text.push_str("  groove reindex INPUT.flac OUTPUT.flac INTERVAL\n")
+    text.push_str("  groove decode INPUT.flac OUTPUT.wav [START END]\n")
+    text.push_str("  groove encode INPUT.wav OUTPUT.flac [--direct] [--stereo MODE] [--partitions N] [--lpc N] [--block N] [--seek N] [--tag NAME=VALUE]...\n")
+    std.text.from_utf8_slice(text.view_of()) ?? ""
 }
 
 fn run() needs { std.sys.Fs, std.sys.Stdio, std.sys.Env } fails { Invalid, std.sys.IoError } {
@@ -22,6 +30,14 @@ fn run() needs { std.sys.Fs, std.sys.Stdio, std.sys.Env } fails { Invalid, std.s
     if command == "--help" || command == "-h" { out(usage())?; return }
     let path = std.sys.Env.arg(1) ?? ""
     let mode = std.sys.Env.arg(2) ?? ""
+    if command == "reindex" {
+        if path == "" || mode == "" || (std.sys.Env.arg(4) ?? "") != "" {
+            fail Invalid { why: "usage: groove reindex INPUT.flac OUTPUT.flac INTERVAL" }
+        }
+        let interval = std.text.parse_u64(std.sys.Env.arg(3) ?? "") ?? fail Invalid { why: "expected a seek interval in samples" }
+        reindex(path,mode,interval)?
+        return
+    }
     if command == "locate" {
         let format = std.sys.Env.arg(3) ?? ""
         if path == "" || (format != "" && format != "--json") || (std.sys.Env.arg(4) ?? "") != "" {

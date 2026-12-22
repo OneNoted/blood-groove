@@ -1,0 +1,67 @@
+namespace groove
+
+struct SeekBuilder {
+    interval: u64,
+    points: Vec<SeekPoint> = [],
+    target: u64 = 0,
+}
+
+fn record_point(mut builder: SeekBuilder, sample: u64, count: u64, offset: u64) fails { Invalid } {
+    let end = sample+count
+    if builder.interval == 0 || builder.target >= end { return }
+    if builder.points.len() >= 932067 { fail Invalid { why: "too many seek points, use a longer interval" } }
+    builder.points.push(SeekPoint { sample: sample, offset: offset, count: count })
+    builder.target = ((end-1)/builder.interval+1)*builder.interval
+}
+
+fn reindexed_prefix(prefix: [u8], meta: Metadata, points: Vec<SeekPoint>) -> Vec<u8> fails { Invalid } {
+    let result = std.text.to_bytes("fLaC")
+    let last = 4u64
+    for block in meta.blocks {
+        if block.kind == 3 { continue }
+        last = result.len()
+        let at = block.offset+4
+        write_block(mut result,block.kind,prefix[at..at+block.length],false)?
+        if block.kind == 0 && points.len() != 0 {
+            last = result.len()
+            write_block(mut result,3,seek_body(points).view_of(),false)?
+        }
+    }
+    result[last] = result[last]|128u8
+    result
+}
+
+fn copy_extent(source: std.os.Fd, dest: std.os.Fd, start: u64, end: u64) needs { std.sys.Fs } fails { Invalid, std.sys.IoError } {
+    let at = start
+    while at < end {
+        let amount = if end-at > 262144 { 262144u64 } else { end-at }
+        let bytes: Vec<u8> = []
+        let got = std.sys.Fs.read_at(source,at,amount,mut bytes)?
+        if got != amount { fail Invalid { why: "short audio read while copying" } }
+        std.sys.Fs.write_all(dest,bytes.view_of())?
+        at += got
+    }
+}
+
+fn reindex(path: str, dest: str, interval: u64) needs { std.sys.Fs } fails { Invalid, std.sys.IoError } {
+    let stage = stage_path(dest)?
+    let size = regular_size(path)?
+    let source = std.sys.Fs.open(path,std.sys.OpenHow.Read)?
+    defer { let _ = try std.sys.Fs.close(move source) }
+    let prefix = read_prefix(source,size,false)?
+    let meta = metadata(prefix.view_of())?
+    let scan = begin_cursor(meta,SeekPoint { sample: 0, offset: 0, count: 0 },size)
+    let builder = SeekBuilder { interval: interval }
+    while scan.base+scan.consumed < size {
+        let row = next_packet(source,mut scan,meta.info)?
+        record_point(mut builder,row.start,row.count,scan.base+row.offset-meta.audio)?
+    }
+    if scan.visited == 0 { fail Invalid { why: "no audio frames" } }
+    let updated = reindexed_prefix(prefix.view_of(),meta,builder.points)?
+    let output = std.sys.Fs.open(stage,std.sys.OpenHow.CreateNew)?
+    defer { let _ = try std.sys.Fs.remove(stage) }
+    defer { let _ = try std.sys.Fs.close(move output) }
+    std.sys.Fs.write_all(output,updated.view_of())?
+    copy_extent(source,output,meta.audio,size)?
+    publish(stage,dest)?
+}

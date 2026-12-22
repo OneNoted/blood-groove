@@ -22,8 +22,7 @@ fn encode_wave(data: [u8], options: EncodeOptions) -> Vec<u8> fails { Invalid } 
     let tags = channel_tags(w,options.tags)?
     let table = crc_table()
     let frames: Vec<u8> = []
-    let points: Vec<SeekPoint> = []
-    let target = 0u64
+    let builder = SeekBuilder { interval: options.interval }
     let start = 0u64
     while start < w.total {
         let end = if options.block < w.total-start { start+options.block } else { w.total }
@@ -31,15 +30,11 @@ fn encode_wave(data: [u8], options: EncodeOptions) -> Vec<u8> fails { Invalid } 
         let raw = encode_frame(w,audio,start/options.block,false,table.view_of(),options)?
         if raw.len() < info.min_frame { info.min_frame = raw.len() }
         if raw.len() > info.max_frame { info.max_frame = raw.len() }
-        if options.interval > 0 && target < end {
-            if points.len() >= 932067 { fail Invalid { why: "too many seek points, use a longer interval" } }
-            points.push(SeekPoint { sample: start, offset: frames.len(), count: end-start })
-            target = ((end-1)/options.interval+1)*options.interval
-        }
+        record_point(mut builder,start,end-start,frames.len())?
         frames.push_bytes(raw.view_of())
         start = end
     }
-    let result = flac_prefix(info,points,tags)?
+    let result = flac_prefix(info,builder.points,tags)?
     result.push_bytes(frames.view_of())
     result
 }

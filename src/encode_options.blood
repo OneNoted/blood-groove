@@ -2,6 +2,7 @@ namespace groove
 
 fn encode_options(args: Vec<str>, rate: u64) -> EncodeOptions fails { Invalid } {
     let opts = EncodeOptions { interval: 10*rate }
+    let lpc_seen = false
     let partition_seen = false
     let stereo_seen = false
     let block_seen = false
@@ -26,6 +27,10 @@ fn encode_options(args: Vec<str>, rate: u64) -> EncodeOptions fails { Invalid } 
                 fail Invalid { why: "expected auto, independent, left-side, side-right or mid-side" }
             }
             opts.stereo = value
+        } else if option == "--lpc" && !lpc_seen {
+            lpc_seen = true
+            opts.lpc = std.text.parse_u64(value) ?? fail Invalid { why: "expected a maximum LPC order" }
+            if opts.lpc > 12 { fail Invalid { why: "maximum LPC order is 12" } }
         } else if option == "--block" && !block_seen {
             block_seen = true
             opts.block = std.text.parse_u64(value) ?? fail Invalid { why: "expected a block length" }
@@ -36,6 +41,7 @@ fn encode_options(args: Vec<str>, rate: u64) -> EncodeOptions fails { Invalid } 
         } else { fail Invalid { why: "unknown or repeated encoding option: $option" } }
         i += 2
     }
+    if !opts.predict && (opts.lpc > 0 || opts.partitions > 0) { fail Invalid { why: "direct mode disables prediction and residual partitioning" } }
     opts
 }
 

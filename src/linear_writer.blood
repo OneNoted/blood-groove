@@ -1,0 +1,37 @@
+namespace groove
+
+fn linear_candidate(mut plan: PlanePlan, model: LinearModel, partitions: u64) {
+    let order = model.coefficients.len()
+    if order == 0 { return }
+    let overhead = 8+plan.wasted+order*(plan.width+model.precision)+9+6
+    if overhead+4 >= plan.cost { return }
+    let folded: Vec<u64> = []
+    let samples = plan.samples
+    for i in order..samples.len() {
+        let prediction = lpc_prediction(samples[i-order..i],model.coefficients.view_of(),model.shift)
+        let error = samples[i]-prediction
+        if error < -2147483647i64 || error > 2147483647i64 { return }
+        folded.push(fold(error))
+    }
+    let before = plan.cost
+    best_partitions(mut plan,folded,order,partitions,overhead,31+order)
+    if plan.cost < before { plan.linear = model }
+}
+
+fn consider_linear(mut plan: PlanePlan, options: EncodeOptions) {
+    let choices = burg(plan.samples.view_of(),options.lpc)
+    for choice in choices {
+        let fine = quantize(choice.weights.view_of(),15)
+        linear_candidate(mut plan,fine,options.partitions)
+        if fine.precision > 10 {
+            let compact = quantize(choice.weights.view_of(),10)
+            linear_candidate(mut plan,compact,options.partitions)
+        }
+    }
+}
+
+fn write_linear(mut sink: BitWriter, model: LinearModel) {
+    put_bits(mut sink,model.precision-1,4)
+    put_bits(mut sink,model.shift,5)
+    for value in model.coefficients { put_signed(mut sink,value,model.precision) }
+}

@@ -7,6 +7,7 @@ struct PlanePlan {
     samples: Vec<i64>,
     wasted: u64 = 0,
     order: u64 = 0,
+    linear: LinearModel = LinearModel {},
     parameter_bits: u64 = 4,
     partition_order: u64 = 0,
     parts: Vec<Partition> = [],
@@ -49,6 +50,7 @@ fn plan_plane(values: Vec<i64>, depth: u64, options: EncodeOptions) -> PlanePlan
         for i in 1..current.len() { next.push(current[i]-current[i-1]) }
         current = next
     }
+    if options.lpc > 0 { consider_linear(mut plan,options) }
     plan
 }
 
@@ -64,5 +66,6 @@ fn write_plan(mut sink: BitWriter, plan: PlanePlan) {
         return
     }
     for i in 0..plan.order { put_signed(mut sink,plan.samples[i],plan.width) }
+    if plan.code >= 32 { write_linear(mut sink,plan.linear) }
     write_residuals(mut sink,plan)
 }

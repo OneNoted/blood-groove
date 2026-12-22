@@ -1,0 +1,39 @@
+namespace groove
+
+test "editor sessions restore the source region and monitor pair separately from mix channels" {
+    let source = wave_recording(stream_format(44100,6,24,0,200)?)?
+    let edit = test_montage()
+    let options = editor_options(source,["--pair","3","4"],.Some(edit))?
+    let project = editor_project(source.format,options,.Some(edit),"AA==")?
+    assert options.range.start == 17 && options.range.end == 100
+    assert options.pair[1] == 4 && project.channels == 6
+    assert project.edit.cuts[1].join == 2 && project.edit.samples == 200
+}
+
+test "initial editor cut uses the study window on the absolute source clock" {
+    let source = wave_recording(stream_format(48000,2,24,0,5000000)?)?
+    let options = editor_options(source,["--range","0:01","0:06"],.None)?
+    let project = editor_project(source.format,options,.None,"AA==")?
+    let edit = project.edit
+    assert edit.samples == 5000000 && edit.cuts[0].start == 48000 && edit.cuts[0].end == 288000
+    assert montage_plan(edit,source.format)?.total == 240000
+    assert !std.json.encode(project).contains("path")
+}
+
+test "an imported editor region cannot be overridden or silently resampled" {
+    let source = wave_recording(stream_format(44100,2,16,0,200)?)?
+    let m = test_montage()
+    let override = try { editor_options(source,["--range","0","70"],.Some(m))?; false } catch { Invalid { .. } => true }
+    assert override
+    m.rate = 22050
+    let bad = try { editor_options(source,[],.Some(m))?; false } catch { Invalid { .. } => true }
+    assert bad
+}
+
+test "only WebAssembly v1 editor assets are packaged" {
+    let bytes: Vec<u8> = [0,97,115,109,1,0,0,0,1,2,3]
+    assert editor_code(bytes.view_of())? == std.enc.base64_encode(bytes.view_of())
+    bytes[4] = 2
+    let bad = try { editor_code(bytes.view_of())?; false } catch { Invalid { .. } => true }
+    assert bad
+}

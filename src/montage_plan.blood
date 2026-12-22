@@ -32,7 +32,7 @@ fn parse_montage(text: str) -> Montage fails { Invalid } {
 
 fn montage_plan(edit: Montage, source: Wave) -> MontagePlan fails { Invalid } {
     if edit.version != 1 { fail Invalid { why: "expected montage version 1" } }
-    album_label(edit.title)?
+    if edit.title.trim() == "" || printable(edit.title) != edit.title { fail Invalid { why: "use a nonempty single-line montage title" } }
     if edit.title.len() > 240 { fail Invalid { why: "use a montage title up to 240 bytes" } }
     if edit.rate != source.rate || edit.samples != source.total {
         fail Invalid { why: "montage expects ${edit.samples} samples at ${edit.rate} Hz" }

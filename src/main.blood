@@ -54,6 +54,7 @@ fn usage() -> str {
     text.push_str("  groove cut INPUT OUTPUT.flac START END\n")
     text.push_str("  groove montage-plan SOURCE EDIT.json [--json]\n")
     text.push_str("  groove montage SOURCE EDIT.json OUTPUT.flac [--json]\n")
+    text.push_str("  groove montage-show INPUT.flac\n")
     text.push_str("  groove assemble OUTPUT.flac INPUT START END [INPUT START END]...\n")
     text.push_str("  groove decode INPUT.flac OUTPUT.wav [START END]\n")
     text.push_str("  groove encode INPUT.wav OUTPUT.flac [--range START END] [--direct] [--stereo MODE] [--partitions N] [--lpc N] [--block N] [--seek N] [--tag NAME=VALUE]...\n")
@@ -146,6 +147,11 @@ fn run() needs { std.sys.Fs, std.sys.Stdio, std.sys.Env } fails { Invalid, Diffe
         if format == "--json" { out("${std.json.encode(result)}\n")? }
         else { out(comparison_text(result))? }
         if !result.equal { fail Different {} }
+        return
+    }
+    if command == "montage-show" {
+        if path == "" || arguments(2).len() != 0 { fail Invalid { why: "expected one FLAC montage" } }
+        out(montage_show(path)?)?
         return
     }
     if command == "montage-plan" { out(montage_command(path,mode,"",arguments(3))?)?; return }

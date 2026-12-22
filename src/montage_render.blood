@@ -28,6 +28,6 @@ fn render_montage(fd: std.os.Fd, source: Recording, size: u64, plan: MontagePlan
         accept_block(mut track,end-start,frame.len(),false)?
         std.sys.Fs.write_all(output,frame.view_of())?
     }
-    let tags = montage_tags(recording_tags(source),plan.edit.title)
+    let tags = montage_credit(recording_tags(source),plan.edit)
     commit_track(stage,dest,body,track,track_prefix(track,tags)?)?
 }

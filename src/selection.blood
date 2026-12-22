@@ -45,7 +45,7 @@ fn edit_tags(source: Comments) -> Comments {
     let tags = Comments { vendor: "Groove" }
     for field in source.fields {
         let key = field.name.to_ascii_lowercase()
-        if key == "waveformatextensible_channel_mask" || key == "cuesheet" || key == "groove_tracks" || key == "groove_silence" || key == "groove_restored" || key.starts_with("replaygain_") || key.starts_with("r128_") { continue }
+        if key == "groove_montage" || key == "waveformatextensible_channel_mask" || key == "cuesheet" || key == "groove_tracks" || key == "groove_silence" || key == "groove_restored" || key.starts_with("replaygain_") || key.starts_with("r128_") { continue }
         tags.fields.push(field)
     }
     tags

@@ -5,7 +5,7 @@ struct Selection {
     range: Window,
 }
 
-fn parse_selections(args: Vec<str>) -> Vec<Selection> fails { Invalid } {
+fn parse_selections(args: Vec<str>, rate: u64) -> Vec<Selection> fails { Invalid } {
     if args.len() == 0 || args.len()%3 != 0 { fail Invalid { why: "expected one or more INPUT.flac START END groups" } }
     let selections: Vec<Selection> = []
     for i in 0..args.len()/3 {
@@ -13,8 +13,10 @@ fn parse_selections(args: Vec<str>) -> Vec<Selection> fails { Invalid } {
         if path == "" { fail Invalid { why: "empty source path" } }
         let left = args[i*3+1]
         let right = args[i*3+2]
-        let start = std.text.parse_u64(left) ?? fail Invalid { why: "expected a start sample" }
-        let range = if right == "end" { Window { start: start, end: 0 } } else { decode_range(left,right)? }
+        let start = edit_position(left,rate)?
+        let end = if right == "end" { 0u64 } else { edit_position(right,rate)? }
+        if right != "end" && end <= start { fail Invalid { why: "expected START < END" } }
+        let range = Window { start: start, end: end }
         selections.push(Selection { path: path, range: range })
     }
     selections

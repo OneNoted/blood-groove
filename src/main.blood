@@ -20,6 +20,7 @@ fn usage() -> str {
     }
     text.push_str("  groove locate INPUT.flac SAMPLE [--json]\n")
     text.push_str("  groove reindex INPUT.flac OUTPUT.flac INTERVAL\n")
+    text.push_str("  groove plan [--json] INPUT.flac START END [INPUT.flac START END]...\n")
     text.push_str("  groove cut INPUT.flac OUTPUT.flac START END\n")
     text.push_str("  groove assemble OUTPUT.flac INPUT.flac START END [INPUT.flac START END]...\n")
     text.push_str("  groove decode INPUT.flac OUTPUT.wav [START END]\n")
@@ -32,6 +33,14 @@ fn run() needs { std.sys.Fs, std.sys.Stdio, std.sys.Env } fails { Invalid, std.s
     if command == "--help" || command == "-h" { out(usage())?; return }
     let path = std.sys.Env.arg(1) ?? ""
     let mode = std.sys.Env.arg(2) ?? ""
+    if command == "plan" {
+        let jobs: Vec<Selection> = []
+        let args = arguments(if path == "--json" { 2u64 } else { 1u64 })
+        let plan = prepare(args,mut jobs)?
+        if path == "--json" { out("${std.json.encode(plan)}\n")? }
+        else { out(edit_plan_text(plan))? }
+        return
+    }
     if command == "cut" || command == "assemble" {
         let dest = if command == "cut" { mode } else { path }
         let args = arguments(2)
@@ -39,7 +48,8 @@ fn run() needs { std.sys.Fs, std.sys.Stdio, std.sys.Env } fails { Invalid, std.s
             if args.len() != 3 { fail Invalid { why: "usage: groove cut INPUT.flac OUTPUT.flac START END" } }
             args[0] = path
         }
-        let jobs = parse_selections(args)?
+        let jobs: Vec<Selection> = []
+        let _ = prepare(args,mut jobs)?
         let track = assemble(dest,jobs)?
         out("${track.info.total} samples · ${track.reused} payloads reused · ${track.rebuilt} blocks rebuilt\n")?
         return

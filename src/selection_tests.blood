@@ -1,14 +1,14 @@
 namespace groove
 
 test "assembly arguments preserve selection order, blanks in names and end markers" {
-    let jobs = parse_selections(["part two.flac","21","end","first.flac","0","3"])?
+    let jobs = parse_selections(["part two.flac","21","end","first.flac","0","3"],44100)?
     assert jobs.len() == 2 && jobs[0].path == "part two.flac" && jobs[1].range.end == 3
     assert resolved_window(jobs[0].range,50)?.end == 50
     let bad = try { resolved_window(jobs[0].range,19)?; false } catch { Invalid { .. } => true }
     assert bad
     let cases: Vec<Vec<str>> = [[],["a","0"],["","0","10"],["a","-1","end"],["a","1","1"]]
     for args in cases {
-        bad = try { parse_selections(args)?; false } catch { Invalid { .. } => true }
+        bad = try { parse_selections(args,44100)?; false } catch { Invalid { .. } => true }
         assert bad
     }
 }

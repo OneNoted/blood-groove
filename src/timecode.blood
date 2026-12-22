@@ -1,0 +1,34 @@
+namespace groove
+
+fn time_field(text: str, limit: u64) -> u64 fails { Invalid } {
+    if text == "" { fail Invalid { why: "empty time field" } }
+    let value = 0u64
+    for i in 0..text.len() {
+        let b = text.byte(i)
+        if b < 48 || b > 57 { fail Invalid { why: "expected a decimal time field" } }
+        value = value*10+(b-48).to_u64()
+        if value > limit { fail Invalid { why: "time field exceeds $limit" } }
+    }
+    value
+}
+
+fn edit_position(text: str, rate: u64) -> u64 fails { Invalid } {
+    if !text.contains(":") { return time_field(text,68719476735)? }
+    let fields = text.split(":")
+    if fields.len() != 2 && fields.len() != 3 { fail Invalid { why: "expected MM:SS or H:MM:SS" } }
+    let minutes = time_field(fields[0],1145324612)?
+    if fields.len() == 3 { minutes = minutes*60+time_field(fields[1],59)? }
+    let seconds = fields[fields.len()-1].split(".")
+    if seconds.len() == 0 || seconds.len() > 2 { fail Invalid { why: "invalid seconds" } }
+    let whole = minutes*60+time_field(seconds[0],59)?
+    let sample = whole*rate
+    if seconds.len() == 2 {
+        let digits = seconds[1]
+        if digits.len() > 9 { fail Invalid { why: "use at most nine fractional digits" } }
+        let fraction = time_field(digits,999999999)?
+        let scale = 10u64.pow(digits.len())
+        sample += (fraction*rate+scale/2)/scale
+    }
+    if sample > 68719476735 { fail Invalid { why: "time outside FLAC sample range" } }
+    sample
+}

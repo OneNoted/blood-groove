@@ -8,6 +8,7 @@ struct Study {
     packets: Vec<Detail>,
     preview: str,
     spectrum: Option<Spectrogram> = .None,
+    image: Option<StudyImage> = .None,
 }
 
 fn choose_audio(input: Audio, pair: Vec<u64>) -> Audio {
@@ -36,6 +37,7 @@ fn build_study(path: str, args: Vec<str>) -> Study needs { std.sys.Fs } fails { 
     defer { let _ = try std.sys.Fs.close(move fd) }
     let source = recording(fd,size)?
     let options = study_options(args,source)?
+    let image = study_cover(fd,source,options.art)?
     let reader = audio_reader(source,size,options.range)?
     let total = options.range.end-options.range.start
     let w = source.format
@@ -62,6 +64,7 @@ fn build_study(path: str, args: Vec<str>) -> Study needs { std.sys.Fs } fails { 
     let spectrum: Option<Spectrogram> = .None
     if graph is .Some(g) { spectrum = .Some(finish_map(g)?) }
     Study {
+        image: image,
         spectrum: spectrum, options: options, format: codec, levels: measurement(state)?, marks: finish_marks(mut scan)?,
         packets: frames, preview: std.enc.base64_encode(pcm.view_of()),
     }

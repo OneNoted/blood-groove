@@ -29,6 +29,17 @@ let start=range.start,end=range.end,cursor=start,index=-1,loop=false,monitor=0
 let context,buffer,source,volume,origin,initial,raf,request=0
 
 function sleeve(){
+    if(data.image){
+        const thumb=byId("thumbnail")
+        thumb.onload=()=>{byId("coverButton").hidden=false;byId("sleeve").hidden=true}
+        thumb.onerror=()=>describe("The embedded picture could not be displayed.")
+        thumb.src="data:"+data.image.media+";base64,"+data.image.bytes
+        listen("coverButton","click",()=>{
+            byId("fullArt").src=thumb.src
+            show("imageSize",data.image.width+" × "+data.image.height)
+            byId("coverDialog").showModal()
+        })
+    }
     const ctx=byId("sleeve").getContext("2d")
     ctx.fillStyle="#ffab61"
     ctx.fillRect(0,0,400,400)

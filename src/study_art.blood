@@ -1,0 +1,37 @@
+namespace groove
+
+struct StudyImage {
+    media: str,
+    width: u64,
+    height: u64,
+    bytes: str,
+}
+
+fn study_image(p: Picture, data: [u8]) -> StudyImage fails { Invalid } {
+    if p.linked { fail Invalid { why: "cannot include an external picture link" } }
+    let image = artwork_header(data)?
+    if image.width > 8192 || image.height > 8192 || image.width*image.height > 24000000 {
+        fail Invalid { why: "study art must fit 8192 pixels per side and 24 megapixels" }
+    }
+    StudyImage {
+        media: image.media, width: image.width, height: image.height, bytes: std.enc.base64_encode(data),
+    }
+}
+
+fn study_cover(fd: std.os.Fd, source: Recording, art: Option<u64>) -> Option<StudyImage> needs { std.sys.Fs } fails { Invalid, std.sys.IoError } {
+    if art is .Some(index) {
+        let meta = source.native ?? fail Invalid { why: "study art requires FLAC" }
+        let count = 0u64
+        for block in meta.blocks {
+            if block.kind != 6 { continue }
+            if count == index {
+                let body = read_extent(fd,block.offset+4,block.length)?
+                let p = read_picture(body.view_of(),0)?
+                return .Some(study_image(p,body[p.offset..p.offset+p.length])?)
+            }
+            count += 1
+        }
+        fail Invalid { why: "study picture index outside file" }
+    }
+    .None
+}

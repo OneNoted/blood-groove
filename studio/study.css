@@ -109,3 +109,11 @@ dialog p{color:var(--muted);font-size:13px}
 #line small{grid-column:span 2;color:var(--muted);text-align:left}
 @media(max-width:850px){#peaks span:nth-child(3){display:none}#mapSource{order:5;flex-basis:100%}#viewTools,#reading{padding:10px 13px}}
 @media(max-width:680px){#viewTools,#reading{gap:7px;justify-content:space-between}#viewTools .grow,.noteHeader .caption{display:none}#viewTools .monitor button{font-size:11px;padding-inline:5px}#mapSource,#floorValue,#peaks,#probe,#tone{font-size:10px}#mapSource{flex-basis:auto;order:3}#contrast{order:4;gap:3px;font-size:10px}#floor{width:48px}#floorValue{min-width:42px}#peaks{gap:10px}#notes{margin-top:12px;padding:10px 12px}#line{margin-top:8px}.noteHeader{gap:6px}#slice{height:25px}}
+#coverButton{height:auto;width:122px;padding:0;border:0;flex-shrink:0;cursor:zoom-in}
+#thumbnail{display:block;width:100%;aspect-ratio:1;object-fit:cover;border-radius:8px}
+#coverDialog{width:fit-content;padding:20px;max-width:96vw}
+#coverDialog h2{line-height:36px;font-size:16px}
+#fullArt{display:block;max-width:min(83vw,1200px);max-height:72vh;margin:16px auto 0}
+@media(max-width:900px){#coverButton{width:100px}}
+@media(max-width:680px){#coverButton{width:79px}}
+@media(max-width:360px){#coverButton{width:67px}}

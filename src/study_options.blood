@@ -5,6 +5,7 @@ struct StudyOptions {
     range: Window,
     pair: Vec<u64>,
     map: MapOptions = MapOptions {},
+    art: Option<u64> = .None,
 }
 
 fn study_title(source: Recording) -> str {
@@ -28,6 +29,11 @@ fn study_options(args: Vec<str>, source: Recording) -> StudyOptions fails { Inva
         seen.insert(key,true)
         i += 1
         if key == "--tune" { options.map.tune = true }
+        else if key == "--art" && i < args.len() {
+            if source.native is .None { fail Invalid { why: "study art requires FLAC" } }
+            options.art = .Some(time_field(args[i],65535)?)
+            i += 1
+        }
         else if key == "--map" && i < args.len() {
             options.map.channel = args[i]
             i += 1

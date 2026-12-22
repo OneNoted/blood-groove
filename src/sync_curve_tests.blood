@@ -1,0 +1,66 @@
+namespace groove
+
+fn test_sync_signal(count: u64) -> Vec<f64> {
+    let v: Vec<f64> = []
+    let seed = 169u64
+    for i in 0..count {
+        seed = (seed*16807)%2147483647
+        v.push(seed.to_f64()/2147483648.0-0.5)
+    }
+    v
+}
+
+test "fixed-span registration recovers a delayed inverted microphone despite DC and gain" {
+    let signal = test_sync_signal(2023)
+    let delayed = zeros(2023)
+    for i in 0..1886 { delayed[i+137] = 0.13-0.35*signal[i] }
+    let estimate = estimate_lag(signal.view_of(),delayed.view_of(),201)?
+    assert estimate.best.shift == 137 && estimate.best.correlation < -0.999999
+    assert estimate.status == "distinct"
+    let opposite = estimate_lag(delayed.view_of(),signal.view_of(),201)?
+    assert opposite.best.shift == -137 && opposite.status == "distinct"
+}
+
+test "a repeated pulse train is ambiguous and a search edge is not accepted automatically" {
+    let repeated = unit_tone(1024,1.0/32.0,0.2)
+    let tied = estimate_lag(repeated.view_of(),repeated.view_of(),127)?
+    assert tied.status == "ambiguous" && tied.best.shift == 0
+    let x = test_sync_signal(1088)
+    let edge = estimate_lag(x[0..1024],x[64..1088],64)?
+    assert edge.best.shift == -64 && edge.status == "edge"
+}
+
+test "silence and excessively wide searches cannot generate spurious sync proposals" {
+    let signal = test_sync_signal(1024)
+    let flat = zeros(1024)
+    for i in 0..1024 { flat[i] = 0.55 }
+    let bad = try { estimate_lag(flat.view_of(),signal.view_of(),100)?; false } catch { Invalid { .. } => true }
+    assert bad
+    bad = try { estimate_lag(signal.view_of(),flat.view_of(),100)?; false } catch { Invalid { .. } => true }
+    assert bad
+    bad = try { estimate_lag(signal.view_of(),signal.view_of(),500)?; false } catch { Invalid { .. } => true }
+    assert bad
+}
+
+test "each normalized FFT lag matches the direct covariance" {
+    let data = test_sync_signal(730)
+    let a = data[0..300]
+    let b = data[430..730]
+    let curve = sync_curve(a,b,24)?
+    for i in 0..49 {
+        let x = 0.0
+        let y = 0.0
+        let xy = 0.0
+        let xx = 0.0
+        let yy = 0.0
+        for j in 0..252 {
+            x += a[24+j]
+            y += b[i+j]
+            xy += a[24+j]*b[i+j]
+            xx += a[24+j]*a[24+j]
+            yy += b[i+j]*b[i+j]
+        }
+        let expected = (252.0*xy-x*y)/((252.0*xx-x*x)*(252.0*yy-y*y)).sqrt()
+        assert (curve[i]-expected).abs() < 0.0000001
+    }
+}

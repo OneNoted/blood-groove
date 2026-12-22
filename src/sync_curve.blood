@@ -1,0 +1,64 @@
+namespace groove
+
+fn sync_center(data: [f64], mut samples: Vec<f64>) -> f64 {
+    let mean = 0.0
+    for x in data { mean += x }
+    mean /= data.len().to_f64()
+    let power = 0.0
+    for i in 0..data.len() {
+        let sample = data[i]-mean
+        samples[i] = sample
+        power += sample*sample
+    }
+    power
+}
+
+fn sync_products(mut reference: ComplexBuffer, take: ComplexBuffer) {
+    for k in 0..reference.real.len() {
+        let a = reference.real[k]
+        let b = reference.imag[k]
+        reference.real[k] = a*take.real[k]+b*take.imag[k]
+        reference.imag[k] = a*take.imag[k]-b*take.real[k]
+    }
+}
+
+fn sync_curve(reference: [f64], take: [f64], search: u64) -> Vec<f64> fails { Invalid } {
+    let n = reference.len()
+    if n != take.len() || n < 128 || n > 65536 || search < 1 || search > n/4 {
+        fail Invalid { why: "choose 128 to 65536 samples and a search radius of 1 to one quarter of that length" }
+    }
+    let width = n-2*search
+    let size = 128u64
+    while size < n { size *= 2 }
+    let plan = fft_plan(size)?
+    let a = empty_spectrum(size)
+    let b = empty_spectrum(size)
+    let energy = sync_center(reference[search..n-search],mut a.real)
+    let available = sync_center(take,mut b.real)
+    let floor = width.to_f64()*0.000000000001
+    if energy < floor || available < floor { fail Invalid { why: "choose a more audible sync window" } }
+    let raw = b.real
+    transform(plan,mut a,false)?
+    transform(plan,mut b,false)?
+    sync_products(mut a,b)
+    transform(plan,mut a,true)?
+    let sum = 0.0
+    let squares = 0.0
+    for i in 0..width {
+        sum += raw[i]
+        squares += raw[i]*raw[i]
+    }
+    let values: Vec<f64> = []
+    for offset in 0..2*search+1 {
+        if offset > 0 {
+            let previous = raw[offset-1]
+            let next = raw[offset+width-1]
+            sum += next-previous
+            squares += next*next-previous*previous
+        }
+        let power = squares-sum*sum/width.to_f64()
+        let corr = if power < floor { 0.0 } else { a.real[offset]/(energy*power).sqrt() }
+        values.push(if corr > 1.0 { 1.0 } else if corr < -1.0 { -1.0 } else { corr })
+    }
+    values
+}

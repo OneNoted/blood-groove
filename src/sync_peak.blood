@@ -1,0 +1,46 @@
+namespace groove
+
+copy struct SyncPeak {
+    shift: i64,
+    correlation: f64,
+}
+
+struct LagEstimate {
+    best: SyncPeak,
+    rival: Option<SyncPeak> = .None,
+    status: str,
+}
+
+fn stronger_sync(left: SyncPeak, right: SyncPeak) -> bool {
+    let margin = left.correlation.abs()-right.correlation.abs()
+    if margin.abs() > 0.000000001 { return margin > 0.0 }
+    left.shift.abs() < right.shift.abs()
+}
+
+fn estimate_lag(reference: [f64], take: [f64], search: u64) -> LagEstimate fails { Invalid } {
+    let curve = sync_curve(reference,take,search)?
+    let best: Option<SyncPeak> = .None
+    let other: Option<SyncPeak> = .None
+    for i in 0..curve.len() {
+        let value = curve[i].abs()
+        if i > 0 && value < curve[i-1].abs() { continue }
+        if i+1 < curve.len() && value < curve[i+1].abs() { continue }
+        let candidate = SyncPeak { shift: i.to_i64()-search.to_i64(), correlation: curve[i] }
+        if best is .Some(leader) {
+            if stronger_sync(candidate,leader) {
+                other = best
+                best = .Some(candidate)
+            } else if other is .Some(second) {
+                if stronger_sync(candidate,second) { other = .Some(candidate) }
+            } else { other = .Some(candidate) }
+        } else { best = .Some(candidate) }
+    }
+    let peak = best ?? fail Invalid { why: "no correlation peaks" }
+    let status = "distinct"
+    if peak.correlation.abs() < 0.85 { status = "weak" }
+    else if peak.shift.abs().to_u64() == search { status = "edge" }
+    else if other is .Some(rival) {
+        if peak.correlation.abs()-rival.correlation.abs() < 0.02 { status = "ambiguous" }
+    }
+    LagEstimate { best: peak, rival: other, status: status }
+}

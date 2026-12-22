@@ -1,0 +1,65 @@
+namespace groove
+
+struct LoudPoint {
+    end: u64,
+    momentary: Option<f64> = .None,
+    short_term: Option<f64> = .None,
+}
+
+struct LoudReport {
+    rate: u64,
+    bits: u64,
+    range: Window,
+    channels: u64,
+    integrated: Integrated,
+    momentary_max: Option<f64>,
+    short_term_max: Option<f64>,
+    range_lu: Option<LoudRange>,
+    sample_peak: u64,
+    sample_peak_db: Option<f64>,
+    timeline: Vec<LoudPoint>,
+}
+
+fn finite_loud(power: f64) -> Option<f64> {
+    if power > 0.0 { return .Some(loud_units(power)) }
+    .None
+}
+
+fn loud_result(meter: LoudMeter, timeline: bool) -> LoudReport fails { Invalid } {
+    if meter.samples != meter.range.end-meter.range.start { fail Invalid { why: "incomplete loudness measurement" } }
+    let peak = 0u64
+    for plane in meter.planes { if plane.peak > peak { peak = plane.peak } }
+    let steps = meter.energy.len()
+    let momentary: Vec<f64> = []
+    let short: Vec<f64> = []
+    let points: Vec<LoudPoint> = []
+    let max_m = 0.0
+    let max_s = 0.0
+    if steps >= 30 { loud_post_roll(mut meter) }
+    for i in 0..meter.energy.len() {
+        let tick = i+1
+        if tick < 4 { continue }
+        let s = 0.0
+        if tick >= 30 {
+            s = loud_window_power(meter.energy.view_of(),meter.rate,tick,30)
+            short.push(s)
+        }
+        if tick > steps { continue }
+        let m = loud_window_power(meter.energy.view_of(),meter.rate,tick,4)
+        momentary.push(m)
+        if m > max_m { max_m = m }
+        if s > max_s { max_s = s }
+        if timeline {
+            points.push(LoudPoint {
+                end: meter.range.start+loud_tick(meter.rate,tick),
+                momentary: finite_loud(m), short_term: finite_loud(s),
+            })
+        }
+    }
+    LoudReport {
+        rate: meter.rate, bits: meter.bits, range: meter.range, channels: meter.planes.len(),
+        integrated: integrated_levels(momentary), momentary_max: finite_loud(max_m),
+        short_term_max: finite_loud(max_s), range_lu: loud_range(short),
+        sample_peak: peak, sample_peak_db: dbfs(peak.to_f64(),meter.bits), timeline: points,
+    }
+}

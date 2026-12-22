@@ -18,6 +18,7 @@ fn usage() -> str {
     for command in ["info","frames","inspect","stats"] {
         text.push_str("  groove $command FILE [--json]\n")
     }
+    text.push_str("  groove compare LEFT RIGHT [--json]\n")
     text.push_str("  groove locate INPUT.flac SAMPLE [--json]\n")
     text.push_str("  groove reindex INPUT.flac OUTPUT.flac INTERVAL\n")
     text.push_str("  groove plan [--json] INPUT START END [INPUT START END]...\n")
@@ -28,11 +29,22 @@ fn usage() -> str {
     std.text.from_utf8_slice(text.view_of()) ?? ""
 }
 
-fn run() needs { std.sys.Fs, std.sys.Stdio, std.sys.Env } fails { Invalid, std.sys.IoError } {
+fn run() needs { std.sys.Fs, std.sys.Stdio, std.sys.Env } fails { Invalid, Different, std.sys.IoError } {
     let command = std.sys.Env.arg(0) ?? "--help"
     if command == "--help" || command == "-h" { out(usage())?; return }
     let path = std.sys.Env.arg(1) ?? ""
     let mode = std.sys.Env.arg(2) ?? ""
+    if command == "compare" {
+        let format = std.sys.Env.arg(3) ?? ""
+        if path == "" || mode == "" || (format != "" && format != "--json") || (std.sys.Env.arg(4) ?? "") != "" {
+            fail Invalid { why: "usage: groove compare LEFT RIGHT [--json]" }
+        }
+        let result = compare_files(path,mode)?
+        if format == "--json" { out("${std.json.encode(result)}\n")? }
+        else { out(comparison_text(result))? }
+        if !result.equal { fail Different {} }
+        return
+    }
     if command == "plan" {
         let jobs: Vec<Selection> = []
         let args = arguments(if path == "--json" { 2u64 } else { 1u64 })
@@ -140,6 +152,7 @@ pub fn main() -> u8 {
             run()?
             0u8
         } catch {
+            Different { .. } => 1u8,
             Invalid { why } => { std.sys.Stdio.eprintln("groove: $why"); 2u8 },
             std.sys.IoError { path, kind } => { std.sys.Stdio.eprintln("groove: $path: $kind"); 2u8 },
         }

@@ -1,0 +1,73 @@
+namespace groove
+
+fn cue_reserved(data: [u8]) fails { Invalid } {
+    for b in data { if b != 0 { fail Invalid { why: "nonzero reserved cue sheet data" } } }
+}
+
+fn cue_string(data: [u8]) -> str fails { Invalid } {
+    let length = 0u64
+    while length < data.len() && data[length] != 0 { length += 1 }
+    cue_reserved(data[length..data.len()])?
+    std.text.from_utf8_slice(data[0..length]) ?? fail Invalid { why: "invalid cue text" }
+}
+
+fn read_cues(data: [u8]) -> CueSheet fails { Invalid } {
+    if data.len() < 396 { fail Invalid { why: "truncated cue sheet header" } }
+    if (data[136]&127u8) != 0 { fail Invalid { why: "unknown cue sheet flags" } }
+    cue_reserved(data[137..395])?
+    let sheet = CueSheet { catalog: cue_string(data[0..128])?, lead_in: std.bytes.load_u64_be(data,128), cd: data[136] >= 128 }
+    let at = 396u64
+    for i in 0..data[395].to_u64() {
+        if at+36 > data.len() { fail Invalid { why: "truncated cue track" } }
+        let flags = data[at+21]
+        if (flags&63u8) != 0 { fail Invalid { why: "unknown cue track flags" } }
+        cue_reserved(data[at+22..at+35])?
+        let track = CueTrack {
+            offset: std.bytes.load_u64_be(data,at), number: data[at+8].to_u64(),
+            isrc: cue_string(data[at+9..at+21])?, data: flags >= 128, pre: (flags&64u8) != 0,
+        }
+        let n = data[at+35].to_u64()
+        at += 36
+        if at+12*n > data.len() { fail Invalid { why: "truncated cue indices" } }
+        for j in 0..n {
+            track.indices.push(CueIndex { offset: std.bytes.load_u64_be(data,at), number: data[at+8].to_u64() })
+            cue_reserved(data[at+9..at+12])?
+            at += 12
+        }
+        sheet.tracks.push(track)
+    }
+    if at != data.len() { fail Invalid { why: "trailing cue bytes" } }
+    cue_check(sheet)?
+    sheet
+}
+
+fn put_fixed(mut output: Vec<u8>, value: str, width: u64) {
+    output.push_str(value)
+    for i in value.len()..width { output.push(0u8) }
+}
+
+fn cue_body(sheet: CueSheet) -> Vec<u8> fails { Invalid } {
+    cue_check(sheet)?
+    let bytes: Vec<u8> = []
+    put_fixed(mut bytes,sheet.catalog,128)
+    put_be(mut bytes,sheet.lead_in,8)
+    bytes.push(if sheet.cd { 128u8 } else { 0u8 })
+    put_fixed(mut bytes,"",258)
+    bytes.push(sheet.tracks.len().to_u8())
+    for item in sheet.tracks {
+        put_be(mut bytes,item.offset,8)
+        bytes.push(item.number.to_u8())
+        put_fixed(mut bytes,item.isrc,12)
+        let flags = if item.data { 128u8 } else { 0u8 }
+        if item.pre { flags |= 64u8 }
+        bytes.push(flags)
+        put_fixed(mut bytes,"",13)
+        bytes.push(item.indices.len().to_u8())
+        for point in item.indices {
+            put_be(mut bytes,point.offset,8)
+            bytes.push(point.number.to_u8())
+            put_fixed(mut bytes,"",3)
+        }
+    }
+    bytes
+}

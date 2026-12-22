@@ -1,0 +1,33 @@
+namespace groove
+
+struct Recording {
+    format: Wave,
+    native: Option<Metadata> = .None,
+}
+
+fn wave_recording(w: Wave) -> Recording fails { Invalid } {
+    if w.total == 0 { fail Invalid { why: "empty WAVE source" } }
+    let normalized = w
+    if w.mask == 0 { normalized.mask = default_mask(w.channels) }
+    if normalized.mask.count_ones() != w.channels { fail Invalid { why: "invalid speaker mask" } }
+    Recording { format: normalized }
+}
+
+fn native_recording(meta: Metadata) -> Recording fails { Invalid } {
+    let w = source_format(meta)?
+    w.total = meta.info.total
+    Recording { format: w, native: .Some(meta) }
+}
+
+fn recording(fd: std.os.Fd, size: u64) -> Recording needs { std.sys.Fs } fails { Invalid, std.sys.IoError } {
+    if riff(read_extent(fd,0,4)?.view_of()) { return wave_recording(wave_file(fd,size)?)? }
+    let report = metadata(read_prefix(fd,size)?.view_of())?
+    if report.info.total == 0 { report.info.total = count_samples(fd,report,size)? }
+    if report.info.total == 0 { fail Invalid { why: "empty input" } }
+    native_recording(report)?
+}
+
+fn recording_tags(source: Recording) -> Comments {
+    if source.native is .Some(meta) { return edit_tags(meta.comments) }
+    Comments { vendor: "Groove" }
+}

@@ -13,7 +13,7 @@ fn selection_range(left: str, right: str, rate: u64) -> Window fails { Invalid }
 }
 
 fn parse_selections(args: Vec<str>, rate: u64) -> Vec<Selection> fails { Invalid } {
-    if args.len() == 0 || args.len()%3 != 0 { fail Invalid { why: "expected one or more INPUT.flac START END groups" } }
+    if args.len() == 0 || args.len()%3 != 0 { fail Invalid { why: "expected one or more INPUT START END groups" } }
     let selections: Vec<Selection> = []
     for i in 0..args.len()/3 {
         let path = args[i*3]

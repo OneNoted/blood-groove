@@ -9,12 +9,15 @@ fn copy_selection(job: Selection, last: bool, output: std.os.Fd, mut session: As
     let size = regular_size(job.path)?
     let source = std.sys.Fs.open(job.path,std.sys.OpenHow.Read)?
     defer { let _ = try std.sys.Fs.close(move source) }
-    let meta = metadata(read_prefix(source,size)?.view_of())?
-    let w = source_format(meta)?
+    let input = recording(source,size)?
+    let w = input.format
     if !compatible(w,session.track.format) { fail Invalid { why: "all selections need the same rate, precision and speaker layout" } }
-    let total = meta.info.total
-    if job.range.end == 0 && total == 0 { total = count_samples(source,meta,size)? }
-    let range = resolved_window(job.range,total)?
+    let range = resolved_window(job.range,w.total)?
+    if input.native is .None {
+        splice_wave(source,w,range,last,output,mut session)?
+        return
+    }
+    let meta = input.native ?? fail Invalid { why: "missing FLAC metadata" }
     let anchor = seek_origin(meta,range.start,size)?
     let scan = begin_cursor(meta,anchor,size)
     while scan.sample < range.end {
@@ -29,12 +32,7 @@ fn copy_selection(job: Selection, last: bool, output: std.os.Fd, mut session: As
             std.sys.Fs.write_all(output,frame.view_of())?
         } else {
             let audio = decode_packet(scan.bytes.view_of(),meta.info,row)?
-            let blocks = collect_edge(mut session.pending,audio,local,final)?
-            for block in blocks {
-                let frame = encode_frame(w,block,session.track.info.total,true,scan.table.view_of(),EncodeOptions {})?
-                accept_block(mut session.track,block.channels[0].len(),frame.len(),false)?
-                std.sys.Fs.write_all(output,frame.view_of())?
-            }
+            emit_audio(output,mut session,audio,local,final)?
         }
     }
 }
@@ -53,8 +51,8 @@ fn commit_track(stage: str, dest: str, body: str, track: Track, prefix: Vec<u8>)
 fn assemble(dest: str, jobs: Vec<Selection>) -> Track needs { std.sys.Fs } fails { Invalid, std.sys.IoError } {
     let stage = stage_path(dest)?
     let body = "${stage}.frames"
-    let first = metadata(info_bytes(jobs[0].path)?.view_of())?
-    let w = source_format(first)?
+    let first = edit_source(jobs[0].path)?
+    let w = first.format
     let session = Assembly { track: new_track(w,w.rate*10) }
     let output = std.sys.Fs.open(body,std.sys.OpenHow.CreateNew)?
     defer { let _ = try std.sys.Fs.remove(body) }
@@ -63,6 +61,6 @@ fn assemble(dest: str, jobs: Vec<Selection>) -> Track needs { std.sys.Fs } fails
         copy_selection(jobs[i],i+1 == jobs.len(),output,mut session)?
     }
     if session.pending.channels.len() != 0 { fail Invalid { why: "unwritten final edit" } }
-    commit_track(stage,dest,body,session.track,track_prefix(session.track,edit_tags(first.comments))?)?
+    commit_track(stage,dest,body,session.track,track_prefix(session.track,recording_tags(first))?)?
     session.track
 }

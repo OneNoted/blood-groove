@@ -20,9 +20,9 @@ fn usage() -> str {
     }
     text.push_str("  groove locate INPUT.flac SAMPLE [--json]\n")
     text.push_str("  groove reindex INPUT.flac OUTPUT.flac INTERVAL\n")
-    text.push_str("  groove plan [--json] INPUT.flac START END [INPUT.flac START END]...\n")
-    text.push_str("  groove cut INPUT.flac OUTPUT.flac START END\n")
-    text.push_str("  groove assemble OUTPUT.flac INPUT.flac START END [INPUT.flac START END]...\n")
+    text.push_str("  groove plan [--json] INPUT START END [INPUT START END]...\n")
+    text.push_str("  groove cut INPUT OUTPUT.flac START END\n")
+    text.push_str("  groove assemble OUTPUT.flac INPUT START END [INPUT START END]...\n")
     text.push_str("  groove decode INPUT.flac OUTPUT.wav [START END]\n")
     text.push_str("  groove encode INPUT.wav OUTPUT.flac [--range START END] [--direct] [--stereo MODE] [--partitions N] [--lpc N] [--block N] [--seek N] [--tag NAME=VALUE]...\n")
     std.text.from_utf8_slice(text.view_of()) ?? ""

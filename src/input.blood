@@ -37,10 +37,3 @@ fn regular_size(path: str) -> u64 needs { std.sys.Fs } fails { Invalid, std.sys.
     if !(stat.kind is .File) { fail Invalid { why: "expected a regular file" } }
     stat.len
 }
-
-fn info_bytes(path: str) -> Vec<u8> needs { std.sys.Fs } fails { Invalid, std.sys.IoError } {
-    let size = regular_size(path)?
-    let fd = std.sys.Fs.open(path,std.sys.OpenHow.Read)?
-    defer { let _ = try std.sys.Fs.close(move fd) }
-    read_prefix(fd,size)?
-}

@@ -1,0 +1,25 @@
+namespace groove
+
+fn wave_step(start: u64, end: u64) -> u64 {
+    if end-start < 4112 { end } else { start+4096 }
+}
+
+fn emit_audio(output: std.os.Fd, mut session: Assembly, audio: Audio, local: Window, final: bool) needs { std.sys.Fs } fails { Invalid, std.sys.IoError } {
+    let blocks = collect_edge(mut session.pending,audio,local,final)?
+    for block in blocks {
+        let frame = encode_frame(session.track.format,block,session.track.info.total,true,session.track.table.view_of(),EncodeOptions {})?
+        accept_block(mut session.track,block.channels[0].len(),frame.len(),false)?
+        std.sys.Fs.write_all(output,frame.view_of())?
+    }
+}
+
+fn splice_wave(source: std.os.Fd, w: Wave, range: Window, last: bool, output: std.os.Fd, mut session: Assembly) needs { std.sys.Fs } fails { Invalid, std.sys.IoError } {
+    let start = range.start
+    while start < range.end {
+        let end = wave_step(start,range.end)
+        let audio = pcm_window(source,w,start,end)?
+        let local = Window { start: 0, end: end-start }
+        emit_audio(output,mut session,audio,local,last && end == range.end)?
+        start = end
+    }
+}

@@ -1,0 +1,40 @@
+namespace groove
+
+test "bridged quiet intervals exclude trailing noise and count interruptions" {
+    let opts = MarkOptions { hold: 4, bridge: 1, attenuation: 60, rails: 3 }
+    let scan = marker(100,16,2,opts)
+    mark_audio(mut scan,Audio { channels: [[0,12,100,0],[1,8,2,0]] })?
+    mark_audio(mut scan,Audio { channels: [[1,2,0,500,500],[2,4,0,1,1]] })?
+    let result = finish_marks(mut scan)?
+    assert result.quiet.len() == 1
+    let row = result.quiet[0]
+    assert row.start == 100 && row.end == 107 && row.interruptions == 1
+}
+
+test "a loud sample on either plane ends an all-channel quiet interval" {
+    let opts = MarkOptions { hold: 2, bridge: 0, attenuation: 60, rails: 3 }
+    let scan = marker(0,16,2,opts)
+    mark_audio(mut scan,Audio { channels: [[1,1,1,1,1],[32,32,33,1,0]] })?
+    let result = finish_marks(mut scan)?
+    assert result.threshold == 32 && result.quiet.len() == 2
+    assert result.quiet[0].end == 2 && result.quiet[1].start == 3 && result.quiet[1].end == 5
+}
+
+test "endpoint runs split on sign changes and survive packet edges" {
+    let scan = marker(5,8,2,MarkOptions { hold: 5, rails: 3 })
+    mark_audio(mut scan,Audio { channels: [[127,127],[0,-128]] })?
+    mark_audio(mut scan,Audio { channels: [[127,-128,-128,-128],[-128,0,0,0]] })?
+    let result = finish_marks(mut scan)?
+    assert result.endpoints.len() == 2 && result.quiet.len() == 0
+    assert result.endpoints[0].start == 5 && result.endpoints[0].end == 8
+    assert result.endpoints[0].value == 127i64 && result.endpoints[1].value == -128i64
+    assert result.endpoints[1].channel == 0 && result.endpoints[1].end == 11
+}
+
+test "a bridge must be surrounded by accepted quiet positions" {
+    let scan = marker(17,8,1,MarkOptions { hold: 1, bridge: 2, attenuation: 60, rails: 2 })
+    mark_audio(mut scan,Audio { channels: [[2,0,0,10,10]] })?
+    let result = finish_marks(mut scan)?
+    assert result.quiet.len() == 1 && result.quiet[0].start == 18 && result.quiet[0].end == 20
+    assert result.quiet[0].interruptions == 0
+}

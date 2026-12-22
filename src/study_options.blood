@@ -6,6 +6,9 @@ struct StudyOptions {
     pair: Vec<u64>,
     map: MapOptions = MapOptions {},
     art: Option<u64> = .None,
+    tracks: bool = false,
+    credits: str = "",
+    gaps: str = "next",
 }
 
 fn study_title(source: Recording) -> str {
@@ -29,7 +32,14 @@ fn study_options(args: Vec<str>, source: Recording) -> StudyOptions fails { Inva
         seen.insert(key,true)
         i += 1
         if key == "--tune" { options.map.tune = true }
-        else if key == "--art" && i < args.len() {
+        else if key == "--tracks" { options.tracks = true }
+        else if key == "--credits" && i < args.len() && args[i] != "" {
+            options.credits = args[i]
+            i += 1
+        } else if key == "--gaps" && i < args.len() {
+            options.gaps = args[i]
+            i += 1
+        } else if key == "--art" && i < args.len() {
             if source.native is .None { fail Invalid { why: "study art requires FLAC" } }
             options.art = .Some(time_field(args[i],65535)?)
             i += 1
@@ -59,6 +69,10 @@ fn study_options(args: Vec<str>, source: Recording) -> StudyOptions fails { Inva
         } else { fail Invalid { why: "unknown or incomplete study option: $key" } }
     }
     if options.range.end-options.range.start > 4000000/options.pair.len() { fail Invalid { why: "use --range to select up to four million interleaved samples" } }
+    if options.tracks && source.native is .None { fail Invalid { why: "study tracks require native FLAC" } }
+    if !options.tracks && (seen.contains("--credits") || seen.contains("--gaps")) {
+        fail Invalid { why: "use --tracks with --credits or --gaps" }
+    }
     if seen.contains("--map") {
         let _ = map_channel(options)?
         let _ = study_grid(options)?

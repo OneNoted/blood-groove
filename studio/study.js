@@ -179,6 +179,7 @@ function packetPanel(n){
 function move(next){
     cursor=clamp(Math.round(next),range.start,range.end)
     byId("head").style.left=percent(cursor)
+    markChapter(cursor)
     if(mapVisible) updateReading(cursor)
     show("elapsed",time(cursor-range.start))
     show("position","Sample "+number(cursor))
@@ -290,6 +291,49 @@ function events(){
     if(marks.endpoints.length>64||marks.quiet.length>64) list.append(element("span","Showing the first 64 of each kind."))
 }
 
+let currentChapter=-1
+
+function markChapter(sample){
+    const ix=data.chapters.findIndex(c=>sample>=c.start&&sample<c.end)
+    if(currentChapter===ix) return
+    const buttons=byId("chapters").children
+    if(currentChapter>=0) buttons[currentChapter].removeAttribute("aria-current")
+    if(ix>=0) buttons[ix].setAttribute("aria-current","true")
+    currentChapter=ix
+}
+
+function openChapter(ix){
+    const chapter=data.chapters[ix]
+    const wasPlaying=!!source
+    select(chapter.start,chapter.end)
+    const nav=byId("chapters"),button=nav.children[ix]
+    nav.scrollLeft+=button.getBoundingClientRect().left-nav.getBoundingClientRect().left-10
+    describe("Track "+chapter.number+" · "+chapter.title+(chapter.partial?" · Excerpt":""))
+    if(wasPlaying) play()
+}
+
+function stepChapter(direction){
+    const chapters=data.chapters
+    let at=currentChapter+direction
+    if(currentChapter<0){
+        at=chapters.findIndex(c=>c.start>cursor)
+        if(at<0) at=chapters.length
+        if(direction<0) at--
+    }
+    openChapter(clamp(at,0,chapters.length-1))
+}
+
+function setupChapters(){
+    if(!data.chapters.length) return
+    for(const id of ["chapters","trackKey","trackHelp"]) byId(id).hidden=false
+    data.chapters.forEach((c,i)=>{
+        const btn=element("button","")
+        btn.append(element("b",String(c.number).padStart(2,"0")),c.title,element("span",time(c.end-c.start)+(c.partial?" · excerpt":"")))
+        btn.onclick=()=>openChapter(i)
+        byId("chapters").append(btn)
+    })
+}
+
 function setup(){
     document.title=title+" • Groove"
     show("title",title)
@@ -371,6 +415,7 @@ function setup(){
         if(k===" "&&event.target.matches("button,summary,a")) return
         if(k===" ") byId("play").click()
         else if(k==="l") byId("loop").click()
+        else if((k===","||k===".")&&data.chapters.length) stepChapter(k===","?-1:1)
         else if(k==="v"&&mapData) toggleView(!mapVisible)
         else if(k==="home") seek(start)
         else if(k==="a") byId("all").click()
@@ -380,6 +425,7 @@ function setup(){
         else return
         event.preventDefault()
     })
+    setupChapters()
     initializeMap()
     sleeve()
     draw()

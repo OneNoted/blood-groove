@@ -55,13 +55,15 @@ fn split_command(path: str, args: Vec<str>) -> str needs { std.sys.Fs } fails { 
     w.total = meta.info.total
     if w.total == 0 { w.total = count_samples(source,meta,size)? }
     let spans = cue_spans(find_cues(prefix.view_of(),meta)?,w,opts.gaps)?
-    let credits: Vec<SplitCredit> = []
-    if opts.credits != "" {
-        if regular_size(opts.credits)? > 1048576 { fail Invalid { why: "credits file exceeds 1 MiB" } }
-        let bytes = std.sys.Fs.read(opts.credits)?
-        credits = split_credits(std.text.from_utf8_slice(bytes.view_of()) ?? "")?
-    }
+    let credits = read_credits(opts.credits)?
     let items = plan_split(spans,meta.comments,credits)?
     if !opts.plan { split_album(source,size,meta,w,opts.prefix,mut items)? }
     if opts.json { "${std.json.encode(items)}\n" } else { split_report(items,opts.plan) }
+}
+
+fn read_credits(path: str) -> Vec<SplitCredit> needs { std.sys.Fs } fails { Invalid, std.sys.IoError } {
+    if path == "" { return [] }
+    if regular_size(path)? > 1048576 { fail Invalid { why: "credits file exceeds 1 MiB" } }
+    let bytes = std.sys.Fs.read(path)?
+    split_credits(std.text.from_utf8_slice(bytes.view_of()) ?? "")?
 }

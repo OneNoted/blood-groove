@@ -117,3 +117,9 @@ dialog p{color:var(--muted);font-size:13px}
 @media(max-width:900px){#coverButton{width:100px}}
 @media(max-width:680px){#coverButton{width:79px}}
 @media(max-width:360px){#coverButton{width:67px}}
+#chapters{display:flex;align-items:center;gap:8px;overflow-x:auto;padding:10px 20px;border-top:1px solid var(--line);scrollbar-color:#556365 transparent}
+#chapters button{font-weight:550;background:#101719;padding:0 12px;gap:9px}
+#chapters button span{font:11px var(--mono);color:var(--muted)}
+#chapters button b{font:12px var(--mono);color:var(--teal)}
+#chapters button:hover,#chapters button[aria-current=true]{background:#293b3a;border-color:#62998c}
+@media(max-width:680px){#chapters{padding:9px 12px}#chapters button{font-size:12px}}

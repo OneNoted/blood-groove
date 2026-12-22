@@ -1,0 +1,26 @@
+namespace groove
+
+test "chapter layout clips a gap and shares split timing without exposing other credits" {
+    let source = test_sheet()
+    let credits = [SplitCredit { number: 1, title: "Hidden" },SplitCredit { number: 2, title: "Home" }]
+    let chart = chapter_layout(source,test_disc()?,Window { start: 6700, end: 8000 },"next",credits)?
+    assert chart.len() == 1 && chart[0].number == 2 && chart[0].title == "Home"
+    assert chart[0].start == 6700 && chart[0].end == 8000 && chart[0].partial
+    assert !std.json.encode(chart).contains("Hidden")
+    let previous = chapter_layout(source,test_disc()?,Window { start: 6700, end: 8000 },"previous",credits)?
+    assert previous.len() == 2 && previous[0].end == 7056 && previous[1].start == 7056
+}
+
+test "credit paths never enter the public study configuration" {
+    let opts = StudyOptions { title: "Original", pair: [0,1], range: Window { start: 0, end: 4000 }, credits: "project-folder/personal.json", tracks: true }
+    let text = std.json.encode(public_study_options(opts))
+    assert !text.contains("project-folder") && text.contains("Original")
+}
+
+test "track options require a native FLAC study" {
+    let source = wave_recording(test_disc()?)?
+    for args in [["--credits","file.json"],["--gaps","previous"],["--tracks"]] {
+        let bad = try { study_options(args,source)?; false } catch { Invalid { .. } => true }
+        assert bad
+    }
+}

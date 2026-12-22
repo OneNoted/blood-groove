@@ -1,0 +1,49 @@
+namespace groove
+
+struct Chapter {
+    number: u64,
+    title: str,
+    start: u64,
+    end: u64,
+    partial: bool,
+}
+
+fn public_study_options(options: StudyOptions) -> StudyOptions {
+    let public = options
+    public.credits = ""
+    public
+}
+
+fn chapter_layout(sheet: CueSheet, format: Wave, range: Window, gaps: str, credits: Vec<SplitCredit>) -> Vec<Chapter> fails { Invalid } {
+    let spans = cue_spans(sheet,format,gaps)?
+    let items = plan_split(spans,Comments {},credits)?
+    let result: Vec<Chapter> = []
+    for item in items {
+        let r = item.range
+        if r.start >= range.end || r.end <= range.start { continue }
+        let title = ""
+        for field in item.tags.fields {
+            if field.name == "TITLE" { title = printable(field.value) }
+        }
+        let start = if r.start < range.start { range.start } else { r.start }
+        let end = if r.end > range.end { range.end } else { r.end }
+        result.push(Chapter {
+            number: item.number, title: title, start: start, end: end,
+            partial: start != r.start || end != r.end,
+        })
+    }
+    result
+}
+
+fn study_chapters(fd: std.os.Fd, source: Recording, options: StudyOptions) -> Vec<Chapter> needs { std.sys.Fs } fails { Invalid, std.sys.IoError } {
+    if !options.tracks { return [] }
+    let meta = source.native ?? fail Invalid { why: "chapter study requires a native FLAC" }
+    for block in meta.blocks {
+        if block.kind == 5 {
+            let bytes = read_extent(fd,block.offset+4,block.length)?
+            let sheet = read_cues(bytes.view_of())?
+            return chapter_layout(sheet,source.format,options.range,options.gaps,read_credits(options.credits)?)?
+        }
+    }
+    fail Invalid { why: "no cue sheet in this recording" }
+}

@@ -1,0 +1,44 @@
+namespace groove
+
+test "reconciled comments retire old silence without losing credits" {
+    let saved = SavedMetadata {}
+    saved.tags.fields.push(tag_field("ARTIST=Rain")?)
+    saved.tags.fields.push(tag_field("Groove_Silence=invalid")?)
+    let r = PairReport { total: 14, rate: 8000, repairs: [Window { start: 5, end: 9 }] }
+    restored_tags(mut saved,r)
+    assert saved.tags.fields.len() == 2 && saved.tags.fields[0].value == "Rain"
+    assert saved.tags.fields[1].name == "GROOVE_RESTORED"
+    assert replaced_windows(saved.tags,14)?.len() == 0
+    assert edit_tags(saved.tags).fields.len() == 1
+}
+
+test "partial cover, conflict or absent overlap stops publication" {
+    let r = PairReport { total: 24, rate: 16000, shared: 20, borrowed: 4, ready: true }
+    validate_pair(r,24)?
+    let bad = try { validate_pair(r,23)?; false } catch { Invalid { .. } => true }
+    assert bad
+    r.ready = false
+    for i in 0..3 {
+        if i == 0 { r.first = .Some(Conflict { at: 5, channel: 0, primary: 0, backup: 1 }) }
+        if i == 1 { r.first = .None; r.holes.push(Window { start: 4, end: 5 }) }
+        if i == 2 { r.holes = []; r.shared = 0 }
+        bad = try { validate_pair(r,24)?; false } catch { Invalid { .. } => true }
+        assert bad
+    }
+}
+
+test "a reconstructed clip must fit the current packet before any audio is written" {
+    let pair = test_pair()
+    let tape = pair.primary
+    let choice = Choice { backup: false, local: 4, count: 6 }
+    let raw = test_track(false)
+    tape.scan.cursor.bytes.push_bytes(raw[42..72])
+    tape.row = recovery_buffer(mut tape.scan,tape.meta,true)?
+    let local = check_choice(tape,choice,4)?
+    assert local.start == 4 && local.end == 10
+    let bad = try { check_choice(tape,choice,1)?; false } catch { Invalid { .. } => true }
+    assert bad
+    choice.count = 13
+    bad = try { check_choice(tape,choice,4)?; false } catch { Invalid { .. } => true }
+    assert bad
+}

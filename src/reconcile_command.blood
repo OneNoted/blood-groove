@@ -18,7 +18,7 @@ fn load_tape(fd: std.os.Fd, size: u64) -> RecoveryTape needs { std.sys.Fs } fail
     open_tape(meta,size)?
 }
 
-fn reconcile_command(primary: str, backup: str, args: Vec<str>) -> str needs { std.sys.Fs } fails { Invalid, std.sys.IoError } {
+fn reconcile_command(primary: str, backup: str, dest: str, args: Vec<str>) -> str needs { std.sys.Fs } fails { Invalid, std.sys.IoError } {
     if primary == "" || backup == "" || args.len() > 1 || (args.len() == 1 && args[0] != "--json") {
         fail Invalid { why: "expected primary and backup FLAC paths and optional --json" }
     }
@@ -31,7 +31,9 @@ fn reconcile_command(primary: str, backup: str, args: Vec<str>) -> str needs { s
     let left = load_tape(a,left_size)?
     let right = load_tape(b,right_size)?
     let pair = start_pair(left,right)?
-    while pair.position < pair.report.total { let _ = next_choice(a,b,mut pair)? }
-    let report = finish_pair(pair)?
+    let report = if dest == "" {
+        while pair.position < pair.report.total { let _ = next_choice(a,b,mut pair)? }
+        finish_pair(pair)?
+    } else { write_pair(a,b,pair,dest)? }
     if args.len() == 1 { "${std.json.encode(report)}\n" } else { pair_text(report) }
 }

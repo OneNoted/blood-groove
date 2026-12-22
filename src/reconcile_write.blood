@@ -1,0 +1,72 @@
+namespace groove
+
+fn restored_tags(mut saved: SavedMetadata, report: PairReport) {
+    let fields: Vec<TagField> = []
+    for field in saved.tags.fields {
+        if field.name.to_ascii_lowercase() != "groove_silence" { fields.push(field) }
+    }
+    if report.repairs.len() != 0 {
+        fields.push(TagField { name: "GROOVE_RESTORED", value: std.json.encode(report.repairs) })
+    }
+    saved.tags.fields = fields
+}
+
+fn pair_failure(report: PairReport) fails { Invalid } {
+    if report.first is .Some(c) {
+        fail Invalid { why: "copies disagree at sample ${c.at}, channel ${c.channel}" }
+    }
+    if report.holes.len() != 0 {
+        let gap = report.holes[0]
+        fail Invalid { why: "both copies missing audio from ${gap.start} to ${gap.end}" }
+    }
+}
+
+fn validate_pair(report: PairReport, count: u64) fails { Invalid } {
+    pair_failure(report)?
+    if !report.ready { fail Invalid { why: "no shared intact audio to compare" } }
+    if count != report.total { fail Invalid { why: "incomplete reconciled track" } }
+}
+
+fn check_choice(tape: RecoveryTape, choice: Choice, start: u64) -> Window fails { Invalid } {
+    let row = tape.row ?? fail Invalid { why: "selected source has no current frame" }
+    if row.start+choice.local != start || choice.local+choice.count > row.count {
+        fail Invalid { why: "inconsistent source extent for sample $start" }
+    }
+    Window { start: choice.local, end: choice.local+choice.count }
+}
+
+fn write_choice(fd: std.os.Fd, mut session: Assembly, tape: RecoveryTape, choice: Choice, last: bool) needs { std.sys.Fs } fails { Invalid, std.sys.IoError } {
+    let local = check_choice(tape,choice,written_samples(session))?
+    let row = tape.row ?? fail Invalid { why: "missing repair packet" }
+    if reusable(session.pending,local,row.count,last) {
+        let frame = retime(tape.scan.cursor.bytes.view_of(),row,tape.meta.info,session.track.format,row.start,session.track.table.view_of())?
+        accept_block(mut session.track,row.count,frame.len(),true)?
+        std.sys.Fs.write_all(fd,frame.view_of())?
+    } else {
+        emit_audio(fd,mut session,tape.scan.decoded,local,last)?
+    }
+}
+
+fn write_pair(a: std.os.Fd, b: std.os.Fd, pair: Reconciliation, dest: str) -> PairReport needs { std.sys.Fs } fails { Invalid, std.sys.IoError } {
+    let stage = stage_path(dest)?
+    let body = "${stage}.frames"
+    let source = native_recording(pair.primary.meta)?
+    let saved = save_metadata(a,source)?
+    let session = Assembly { track: new_track(source.format,source.format.rate*10) }
+    session.track.index.marks = saved.marks
+    let output = std.sys.Fs.open(body,std.sys.OpenHow.CreateNew)?
+    defer { let _ = try std.sys.Fs.remove(body) }
+    defer { let _ = try std.sys.Fs.close(move output) }
+    while pair.position < pair.report.total {
+        let choice = next_choice(a,b,mut pair)?
+        pair_failure(pair.report)?
+        let tape = if choice.backup { pair.backup } else { pair.primary }
+        write_choice(output,mut session,tape,choice,pair.position == pair.report.total)?
+    }
+    let report = finish_pair(pair)?
+    validate_pair(report,session.track.info.total)?
+    restored_tags(mut saved,report)
+    let prefix = restore_metadata(session.track,saved)?
+    commit_track(stage,dest,body,session.track,prefix)?
+    report
+}

@@ -19,6 +19,7 @@ fn usage() -> str {
         text.push_str("  groove $command FILE [--json]\n")
     }
     text.push_str("  groove reconcile-plan PRIMARY BACKUP [--json]\n")
+    text.push_str("  groove reconcile PRIMARY BACKUP OUTPUT.flac [--json]\n")
     text.push_str("  groove salvage INPUT.flac OUTPUT.flac [--silence MAX] [--json]\n")
     for command in ["frames","inspect"] { text.push_str("  groove $command FILE [--range START END] [--json]\n") }
     text.push_str("  groove album-plan MANIFEST INPUT... [--json]\n")
@@ -185,7 +186,13 @@ fn run() needs { std.sys.Fs, std.sys.Stdio, std.sys.Env } fails { Invalid, Diffe
         else { out(location_text(result))? }
         return
     }
-    if command == "reconcile-plan" { out(reconcile_command(path,mode,arguments(3))?)?; return }
+    if command == "reconcile-plan" { out(reconcile_command(path,mode,"",arguments(3))?)?; return }
+    if command == "reconcile" {
+        let dest = std.sys.Env.arg(3) ?? ""
+        if dest == "" || dest.starts_with("--") { fail Invalid { why: "expected a new FLAC destination" } }
+        out(reconcile_command(path,mode,dest,arguments(4))?)?
+        return
+    }
     if command == "salvage-plan" { out(recovery_command(path,"",arguments(2))?)?; return }
     if command == "salvage" {
         if mode == "" || mode.starts_with("--") { fail Invalid { why: "expected a new FLAC destination" } }

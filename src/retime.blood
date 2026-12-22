@@ -1,0 +1,17 @@
+namespace groove
+
+fn retime(data: [u8], row: Packet, info: StreamInfo, target: Wave, start: u64, table: [u64]) -> Vec<u8> fails { Invalid } {
+    if info.rate != target.rate || info.channels != target.channels || info.bits != target.bits {
+        fail Invalid { why: "incompatible sample format for packet reuse" }
+    }
+    let old = frame_header(data,row.offset,info)?
+    let end = row.offset+row.length
+    if end > data.len() || end <= old.payload+2 || old.count != row.count {
+        fail Invalid { why: "invalid original frame extent" }
+    }
+    let fresh = make_header(target,row.count,start,true,old.assignment)?
+    fresh.push_bytes(data[old.payload..end-2])
+    let check = crc16(fresh.view_of(),table)
+    put_be(mut fresh,check,2)
+    fresh
+}

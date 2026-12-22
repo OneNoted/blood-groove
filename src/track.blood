@@ -1,0 +1,46 @@
+namespace groove
+
+struct Track {
+    format: Wave,
+    info: StreamInfo,
+    index: SeekBuilder,
+    bytes: u64 = 0,
+    reused: u64 = 0,
+    rebuilt: u64 = 0,
+    previous: u64 = 0,
+    table: Vec<u64>,
+}
+
+fn new_track(w: Wave, interval: u64) -> Track {
+    let info = StreamInfo {
+        min_block: 65535, max_block: 16,
+        min_frame: 16777215, max_frame: 0,
+        rate: w.rate, channels: w.channels, bits: w.bits, total: 0, md5: "",
+    }
+    Track { format: w, info: info, index: SeekBuilder { interval: interval }, table: crc_table() }
+}
+
+fn accept_block(mut track: Track, count: u64, bytes: u64, reused: bool) fails { Invalid } {
+    if count == 0 || count > 65535 || bytes == 0 || bytes > 16777215 { fail Invalid { why: "invalid output frame size" } }
+    if track.previous != 0 && track.previous < 16 { fail Invalid { why: "only a final block can contain fewer than 16 samples" } }
+    if track.info.total+count > 68719476735 { fail Invalid { why: "output exceeds the 36-bit sample range" } }
+    record_point(mut track.index,track.info.total,count,track.bytes)?
+    if track.previous != 0 && track.previous < track.info.min_block { track.info.min_block = track.previous }
+    if count > track.info.max_block { track.info.max_block = count }
+    if bytes < track.info.min_frame { track.info.min_frame = bytes }
+    if bytes > track.info.max_frame { track.info.max_frame = bytes }
+    track.info.total += count
+    track.bytes += bytes
+    track.previous = count
+    if reused { track.reused += 1 } else { track.rebuilt += 1 }
+}
+
+fn track_prefix(track: Track, tags: Comments) -> Vec<u8> fails { Invalid } {
+    if track.info.total == 0 { fail Invalid { why: "empty output track" } }
+    let info = track.info
+    if info.min_block >= info.max_block {
+        if info.max_block == 16 { info.max_block = 17 }
+        info.min_block = 16
+    }
+    flac_prefix(info,track.index.points,channel_tags(track.format,tags)?)?
+}

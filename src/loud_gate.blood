@@ -1,0 +1,67 @@
+namespace groove
+
+struct Integrated {
+    blocks: u64,
+    audible: u64 = 0,
+    retained: u64 = 0,
+    gate: Option<f64> = .None,
+    lufs: Option<f64> = .None,
+}
+
+struct LoudRange {
+    blocks: u64,
+    retained: u64,
+    gate: f64,
+    low: f64,
+    high: f64,
+    lu: f64,
+}
+
+fn loud_power(lufs: f64) -> f64 {
+    10.0f64.pow((lufs+0.691)/10.0)
+}
+
+fn loud_units(power: f64) -> f64 {
+    -0.691+10.0*power.log10()
+}
+
+fn integrated_levels(powers: Vec<f64>) -> Integrated {
+    let report = Integrated { blocks: powers.len() }
+    let floor_power = loud_power(-70.0)
+    let sum = 0.0
+    for p in powers {
+        if p > floor_power { sum += p; report.audible += 1 }
+    }
+    if report.audible == 0 { return report }
+    let threshold = sum/report.audible.to_f64()/10.0
+    if threshold < floor_power { threshold = floor_power }
+    report.gate = .Some(loud_units(threshold))
+    sum = 0.0
+    for p in powers {
+        if p > threshold { sum += p; report.retained += 1 }
+    }
+    if report.retained != 0 { report.lufs = .Some(loud_units(sum/report.retained.to_f64())) }
+    report
+}
+
+fn loud_range(powers: Vec<f64>) -> Option<LoudRange> {
+    let floor_power = loud_power(-70.0)
+    let sum = 0.0
+    let count = 0u64
+    for p in powers {
+        if p >= floor_power { sum += p; count += 1 }
+    }
+    if count == 0 { return .None }
+    let threshold = sum/count.to_f64()/100.0
+    if threshold < floor_power { threshold = floor_power }
+    let distribution: Vec<f64> = []
+    for p in powers { if p >= threshold { distribution.push(p) } }
+    distribution.sort()
+    let last = distribution.len()-1
+    let low = loud_units(distribution[(10*last+50)/100])
+    let high = loud_units(distribution[(95*last+50)/100])
+    .Some(LoudRange {
+        blocks: powers.len(), retained: distribution.len(), gate: loud_units(threshold),
+        low: low, high: high, lu: high-low,
+    })
+}

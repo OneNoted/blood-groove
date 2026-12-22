@@ -1,0 +1,35 @@
+namespace groove
+
+test "practice guide stays fixed when the performance goes sharp and adds vibrato" {
+    let a = read_lesson("duet 120 440\nA4 8")?
+    let b = read_lesson("duet 120 440\nA4 8 25 12")?
+    let x = render_event(a,a.events[0])
+    let y = render_event(b,b.events[0])
+    assert x.channels.len() == 2 && x.channels[0].len() == 2667
+    let differences = 0u64
+    for i in 0..2667 {
+        assert x.channels[0][i] == y.channels[0][i]
+        if x.channels[1][i] != y.channels[1][i] { differences += 1 }
+    }
+    assert differences > 2500
+    for plane in y.channels {
+        assert plane[0] == 0i64 && plane[2666] == 0i64
+    }
+}
+
+test "sample-clock rests leave exactly zeroed bytes on both sides" {
+    let a = read_lesson("duet 120 432\n_ 1\nA4 1\n_ 1\n")?
+    let wav = render_duet(a)?
+    assert wav.len() == 44+4000
+    for i in 44..44+333*4 { assert wav[i] == 0 }
+    for i in 44+667*4..wav.len() { assert wav[i] == 0 }
+}
+
+test "the reed integrates delayed vibrato without moving the reference pitch" {
+    let score = read_lesson("duet 120 440\nA4 24 -21 19")?
+    let event = score.events[0]
+    assert event_frequency(score,event) == 440.0
+    assert bend_cents(event,0.0) == -21.0
+    assert (bend_cents(event,0.45)+21.0).abs() > 5.0
+    assert (bend_cents(event,1.3)+21.0).abs() <= 19.0
+}

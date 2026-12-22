@@ -1,0 +1,61 @@
+namespace groove
+
+fn event_frequency(score: Lesson, event: LessonEvent) -> f64 {
+    pitch_hz(event.midi)*score.reference.to_f64()/440.0
+}
+
+fn fade_shape(t: f64) -> f64 {
+    if t >= 1.0 { return 1.0 }
+    if t <= 0.0 { return 0.0 }
+    t*t*(3.0-2.0*t)
+}
+
+fn bend_cents(event: LessonEvent, time: f64) -> f64 {
+    let depth = event.vibrato.to_f64()*fade_shape((time-0.085)/0.15)
+    event.cents.to_f64()+depth*(time*33.3+0.35*(time*2.7).sin()).sin()
+}
+
+fn render_event(score: Lesson, event: LessonEvent) -> Audio {
+    let count = lesson_sample(score,16000,event.end)-lesson_sample(score,16000,event.start)
+    let step = 6.283185307179586*event_frequency(score,event)/16000.0
+    let left: Vec<i64> = []
+    let right: Vec<i64> = []
+    let seed = 112589u64+event.start
+    let previous = 0.0
+    let phase = 0.0
+    for i in 0..count {
+        let t = i.to_f64()/16000.0
+        let tail = (count-1-i).to_f64()/16000.0
+        let p = step*i.to_f64()
+        let hammer = (-t*9.0).exp()
+        let guide = p.sin()+0.22*hammer*(p*2.0).sin()+0.09*hammer*(p*3.0).sin()
+        let damper = fade_shape(t/0.004)*fade_shape(tail/0.038)
+        left.push((12600.0*guide*damper*(0.62+0.38*(-t*4.3).exp())).round().to_i64())
+        seed = (seed*16807)%2147483647
+        let noise = seed.to_f64()/1073741824.0-1.0
+        let breath = (noise-previous)*(0.004+0.026*(-t*42.0).exp())
+        previous = noise
+        let reed = phase.sin()+0.14*(phase*2.0).sin()+0.26*(phase*3.0).sin()+0.05*(phase*5.0).sin()
+        let pressure = fade_shape(t/0.025)*fade_shape(tail/0.060)*(0.88+0.12*(-t*2.6).exp())
+        let tremolo = 1.0+0.032*(t*33.3+0.8).sin()
+        right.push((15200.0*pressure*tremolo*(reed+breath)).round().to_i64())
+        phase += step*(bend_cents(event,t)/1200.0).exp2()
+    }
+    Audio { channels: [left,right] }
+}
+
+fn render_duet(score: Lesson) -> Vec<u8> fails { Invalid } {
+    let duration = lesson_sample(score,16000,score.ticks)
+    let format = pcm_format(16000,2,16,0,duration)?
+    let output = wave_header(format)
+    let at = 0u64
+    for event in score.events {
+        let start = lesson_sample(score,16000,event.start)
+        while at < start { output.push_u32_le(0); at += 1 }
+        let audio = render_event(score,event)
+        append_pcm(mut output,format,audio,0,audio.channels[0].len())?
+        at = start+audio.channels[0].len()
+    }
+    while at < duration { output.push_u32_le(0); at += 1 }
+    output
+}

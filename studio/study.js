@@ -94,7 +94,8 @@ function draw(){
         ctx.fillRect(Math.floor(x),top,1,h-top-14)
     }
     const full=2**(bits-1)
-    waveform.forEach((columns,c)=>{
+    if(mapVisible) renderMap(ctx,w,top,h-bottom)
+    else waveform.forEach((columns,c)=>{
         const mid=top+lane*(c+.5)
         ctx.fillStyle="#384549"
         ctx.fillRect(0,Math.floor(mid),w,1)
@@ -167,6 +168,7 @@ function packetPanel(n){
 function move(next){
     cursor=clamp(Math.round(next),range.start,range.end)
     byId("head").style.left=percent(cursor)
+    if(mapVisible) updateReading(cursor)
     show("elapsed",time(cursor-range.start))
     show("position","Sample "+number(cursor))
     timeline.setAttribute("aria-valuenow",cursor)
@@ -358,6 +360,7 @@ function setup(){
         if(k===" "&&event.target.matches("button,summary,a")) return
         if(k===" ") byId("play").click()
         else if(k==="l") byId("loop").click()
+        else if(k==="v"&&mapData) toggleView(!mapVisible)
         else if(k==="home") seek(start)
         else if(k==="a") byId("all").click()
         else if(k==="[") select(cursor,end)
@@ -366,11 +369,189 @@ function setup(){
         else return
         event.preventDefault()
     })
+    initializeMap()
     sleeve()
     draw()
     levelsPanel()
     events()
     select(start,end)
     new ResizeObserver(draw).observe(timeline)
+}
+
+const mapData=data.spectrum
+let mapVisible=!!mapData,logarithmic=true,reading=-1,mapPixels,mapLayout
+const tones=[[15,21,29],[25,32,55],[42,47,85],[91,66,113],[165,80,110],[242,120,88],[255,198,115],[255,251,203]]
+const signed=value=>(value>0?"+":"")+value.toFixed(1)
+const binName=hz=>hz>=1000?(hz/1000).toFixed(2)+" kHz":hz.toFixed(1)+" Hz"
+
+function colorTable(){
+    const floor=Number(byId("floor").value)
+    const table=[]
+    for(let i=0;i<256;i++){
+        const pos=clamp(1+(i-240)/(2*floor),0,1)*(tones.length-1)
+        const k=Math.floor(pos),mix=pos-k
+        const a=tones[k],b=tones[Math.min(k+1,tones.length-1)]
+        table.push(a.map((x,j)=>Math.round(x+(b[j]-x)*mix)))
+    }
+    return table
+}
+
+function nearestColumn(sample){
+    const {grid,columns}=mapData
+    let lo=0,hi=columns.length-1
+    while(lo<hi){
+        const mid=(lo+hi)>>1
+        const border=Math.floor((columns[mid].center+columns[mid+1].center)/2)
+        if(sample<border) hi=mid
+        else lo=mid+1
+    }
+    const start=columns[lo].center-Math.floor(grid.length/2)
+    if(sample<start||sample>=start+grid.length&&sample!==range.end) return -1
+    return lo
+}
+
+function renderMap(ctx,w,top,bottom){
+    const {columns,grid,step}=mapData
+    const rows=grid.size/2+1,height=bottom-top
+    const axis=t=>logarithmic?(rows-1)**t:t*(rows-1)
+    const yFor=bin=>bottom-height*(logarithmic?Math.log(bin)/Math.log(rows-1):bin/(rows-1))
+    mapLayout={top,bottom,axis,rows}
+    const palette=colorTable()
+    const plot=document.createElement("canvas")
+    plot.width=columns.length
+    plot.height=height
+    const layer=plot.getContext("2d"),im=layer.createImageData(columns.length,height)
+    for(let y=0;y<height;y++){
+        const low=Math.round(axis(1-(y+1)/height)),high=Math.round(axis(1-y/height))
+        for(let x=0;x<columns.length;x++){
+            let intensity=0
+            for(let k=low;k<=high;k++) intensity=Math.max(intensity,mapPixels[x*rows+k])
+            const [r,g,b]=palette[intensity]
+            const at=(y*columns.length+x)*4
+            im.data[at]=r
+            im.data[at+1]=g
+            im.data[at+2]=b
+            im.data[at+3]=255
+        }
+    }
+    layer.putImageData(im,0,0)
+    ctx.imageSmoothingEnabled=false
+    const horizontal=n=>(n-range.start)*w/count
+    columns.forEach((col,i)=>{
+        const left=Math.max(col.center-Math.floor(grid.length/2),i?0.5*(col.center+columns[i-1].center):range.start)
+        const right=Math.min(col.center+Math.ceil(grid.length/2),i+1<columns.length?0.5*(col.center+columns[i+1].center):range.end)
+        const a=Math.floor(horizontal(left)),b=Math.ceil(horizontal(right))
+        ctx.drawImage(plot,i,0,1,height,a,top,Math.max(1,b-a),height)
+    })
+    ctx.imageSmoothingEnabled=true
+    ctx.textAlign="left"
+    for(let i=1;i<=5;i++){
+        const y=bottom-i*height/5
+        ctx.fillStyle="#ede7ff25"
+        ctx.fillRect(0,y,w,1)
+        const label=binName(axis(i/5)*step)
+        ctx.fillStyle="#101620cf"
+        ctx.fillRect(0,y,ctx.measureText(label).width+10,17)
+        ctx.fillStyle="#ecedf4"
+        ctx.fillText(label,5,y+12)
+    }
+    ctx.lineWidth=2
+    ctx.strokeStyle="#c6ffdd"
+    ctx.beginPath()
+    let last=false
+    for(const column of columns){
+        const bin=column.tone?.hz/step
+        if(!bin||bin<axis(0)){last=false;continue}
+        const x=horizontal(column.center),y=yFor(bin)
+        if(last) ctx.lineTo(x,y)
+        else ctx.moveTo(x,y)
+        last=true
+    }
+    ctx.stroke()
+}
+
+function updateReading(at){
+    const ix=nearestColumn(at)
+    if(ix===reading) return
+    reading=ix
+    const col=mapData.columns[ix]
+    if(col) byId("slice").title="Centered at sample "+number(col.center)
+    byId("slice").disabled=!col
+    const peaks=byId("peaks")
+    peaks.replaceChildren()
+    if(col?.peaks.length){
+        for(const p of col.peaks){
+            const item=element("span","")
+            item.append(element("b",p.note.name)," "+binName(p.hz))
+            item.title=fixed(p.db)+" dBFS · "+signed(p.note.cents)+" cents"
+            peaks.append(item)
+        }
+    }else peaks.textContent=col?"No spectral peaks":"Between sampled windows"
+    if(!options.map.tune) return
+    const p=col?.tone
+    show("tone",p?.note?p.note.name+"   "+signed(p.note.cents)+" cents · "+(100*p.clarity).toFixed(0)+"% clarity":p?.reason||"")
+    const buttons=byId("line").children
+    for(const [i,n] of mapData.notes.entries()){
+        const active=!!col&&col.center>=n.start&&col.center<n.end
+        if(buttons[i].getAttribute("aria-current")!==String(active)) buttons[i].setAttribute("aria-current",String(active))
+    }
+}
+
+function toggleView(enabled){
+    mapVisible=enabled
+    byId("waveView").setAttribute("aria-pressed",!enabled)
+    byId("mapView").setAttribute("aria-pressed",enabled)
+    for(const id of ["scaleTools","contrast","reading"]) byId(id).hidden=!enabled
+    byId("notes").hidden=!enabled||!options.map.tune
+    show("mapSource",enabled?(options.map.channel.match(/^\d+$/)?"Channel ":"")+options.map.channel+" · "+fixed(mapData.step)+" Hz/bin":"")
+    describe(enabled?"Point at the spectrum to inspect a bin. Drag to select.":"Drag across the waveform to select a passage.")
+    show("probe","")
+    reading=-2
+    if(enabled) updateReading(cursor)
+    draw()
+}
+
+function initializeMap(){
+    if(!mapData) return
+    mapPixels=Uint8Array.from(atob(mapData.pixels),s=>s.charCodeAt(0))
+    for(const id of ["viewTools","viewKey","viewHelp"]) byId(id).hidden=false
+    listen("waveView","click",()=>toggleView(false))
+    listen("mapView","click",()=>toggleView(true))
+    for(const id of ["linearView","logView"]){
+        listen(id,"click",()=>{
+            logarithmic=id==="logView"
+            byId("linearView").setAttribute("aria-pressed",!logarithmic)
+            byId("logView").setAttribute("aria-pressed",logarithmic)
+            draw()
+        })
+    }
+    listen("floor","input",()=>{
+        show("floorValue","−"+byId("floor").value+" dB")
+        draw()
+    })
+    listen("slice","click",()=>{
+        const a=mapData.columns[reading].center-Math.floor(mapData.grid.length/2)
+        select(a,a+mapData.grid.length)
+    })
+    for(const n of mapData.notes){
+        const btn=element("button","")
+        btn.append(element("b",n.name),signed(n.cents)+"¢",element("small",time(n.start-range.start)))
+        btn.title="Spread "+fixed(n.spread)+" cents · "+number(n.end-n.start)+" samples"
+        btn.onclick=()=>select(n.start,n.end)
+        byId("line").append(btn)
+    }
+    if(!mapData.notes.length) show("line","No sustained notes in this passage.")
+    listen("timeline","pointermove",e=>{
+        if(!mapVisible) return
+        const rect=timeline.getBoundingClientRect()
+        const {top,bottom,axis,rows}=mapLayout
+        const col=nearestColumn(range.start+count*(e.clientX-rect.left)/rect.width)
+        const ratio=(bottom-e.clientY+rect.top)/(bottom-top)
+        if(col<0||ratio<0||ratio>1) return show("probe","")
+        const bin=Math.round(axis(ratio)),value=mapPixels[col*rows+bin]
+        show("probe",binName(bin*mapData.step)+" · "+(value===0?"≤−120":(value/2-120).toFixed(1))+" dBFS")
+    })
+    listen("timeline","pointerleave",()=>show("probe",""))
+    toggleView(true)
 }
 setup()

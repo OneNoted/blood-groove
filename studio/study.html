@@ -49,10 +49,22 @@
 <div class="grow"></div>
 <label class="volume"><svg><use href="#i-audio"/></svg><input id="volume" aria-label="Playback volume" type="range" min="0" max="100" value="75"></label>
 </div>
+<div id="viewTools" hidden>
+<div class="monitor" role="group" aria-label="Timeline view"><button id="waveView" aria-pressed="false">Waveform</button><button id="mapView" aria-pressed="true">Spectrum</button></div>
+<span id="mapSource"></span>
+<div class="grow"></div>
+<div class="monitor" id="scaleTools" role="group" aria-label="Frequency axis"><button id="logView" aria-pressed="true">Log</button><button id="linearView" aria-pressed="false">Linear</button></div>
+<label id="contrast">Floor <input type="range" min="36" max="120" step="6" value="90" id="floor" aria-label="Spectrogram floor in decibels below full scale"><span id="floorValue">−90 dB</span></label>
+</div>
 <div class="waveArea">
 <div id="timeline" tabindex="0" role="slider" aria-label="Recording position in samples" aria-valuemin="0">
 <canvas id="wave"></canvas><div id="selection" hidden></div><div id="head"></div>
 </div>
+</div>
+<div id="reading" hidden>
+<div id="peaks"></div>
+<div id="probe"></div>
+<button id="slice">Select window</button>
 </div>
 <div class="selectionBar">
 <span class="caption">Selection</span>
@@ -63,6 +75,10 @@
 <button id="all">Select all</button>
 <button id="copy"><svg><use href="#i-copy"/></svg>Copy range</button>
 </div>
+</section>
+<section id="notes" hidden>
+<div class="noteHeader"><h2>Intonation</h2><span id="tone"></span><div class="grow"></div><span class="caption">A4 · 440 Hz</span></div>
+<div id="line" aria-label="Select a sustained note"></div>
 </section>
 <div class="panels">
 <section class="panel">
@@ -85,6 +101,7 @@
 <h2>Keyboard shortcuts</h2>
 <dl><dt>Space</dt><dd>Play or pause</dd><dt>Home</dt><dd>Return to selection start</dd><dt>L</dt><dd>Loop the selected passage</dd>
 <dt>← / →</dt><dd>Move by 100 milliseconds</dd><dt>Shift + ← / →</dt><dd>Move by one source sample</dd>
+<dt id="viewKey" hidden>V</dt><dd id="viewHelp" hidden>Switch between waveform and spectrum</dd>
 <dt>[ / ]</dt><dd>Set the selection start or end</dd><dt>A</dt><dd>Select the entire study</dd></dl>
 <p>Positions are zero-based. The end sample is excluded. Copy a range to use with Groove cut.</p></dialog>
 <script type="application/json" id="study">@DATA@</script>

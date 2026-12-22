@@ -108,3 +108,6 @@ run = "python3 tools/check_editor.py"
 
 [tasks.test-rehearsal]
 run = "python3 tools/check_rehearsal.py"
+
+[tasks.test-sync]
+run = "python3 tools/check_sync.py"

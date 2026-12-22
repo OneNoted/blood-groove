@@ -1,0 +1,70 @@
+namespace groove
+
+fn check_loss(report: RecoveryReport, maximum: u64) fails { Invalid } {
+    if report.missing > maximum {
+        fail Invalid { why: "missing ${report.missing} samples so far, silence budget is $maximum. Inspect salvage-plan before choosing --silence MAX" }
+    }
+}
+
+fn check_recovered(report: RecoveryReport, count: u64) fails { Invalid } {
+    if report.frames == 0 { fail Invalid { why: "no intact frames to recover" } }
+    if count != report.total { fail Invalid { why: "recovery duration does not match the declared total" } }
+}
+
+fn mark_recovery(mut saved: SavedMetadata, report: RecoveryReport) {
+    if report.missing == 0 { return }
+    let runs: Vec<Window> = []
+    for gap in report.damage {
+        if gap.start != gap.end { runs.push(Window { start: gap.start, end: gap.end }) }
+    }
+    saved.tags.fields.push(TagField { name: "GROOVE_SILENCE", value: std.json.encode(runs) })
+}
+
+fn recover_payload(fd: std.os.Fd, mut session: Assembly, data: [u8], info: StreamInfo, row: Packet) needs { std.sys.Fs } fails { Invalid, std.sys.IoError } {
+    let before = written_samples(session)
+    if row.start < before { fail Invalid { why: "overlap in recovered audio" } }
+    if row.start > before { write_gap(fd,mut session,row.start-before)? }
+    if session.pending.channels.len() == 0 {
+        let frame = retime(data,row,info,session.track.format,row.start,session.track.table.view_of())?
+        accept_block(mut session.track,row.count,frame.len(),true)?
+        std.sys.Fs.write_all(fd,frame.view_of())?
+    } else {
+        let audio = decode_packet(data,info,row)?
+        emit_audio(fd,mut session,audio,Window { start: 0, end: row.count },row.start+row.count == info.total)?
+    }
+}
+
+fn finish_recovery(fd: std.os.Fd, mut session: Assembly, total: u64) needs { std.sys.Fs } fails { Invalid, std.sys.IoError } {
+    let samples = written_samples(session)
+    if total > samples { write_gap(fd,mut session,total-samples)? }
+    if session.pending.channels.len() != 0 {
+        let tail = session.pending
+        session.pending = Audio {}
+        emit_audio(fd,mut session,tail,Window { start: 0, end: tail.channels[0].len() },true)?
+    }
+}
+
+fn salvage_file(fd: std.os.Fd, meta: Metadata, size: u64, dest: str, maximum: u64) -> RecoveryReport needs { std.sys.Fs } fails { Invalid, std.sys.IoError } {
+    let stage = stage_path(dest)?
+    let body = "${stage}.frames"
+    let state = recovery_start(meta,size)?
+    let source = native_recording(meta)?
+    let saved = save_metadata(fd,source)?
+    let session = Assembly { track: new_track(source.format,meta.info.rate*10) }
+    session.track.index.marks = saved.marks
+    let output = std.sys.Fs.open(body,std.sys.OpenHow.CreateNew)?
+    defer { let _ = try std.sys.Fs.remove(body) }
+    defer { let _ = try std.sys.Fs.close(move output) }
+    while recover_next(fd,mut state,meta)? is .Some(row) {
+        check_loss(state.report,maximum)?
+        recover_payload(output,mut session,state.cursor.bytes.view_of(),meta.info,row)?
+    }
+    let report = recovery_end(state,meta)?
+    check_loss(report,maximum)?
+    if report.frames != 0 { finish_recovery(output,mut session,report.total)? }
+    check_recovered(report,session.track.info.total)?
+    mark_recovery(mut saved,report)
+    let prefix = restore_metadata(session.track,saved)?
+    commit_track(stage,dest,body,session.track,prefix)?
+    report
+}

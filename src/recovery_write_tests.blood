@@ -1,0 +1,47 @@
+namespace groove
+
+test "recovery requires explicit consent for every silent sample" {
+    let opts = salvage_options(["--json","--silence","0:00.01"],44100)?
+    assert opts.maximum == 441 && opts.json
+    let report = RecoveryReport { rate: 44100, total: 44100, frames: 1, missing: 441 }
+    check_loss(report,opts.maximum)?
+    let bad = try { check_loss(report,0)?; false } catch { Invalid { .. } => true }
+    assert bad
+    report.missing += 1
+    bad = try { check_loss(report,441)?; false } catch { Invalid { .. } => true }
+    assert bad
+    for args in [["--silence"],["--silence","1","--silence","40"],["--json","--json"],["--silence","end"]] {
+        bad = try { salvage_options(args,44100)?; false } catch { Invalid { .. } => true }
+        assert bad
+    }
+}
+
+test "recovery metadata separates inserted zeros from skipped junk" {
+    let s = SavedMetadata {}
+    let report = RecoveryReport {
+        rate: 44100, total: 100, intact: 97, frames: 1, missing: 3, skipped: 50,
+        damage: [
+            Damage { start: 17, end: 20, start_byte: 42, end_byte: 70, reason: "bad" },
+            Damage { start: 85, end: 85, start_byte: 92, end_byte: 114, reason: "trailing junk" },
+        ],
+    }
+    mark_recovery(mut s,report)
+    let field = s.tags.fields[0]
+    assert field.name == "GROOVE_SILENCE"
+    let runs = std.json.decode<Vec<Window>>(field.value) ?? fail Invalid { why: "missing provenance" }
+    assert runs.len() == 1 && runs[0].start == 17 && runs[0].end == 20
+    let clean = SavedMetadata {}
+    report.missing = 0
+    mark_recovery(mut clean,report)
+    assert clean.tags.fields.len() == 0
+}
+
+test "recovered output cannot be entirely inferred silence" {
+    let r = RecoveryReport { rate: 44100, total: 5, frames: 0, missing: 5 }
+    let bad = try { check_recovered(r,5)?; false } catch { Invalid { .. } => true }
+    assert bad
+    r.frames = 1
+    r.missing = 0
+    bad = try { check_recovered(r,4)?; false } catch { Invalid { .. } => true }
+    assert bad
+}

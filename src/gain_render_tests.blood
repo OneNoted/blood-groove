@@ -26,14 +26,14 @@ test "album metadata survives scaling while prior loudness tags disappear" {
     for field in ["REPLAYGAIN_TRACK_GAIN=3 dB","r128_album_gain=42","WAVEFORMATEXTENSIBLE_CHANNEL_MASK=0x3"] {
         tags.fields.push(tag_field(field)?)
     }
-    let updated = gain_comments(tags)
+    let updated = retained_comments(tags)
     assert updated.fields.len() == 5 && embedded_credits(updated,plan.sheet)?.len() == 2
     let track = new_track(w,100)
     track.index.marks = cue_marks(plan.sheet)
     accept_block(mut track,128,55,false)?
     accept_block(mut track,76,69,false)?
     let extra = [NewBlock { kind: 5, body: cue_body(plan.sheet)? }]
-    let raw = gain_prefix(track,GainMetadata { tags: updated, extra: extra })?
+    let raw = restore_metadata(track,SavedMetadata { tags: updated, extra: extra })?
     let meta = metadata(raw.view_of())?
     assert find_cues(raw.view_of(),meta)?.tracks.len() == 3 && meta.seek.points.len() == 2
 }

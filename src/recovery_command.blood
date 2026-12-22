@@ -10,16 +10,43 @@ fn recovery_text(r: RecoveryReport) -> str {
     std.text.from_utf8_slice(text.view_of()) ?? ""
 }
 
-fn recovery_plan(path: str, args: Vec<str>) -> str needs { std.sys.Fs } fails { Invalid, std.sys.IoError } {
-    if path == "" || args.len() > 1 || (args.len() == 1 && args[0] != "--json") {
+struct SalvageOptions {
+    maximum: u64 = 0,
+    json: bool = false,
+}
+
+fn salvage_options(args: Vec<str>, rate: u64) -> SalvageOptions fails { Invalid } {
+    let opts = SalvageOptions {}
+    let budget = false
+    let i = 0u64
+    while i < args.len() {
+        let key = args[i]
+        if key == "--json" && !opts.json { opts.json = true; i += 1 }
+        else if key == "--silence" && !budget && i+1 < args.len() {
+            opts.maximum = edit_position(args[i+1],rate)?
+            budget = true
+            i += 2
+        } else { fail Invalid { why: "expected --silence MAX or --json" } }
+    }
+    opts
+}
+
+fn recovery_command(path: str, dest: str, args: Vec<str>) -> str needs { std.sys.Fs } fails { Invalid, std.sys.IoError } {
+    if path == "" || (dest == "" && (args.len() > 1 || (args.len() == 1 && args[0] != "--json"))) {
         fail Invalid { why: "usage: groove salvage-plan INPUT.flac [--json]" }
     }
     let size = regular_size(path)?
     let fd = std.sys.Fs.open(path,std.sys.OpenHow.Read)?
     defer { let _ = try std.sys.Fs.close(move fd) }
     let meta = metadata(read_prefix(fd,size)?.view_of())?
-    let state = recovery_start(meta,size)?
-    while recover_next(fd,mut state,meta)? is .Some {}
-    let report = recovery_end(state,meta)?
-    if args.len() != 0 { "${std.json.encode(report)}\n" } else { recovery_text(report) }
+    let opts = salvage_options(args,meta.info.rate)?
+    let report = if dest == "" {
+        let state = recovery_start(meta,size)?
+        while recover_next(fd,mut state,meta)? is .Some {}
+        recovery_end(state,meta)?
+    } else { salvage_file(fd,meta,size,dest,opts.maximum)? }
+    if opts.json { return "${std.json.encode(report)}\n" }
+    let text = recovery_text(report)
+    if dest != "" && report.missing != 0 { return "${text}Filled ${report.missing} samples with silence per channel.\n" }
+    text
 }

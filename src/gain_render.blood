@@ -30,7 +30,7 @@ fn render_gain(fd: std.os.Fd, source: Recording, size: u64, dest: str, plan: Gai
     let w = source.format
     let meter = programme_meter(w,plan.before.peaks.ceiling)?
     let reader = audio_reader(source,size,meter.loud.range)?
-    let saved = gain_metadata(fd,source)?
+    let saved = save_metadata(fd,source)?
     let track = new_track(w,w.rate*10)
     track.index.marks = saved.marks
     while reader.position < reader.window.end {
@@ -46,6 +46,6 @@ fn render_gain(fd: std.os.Fd, source: Recording, size: u64, dest: str, plan: Gai
     if track.info.total != w.total || track.index.mark != saved.marks.len() {
         fail Invalid { why: "output does not cover every cue and sample" }
     }
-    commit_track(stage,dest,body,track,gain_prefix(track,saved)?)?
+    commit_track(stage,dest,body,track,restore_metadata(track,saved)?)?
     result
 }

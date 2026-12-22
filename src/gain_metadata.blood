@@ -1,12 +1,12 @@
 namespace groove
 
-struct GainMetadata {
+struct SavedMetadata {
     tags: Comments = Comments { vendor: "Groove" },
     marks: Vec<u64> = [],
     extra: Vec<NewBlock> = [],
 }
 
-fn gain_comments(original: Comments) -> Comments {
+fn retained_comments(original: Comments) -> Comments {
     let tags = Comments { vendor: "Groove" }
     for field in original.fields {
         let key = field.name.to_ascii_lowercase()
@@ -16,10 +16,10 @@ fn gain_comments(original: Comments) -> Comments {
     tags
 }
 
-fn gain_metadata(fd: std.os.Fd, source: Recording) -> GainMetadata needs { std.sys.Fs } fails { Invalid, std.sys.IoError } {
-    let result = GainMetadata {}
+fn save_metadata(fd: std.os.Fd, source: Recording) -> SavedMetadata needs { std.sys.Fs } fails { Invalid, std.sys.IoError } {
+    let result = SavedMetadata {}
     if source.native is .Some(meta) {
-        result.tags = gain_comments(meta.comments)
+        result.tags = retained_comments(meta.comments)
         for block in meta.blocks {
             if block.kind != 5 && block.kind != 6 { continue }
             let body = read_extent(fd,block.offset+4,block.length)?
@@ -34,7 +34,7 @@ fn gain_metadata(fd: std.os.Fd, source: Recording) -> GainMetadata needs { std.s
     result
 }
 
-fn gain_prefix(track: Track, saved: GainMetadata) -> Vec<u8> fails { Invalid } {
+fn restore_metadata(track: Track, saved: SavedMetadata) -> Vec<u8> fails { Invalid } {
     let raw = track_prefix(track,saved.tags)?
     if saved.extra.len() == 0 { return raw }
     let meta = metadata(raw.view_of())?

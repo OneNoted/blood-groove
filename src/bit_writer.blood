@@ -1,0 +1,59 @@
+namespace groove
+
+struct BitWriter {
+    bytes: Vec<u8> = [],
+    partial: u64 = 0,
+    used: u64 = 0,
+}
+
+fn put_bits(mut sink: BitWriter, value: u64, n: u64) {
+    if n == 0 { return }
+    let rem = sink.used+n
+    let joined = (sink.partial << n)|(value&((1u64 << n)-1))
+    while rem >= 8 {
+        rem -= 8
+        sink.bytes.push(((joined >> rem)&255).to_u8())
+    }
+    sink.partial = joined&((1u64 << rem)-1)
+    sink.used = rem
+}
+
+fn put_signed(mut sink: BitWriter, value: i64, n: u64) {
+    let mask = ((1u64 << n)-1).to_i64()
+    put_bits(mut sink,(value&mask).to_u64(),n)
+}
+
+fn put_unary(mut sink: BitWriter, zeros: u64) {
+    let remaining = zeros
+    while remaining >= 56 {
+        put_bits(mut sink,0,56)
+        remaining -= 56
+    }
+    put_bits(mut sink,1,remaining+1)
+}
+
+fn flush_bits(mut sink: BitWriter) {
+    if sink.used > 0 {
+        sink.bytes.push((sink.partial << (8-sink.used)).to_u8())
+        sink.partial = 0
+        sink.used = 0
+    }
+}
+
+fn put_be(mut dest: Vec<u8>, value: u64, bytes: u64) {
+    for i in 0..bytes {
+        dest.push(((value >> (8*(bytes-1-i)))&255).to_u8())
+    }
+}
+
+fn put_number(mut dest: Vec<u8>, n: u64, variable: bool) fails { Invalid } {
+    if (!variable && n >= 2147483648) || n >= 68719476736 { fail Invalid { why: "frame or sample number exceeds FLAC limits" } }
+    if n < 128 { dest.push(n.to_u8()); return }
+    let width = 2u64
+    while n >= (1u64 << (5*width+1)) { width += 1 }
+    let prefix = 256-(1u64 << (8-width))
+    dest.push((prefix|(n >> (6*(width-1)))).to_u8())
+    for i in 1..width {
+        dest.push((128|((n >> (6*(width-1-i)))&63)).to_u8())
+    }
+}

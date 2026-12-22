@@ -49,3 +49,6 @@ run = "python3 tools/check_demo.py"
 
 [tasks.test-spectrum]
 run = "python3 tools/check_spectrum.py"
+
+[tasks.test-tuner]
+run = "python3 tools/check_tuner.py"

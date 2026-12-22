@@ -1,0 +1,93 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="color-scheme" content="dark">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; media-src data: blob:">
+<title>Groove • Listening room</title>
+<style>@STYLE@</style>
+</head>
+<body>
+<svg style="display:none" xmlns="http://www.w3.org/2000/svg">
+<symbol id="i-start" viewBox="0 0 24 24"><path d="M5 5v14M19 5 8 12l11 7z"/></symbol>
+<symbol id="i-loop" viewBox="0 0 24 24"><path d="M3 11V9a3 3 0 0 1 3-3h14m-3-3 3 3-3 3M21 13v2a3 3 0 0 1-3 3H4m3 3-3-3 3-3"/></symbol>
+<symbol id="i-save" viewBox="0 0 24 24"><path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4"/></symbol>
+<symbol id="i-copy" viewBox="0 0 24 24"><rect x="8" y="8" width="12" height="13" rx="2"/><path d="M4 16V4a1 1 0 0 1 1-1h11"/></symbol>
+<symbol id="i-left" viewBox="0 0 24 24"><path d="m15 6-6 6 6 6"/></symbol>
+<symbol id="i-right" viewBox="0 0 24 24"><path d="m9 6 6 6-6 6"/></symbol>
+<symbol id="i-audio" viewBox="0 0 24 24"><path d="M3 9h4l5-4v14l-5-4H3zM16 8a6 6 0 0 1 0 8m3-11a10 10 0 0 1 0 14"/></symbol>
+<symbol id="i-keys" viewBox="0 0 24 24"><rect x="2" y="5" width="20" height="14" rx="2"/><path d="M6 9h.1M10 9h.1M14 9h.1M18 9h.1M6 12h.1M10 12h.1M14 12h.1M18 12h.1M8 15h8"/></symbol>
+</svg>
+<header>
+<div class="frame bar">
+<div class="brand"><svg viewBox="0 0 32 32" aria-hidden="true"><path d="M3 13v6M9 8v16M15 4v24M21 10v12M27 6v20"/></svg>Groove</div>
+<span class="room">Listening room</span>
+<div class="grow"></div>
+<button id="shortcuts" aria-label="Keyboard shortcuts" title="Keyboard shortcuts"><svg><use href="#i-keys"/></svg></button>
+<a id="download" download="listening-copy.wav"><svg><use href="#i-save"/></svg>Save listening copy</a>
+</div>
+</header>
+<main class="frame">
+<section class="hero">
+<canvas id="sleeve" width="400" height="400" aria-hidden="true"></canvas>
+<div class="identity">
+<div class="overline"><span class="dot"></span>Audio study</div>
+<h1 id="title"></h1>
+<div id="format"></div>
+</div>
+<div class="clock"><strong id="elapsed">0:00.000</strong><span> / </span><span id="duration"></span><small id="position"></small></div>
+</section>
+<section class="deck">
+<div class="transport">
+<button id="play" aria-label="Play" title="Play or pause (Space)"><svg viewBox="0 0 24 24"><path id="playIcon" d="M6 3l15 9-15 9z"/></svg><span id="playLabel">Play</span></button>
+<button id="restart" title="Return to selection start (Home)" aria-label="Return to selection start"><svg><use href="#i-start"/></svg></button>
+<button id="loop" aria-pressed="false" title="Loop selection (L)" aria-label="Loop selection"><svg><use href="#i-loop"/></svg></button>
+<div class="monitor" role="group" aria-label="Monitor">
+<button id="stereo" aria-pressed="true">Stereo</button><button id="soloA" aria-pressed="false">L</button><button id="soloB" aria-pressed="false">R</button>
+</div>
+<div class="grow"></div>
+<label class="volume"><svg><use href="#i-audio"/></svg><input id="volume" aria-label="Playback volume" type="range" min="0" max="100" value="75"></label>
+</div>
+<div class="waveArea">
+<div id="timeline" tabindex="0" role="slider" aria-label="Recording position in samples" aria-valuemin="0">
+<canvas id="wave"></canvas><div id="selection" hidden></div><div id="head"></div>
+</div>
+</div>
+<div class="selectionBar">
+<span class="caption">Selection</span>
+<label>In<input id="start" type="number" step="1" aria-label="Selection start sample"></label>
+<label>Out<input id="end" type="number" step="1" aria-label="Exclusive end sample"></label>
+<span id="length"></span>
+<div class="grow"></div>
+<button id="all">Select all</button>
+<button id="copy"><svg><use href="#i-copy"/></svg>Copy range</button>
+</div>
+</section>
+<div class="panels">
+<section class="panel">
+<div class="panelHead"><h2>Signal</h2><span class="grow"></span><span class="caption">Source levels · dBFS</span></div>
+<div id="meters"></div>
+<div id="phase" class="footer"></div>
+</section>
+<section class="panel" id="packetPanel">
+<div class="panelHead"><h2 id="packetLabel">Frame</h2><span class="grow"></span><span id="packetCount"></span>
+<button id="prev" title="Previous frame" aria-label="Previous frame"><svg><use href="#i-left"/></svg></button>
+<button id="next" title="Next frame" aria-label="Next frame"><svg><use href="#i-right"/></svg></button></div>
+<div id="packetData"></div>
+<div class="footer"><span id="packetRange"></span><div class="grow"></div><button id="frameSelect">Select frame</button></div>
+</section>
+</div>
+<details id="events"><summary id="eventSummary">Markers</summary><div id="markerList"></div></details>
+<footer><span id="notice" role="status">Drag across the waveform to select a passage.</span><span>16-bit listening copy · Original sample positions</span></footer>
+</main>
+<dialog id="help"><form method="dialog"><button>Close</button></form>
+<h2>Keyboard shortcuts</h2>
+<dl><dt>Space</dt><dd>Play or pause</dd><dt>Home</dt><dd>Return to selection start</dd><dt>L</dt><dd>Loop the selected passage</dd>
+<dt>← / →</dt><dd>Move by 100 milliseconds</dd><dt>Shift + ← / →</dt><dd>Move by one source sample</dd>
+<dt>[ / ]</dt><dd>Set the selection start or end</dd><dt>A</dt><dd>Select the entire study</dd></dl>
+<p>Positions are zero-based. The end sample is excluded. Copy a range to use with Groove cut.</p></dialog>
+<script type="application/json" id="study">@DATA@</script>
+<script>@SCRIPT@</script>
+</body>
+</html>

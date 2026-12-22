@@ -59,6 +59,10 @@ The [album splitter](docs/releases/v0.17.0.md) uses the same range decisions as 
 
 Use [verify](docs/releases/v0.18.0.md) to check complete recordings, then inspect selected frames with `--range START END`.
 
+## Author a continuous album
+
+Build [Herbarium](docs/albums.md) from three original reed studies. The [album commands](docs/releases/v0.19.0.md) place silence, reuse compressed audio and store named track boundaries inside one FLAC.
+
 ## Commands
 
 Use `mise run run -- --help` for the full syntax.
@@ -70,6 +74,7 @@ Use `mise run run -- --help` for the full syntax.
 | `pictures`, `extract-art`, `art` | Inspect, extract, replace and remove embedded artwork. |
 | `verify` | Reconstruct the full FLAC stream and check frame CRCs, seek targets, cue ranges and padding. |
 | `cues`, `cue` | Read and revise native cue sheets using CD frames or sample positions. |
+| `album-plan`, `album` | Preview a manifest and author a single FLAC with indexed tracks. |
 | `split` | Preview or export individual FLAC tracks from an embedded cue sheet. |
 | `frames` | List packet sizes, byte positions, sample ranges and stereo assignments after CRC and sequence checks. |
 | `inspect`, `stats` | [Decode the predictors](docs/releases/v0.2.0.md) or account for all storage bits. |
@@ -116,4 +121,5 @@ mise run test-art
 mise run test-cues
 mise run test-split
 mise run test-audit
+mise run test-album
 ```

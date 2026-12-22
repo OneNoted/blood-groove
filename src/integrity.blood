@@ -1,0 +1,68 @@
+namespace groove
+
+struct Integrity {
+    rate: u64,
+    channels: u64,
+    bits: u64,
+    samples: u64,
+    frames: u64,
+    variable: bool,
+    shortest_block: u64,
+    longest_block: u64,
+    shortest_frame: u64,
+    longest_frame: u64,
+    seek_points: u64,
+    cue_tracks: u64 = 0,
+    pictures: u64,
+    md5: str,
+    md5_checked: bool = false,
+}
+
+fn integrity(prefix: [u8], meta: Metadata, result: Audit) -> Integrity fails { Invalid } {
+    let report = Integrity {
+        rate: meta.info.rate, channels: meta.info.channels, bits: meta.info.bits,
+        samples: result.storage.samples, frames: result.storage.frames, variable: result.variable,
+        shortest_block: result.shortest_block, longest_block: result.longest_block,
+        shortest_frame: result.shortest_frame, longest_frame: result.longest_frame,
+        seek_points: result.seek, pictures: pictures(prefix,meta)?.len(), md5: meta.info.md5,
+    }
+    let w = source_format(meta)?
+    w.total = report.samples
+    for block in meta.blocks {
+        if block.kind == 5 {
+            let sheet = find_cues(prefix,meta)?
+            report.cue_tracks = cue_spans(sheet,w,"next")?.len()
+        }
+        if block.kind == 1 {
+            let first = block.offset+4
+            for b in prefix[first..first+block.length] {
+                if b != 0 { fail Invalid { why: "nonzero FLAC metadata padding" } }
+            }
+        }
+    }
+    report
+}
+
+fn integrity_text(r: Integrity) -> str {
+    let strategy = if r.variable { "variable" } else { "fixed" }
+    let text = std.text.to_bytes("Decoded ${r.samples} samples × ${r.channels} channels · ${r.rate} Hz · ${r.bits} bits\n")
+    text.push_str("Checked ${r.frames} $strategy frames · ${r.shortest_frame}–${r.longest_frame} bytes · ${r.shortest_block}–${r.longest_block} samples\n")
+    text.push_str("${r.seek_points} seek points · ${r.cue_tracks} cue tracks · ${r.pictures} picture descriptors\n")
+    text.push_str("Stored MD5 ${r.md5} (unchecked)\n")
+    std.text.from_utf8_slice(text.view_of()) ?? ""
+}
+
+fn audit_file(path: str, stats: bool, json: bool) -> str needs { std.sys.Fs } fails { Invalid, std.sys.IoError } {
+    let size = regular_size(path)?
+    let fd = std.sys.Fs.open(path,std.sys.OpenHow.Read)?
+    defer { let _ = try std.sys.Fs.close(move fd) }
+    let prefix = read_prefix(fd,size)?
+    let meta = metadata(prefix.view_of())?
+    let result = audit_recording(fd,meta,size)?
+    if stats {
+        if json { return "${std.json.encode(result.storage)}\n" }
+        return storage_text(result.storage)
+    }
+    let report = integrity(prefix.view_of(),meta,result)?
+    if json { "${std.json.encode(report)}\n" } else { integrity_text(report) }
+}

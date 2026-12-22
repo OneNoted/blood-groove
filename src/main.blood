@@ -15,7 +15,7 @@ fn out(text: str) needs { std.sys.Stdio } fails { std.sys.IoError } {
 
 fn usage() -> str {
     let text = std.text.to_bytes("Groove · lossless audio tools\n\n")
-    for command in ["info","frames","inspect","stats"] {
+    for command in ["info","frames","inspect","stats","verify"] {
         text.push_str("  groove $command FILE [--json]\n")
     }
     text.push_str("  groove split INPUT.flac PREFIX [--plan] [--credits FILE.json] [--gaps next|previous|omit] [--json]\n")
@@ -162,14 +162,11 @@ fn run() needs { std.sys.Fs, std.sys.Stdio, std.sys.Env } fails { Invalid, Diffe
         else { out(location_text(result))? }
         return
     }
-    if command == "stats" {
+    if command == "stats" || command == "verify" {
         if path == "" || (mode != "" && mode != "--json") || (std.sys.Env.arg(3) ?? "") != "" {
-            fail Invalid { why: "usage: groove stats INPUT.flac [--json]" }
+            fail Invalid { why: "usage: groove $command INPUT.flac [--json]" }
         }
-        let bytes = input_file(path)?
-        let result = storage(bytes.view_of())?
-        if mode == "--json" { out("${std.json.encode(result)}\n")? }
-        else { out(storage_text(result))? }
+        out(audit_file(path,command == "stats",mode == "--json")?)?
         return
     }
     if command == "encode" {

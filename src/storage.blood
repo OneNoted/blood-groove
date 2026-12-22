@@ -39,25 +39,12 @@ fn account_plane(mut stats: Storage, coding: Coding, samples: u64) {
 fn storage(data: [u8]) -> Storage fails { Invalid } {
     let meta = metadata(data)?
     let rows = packets(data,meta)?
-    let stats = Storage { file_bytes: data.len(), metadata_bytes: meta.audio, frames: rows.len() }
-    for kind in ["constant","verbatim","fixed","lpc"] {
-        stats.models.push(ModelUsage { kind: kind })
-    }
+    let state = begin_audit(meta,data.len())
     for row in rows {
         let audio = decode_packet(data,meta.info,row)?
-        stats.samples += row.count
-        stats.modes[row.assignment] += 1
-        let coded = 0u64
-        for plane in audio.coding {
-            account_plane(mut stats,plane,row.count)
-            coded += plane.length_bits
-        }
-        let padding = (8-coded%8)%8
-        stats.padding_bits += padding
-        stats.framing_bits += row.length*8-coded-padding
+        audit_row(mut state,meta,row,row.offset,audio.coding)?
     }
-    stats.pcm_bits = stats.samples*meta.info.bits*meta.info.channels
-    stats
+    finish_audit(state,meta)?.storage
 }
 
 fn storage_text(r: Storage) -> str {

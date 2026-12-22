@@ -1,0 +1,49 @@
+namespace groove
+
+struct WaveDirectory {
+    next: u64 = 12,
+    end: u64,
+    format: u64 = 0,
+    length: u64 = 0,
+    samples: u64 = 0,
+    bytes: u64 = 0,
+    chunks: u64 = 0,
+}
+
+fn wave_directory(header: [u8], size: u64) -> WaveDirectory fails { Invalid } {
+    if header.len() < 12 || !riff(header) || le32(header,8) != 1163280727 { fail Invalid { why: "expected RIFF/WAVE" } }
+    let end = le32(header,4)+8
+    if end > size || end < 12 { fail Invalid { why: "truncated RIFF form" } }
+    WaveDirectory { end: end }
+}
+
+fn observe_chunk(mut d: WaveDirectory, header: [u8]) fails { Invalid } {
+    if d.chunks >= 65536 { fail Invalid { why: "too many WAVE chunks" } }
+    if header.len() < 8 || d.next+8 > d.end { fail Invalid { why: "incomplete WAVE chunk directory" } }
+    let kind = le32(header,0)
+    let size = le32(header,4)
+    let at = d.next+8
+    if at+size > d.end { fail Invalid { why: "truncated WAVE chunk at byte $at" } }
+    if kind == 544501094 {
+        if d.format != 0 { fail Invalid { why: "duplicate WAVE format" } }
+        if size > 65553 { fail Invalid { why: "oversized WAVE format" } }
+        d.format = at
+        d.length = size
+    }
+    if kind == 1635017060 {
+        if d.samples != 0 { fail Invalid { why: "duplicate PCM payload" } }
+        d.samples = at
+        d.bytes = size
+    }
+    d.chunks += 1
+    d.next = at+size+size%2
+}
+
+fn finish_wave(d: WaveDirectory, format: [u8]) -> Wave fails { Invalid } {
+    if d.format == 0 || d.samples == 0 { fail Invalid { why: "expected fmt and data chunks" } }
+    let info = wave_format(format)?
+    if d.bytes%info.stride != 0 { fail Invalid { why: "incomplete PCM sample frame" } }
+    info.offset = d.samples
+    info.total = d.bytes/info.stride
+    info
+}

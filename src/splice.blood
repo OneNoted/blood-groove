@@ -9,7 +9,7 @@ fn copy_selection(job: Selection, last: bool, output: std.os.Fd, mut session: As
     let size = regular_size(job.path)?
     let source = std.sys.Fs.open(job.path,std.sys.OpenHow.Read)?
     defer { let _ = try std.sys.Fs.close(move source) }
-    let meta = metadata(read_prefix(source,size,false)?.view_of())?
+    let meta = metadata(read_prefix(source,size)?.view_of())?
     let w = source_format(meta)?
     if !compatible(w,session.track.format) { fail Invalid { why: "all selections need the same rate, precision and speaker layout" } }
     let total = meta.info.total

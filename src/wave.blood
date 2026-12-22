@@ -53,38 +53,12 @@ fn wave_format(data: [u8]) -> Wave fails { Invalid } {
 }
 
 fn wave(data: [u8]) -> Wave fails { Invalid } {
-    if data.len() < 12 || !riff(data) || le32(data,8) != 1163280727 { fail Invalid { why: "expected RIFF/WAVE" } }
-    let end = le32(data,4)+8
-    if end > data.len() || end < 12 { fail Invalid { why: "truncated RIFF form" } }
-    let pos = 12u64
-    let format = 0u64
-    let length = 0u64
-    let samples = 0u64
-    let bytes = 0u64
-    while pos < end {
-        if pos+8 > end { fail Invalid { why: "incomplete WAVE chunk directory" } }
-        let kind = le32(data,pos)
-        let size = le32(data,pos+4)
-        pos += 8
-        if pos+size > end { fail Invalid { why: "truncated WAVE chunk at byte $pos" } }
-        if kind == 544501094 {
-            if format != 0 { fail Invalid { why: "duplicate WAVE format" } }
-            format = pos
-            length = size
-        }
-        if kind == 1635017060 {
-            if samples != 0 { fail Invalid { why: "duplicate PCM payload" } }
-            samples = pos
-            bytes = size
-        }
-        pos += size+size%2
+    let d = wave_directory(data,data.len())?
+    while d.next < d.end {
+        let at = d.next
+        observe_chunk(mut d,data[at..d.end])?
     }
-    if format == 0 || samples == 0 { fail Invalid { why: "expected fmt and data chunks" } }
-    let info = wave_format(data[format..format+length])?
-    if bytes%info.stride != 0 { fail Invalid { why: "incomplete PCM sample frame" } }
-    info.offset = samples
-    info.total = bytes/info.stride
-    info
+    finish_wave(d,data[d.format..d.format+d.length])?
 }
 
 fn wave_text(info: Wave) -> str {

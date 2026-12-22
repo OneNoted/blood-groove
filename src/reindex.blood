@@ -48,7 +48,7 @@ fn reindex(path: str, dest: str, interval: u64) needs { std.sys.Fs } fails { Inv
     let size = regular_size(path)?
     let source = std.sys.Fs.open(path,std.sys.OpenHow.Read)?
     defer { let _ = try std.sys.Fs.close(move source) }
-    let prefix = read_prefix(source,size,false)?
+    let prefix = read_prefix(source,size)?
     let meta = metadata(prefix.view_of())?
     let scan = begin_cursor(meta,SeekPoint { sample: 0, offset: 0, count: 0 },size)
     let builder = SeekBuilder { interval: interval }

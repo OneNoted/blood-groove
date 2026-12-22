@@ -17,14 +17,9 @@ fn read_until(fd: std.os.Fd, mut bytes: Vec<u8>, limit: u64) needs { std.sys.Fs 
     if got != limit-at { fail Invalid { why: "truncated input at byte ${at+got}" } }
 }
 
-fn read_prefix(fd: std.os.Fd, size: u64, allow_wave: bool) -> Vec<u8> needs { std.sys.Fs } fails { Invalid, std.sys.IoError } {
+fn read_prefix(fd: std.os.Fd, size: u64) -> Vec<u8> needs { std.sys.Fs } fails { Invalid, std.sys.IoError } {
     let bytes: Vec<u8> = []
     read_until(fd,mut bytes,4)?
-    if allow_wave && riff(bytes.view_of()) {
-        if size > 268435456 { fail Invalid { why: "WAVE input exceeds 256 MiB" } }
-        read_until(fd,mut bytes,size)?
-        return bytes
-    }
     if !std.bytes.eq(bytes.view_of(),std.text.to_bytes("fLaC").view_of()) { fail Invalid { why: "expected native FLAC" } }
     for i in 0..65536 {
         let at = bytes.len()
@@ -47,5 +42,5 @@ fn info_bytes(path: str) -> Vec<u8> needs { std.sys.Fs } fails { Invalid, std.sy
     let size = regular_size(path)?
     let fd = std.sys.Fs.open(path,std.sys.OpenHow.Read)?
     defer { let _ = try std.sys.Fs.close(move fd) }
-    read_prefix(fd,size,true)?
+    read_prefix(fd,size)?
 }

@@ -25,7 +25,7 @@ fn edit_source(path: str) -> Metadata needs { std.sys.Fs } fails { Invalid, std.
     let size = regular_size(path)?
     let fd = std.sys.Fs.open(path,std.sys.OpenHow.Read)?
     defer { let _ = try std.sys.Fs.close(move fd) }
-    let report = metadata(read_prefix(fd,size,false)?.view_of())?
+    let report = metadata(read_prefix(fd,size)?.view_of())?
     if report.info.total == 0 { report.info.total = count_samples(fd,report,size)? }
     if report.info.total == 0 { fail Invalid { why: "empty input" } }
     report

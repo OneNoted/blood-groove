@@ -29,7 +29,7 @@ fn decode_stream(path: str, dest: str, requested: Window) needs { std.sys.Fs } f
     let size = regular_size(path)?
     let source = std.sys.Fs.open(path,std.sys.OpenHow.Read)?
     defer { let _ = try std.sys.Fs.close(move source) }
-    let meta = metadata(read_prefix(source,size,false)?.view_of())?
+    let meta = metadata(read_prefix(source,size)?.view_of())?
     let info = meta.info
     let entire = requested.end == 0
     let window = requested

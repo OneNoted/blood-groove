@@ -1,0 +1,46 @@
+namespace groove
+
+fn test_cut_span() -> Window { Window { start: 17, end: 100 } }
+
+test "crossfades shorten the output exactly once" {
+    let a = Cut { start: 18, end: 98 }
+    let b = Cut { start: 29, end: 61, join: 12, reverse: true }
+    let c = Cut { start: 40, end: 81, join: 20 }
+    let grid = CutGrid {}
+    for cut in [a,b,c] {
+        assert advance_cut(mut grid,cut,test_cut_span()) == 0
+    }
+    assert grid.samples == 121 && grid.last == 80 && grid.free == 21
+}
+
+test "three overlapping cuts and invalid source bounds fail without advancing" {
+    let grid = CutGrid {}
+    let span = test_cut_span()
+    assert advance_cut(mut grid,Cut { start: 17, end: 20, join: 1 },span) == 4
+    assert advance_cut(mut grid,Cut { start: 16, end: 90 },span) == 1
+    assert advance_cut(mut grid,Cut { start: 18, end: 101 },span) == 1
+    assert advance_cut(mut grid,Cut { start: 17, end: 20, gain: 1001 },span) == 2
+    assert advance_cut(mut grid,Cut { start: 17, end: 20, fade_in: 3, fade_out: 2 },span) == 3
+    assert grid.samples == 0
+    assert advance_cut(mut grid,Cut { start: 17, end: 25 },span) == 0
+    assert advance_cut(mut grid,Cut { start: 18, end: 24, join: 4 },span) == 0
+    assert advance_cut(mut grid,Cut { start: 18, end: 24, join: 3 },span) == 4
+    assert grid.samples == 10 && grid.free == 2
+}
+
+test "packed editor geometry keeps source positions above four gigasamples" {
+    let packed: Vec<u64> = [5000000000,5000000020,0,1000,0,0,0,5000000000,5000000032,5,800,0,6,1]
+    let offsets: Vec<u64> = [0,0,0]
+    assert arrange_edits(packed.view_of(),5000000000,5000000100,mut offsets) == 0
+    assert offsets[0] == 0 && offsets[1] == 15 && offsets[2] == 47
+    packed[9] = 26
+    assert arrange_edits(packed.view_of(),5000000000,5000000100,mut offsets) == 104
+}
+
+test "gain and reversal have precise per-sample endpoints" {
+    let cut = Cut { start: 20, end: 28, reverse: true, fade_in: 3, fade_out: 2, gain: 800 }
+    assert cut_index(cut,0) == 27 && cut_index(cut,7) == 20
+    assert cut_level(cut,0) == 0.0 && cut_level(cut,1) == 0.4 && cut_level(cut,2) == 0.8
+    assert cut_level(cut,6) == 0.8 && cut_level(cut,7) == 0.0
+    assert blend_weight(0,1) == 0.5 && blend_weight(2,3) == 0.75
+}

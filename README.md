@@ -44,6 +44,8 @@ mise run run -- assemble build/sequence.flac build/glass.flac 0:00.005 0:00.1 bu
 
 **Compare exact samples** across WAVE and FLAC using [positioned PCM reads](docs/releases/v0.7.0.md). Run `mise run test-stream` and `mise run run -- compare build/glass.wav build/glass.flac`. The encoder accepts `--range START END`. The editor can mix FLAC and WAVE inputs with matching formats.
 
+**Find takes and check levels** with [channel meters and interval detection](docs/releases/v0.8.0.md). Try `mise run test-measure`, then `mise run run -- measure build/soundcheck.flac` and `mise run run -- marks build/soundcheck.flac --hold 150 --bridge 3`.
+
 ## Commands
 
 With the reference `flac` and `metaflac` utilities on PATH, `mise run oracle` creates a short two-voice recording in `build/` and checks Groove against an independent frame analysis.

@@ -49,6 +49,7 @@ fn usage() -> str {
     text.push_str("  groove measure INPUT [--range START END] [--bins N] [--json]\n")
     text.push_str("  groove marks INPUT [--range START END] [--quiet DB] [--hold N] [--bridge N] [--rails N] [--json]\n")
     text.push_str("  groove compare LEFT RIGHT [--json]\n")
+    text.push_str("  groove align REFERENCE TAKE [--pair L R] [--range START END] [--search N] [--shift N] [--json]\n")
     text.push_str("  groove locate INPUT.flac SAMPLE [--json]\n")
     text.push_str("  groove reindex INPUT.flac OUTPUT.flac INTERVAL\n")
     text.push_str("  groove plan [--json] INPUT START END [INPUT START END]...\n")
@@ -140,6 +141,7 @@ fn run() needs { std.sys.Fs, std.sys.Stdio, std.sys.Env } fails { Invalid, Diffe
         out(measure_file(path,arguments(2))?)?
         return
     }
+    if command == "align" { out(sync_command(path,mode,arguments(3))?)?; return }
     if command == "compare" {
         let format = std.sys.Env.arg(3) ?? ""
         if path == "" || mode == "" || (format != "" && format != "--json") || (std.sys.Env.arg(4) ?? "") != "" {

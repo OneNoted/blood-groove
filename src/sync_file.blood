@@ -1,0 +1,33 @@
+namespace groove
+
+fn sync_probe(fd: std.os.Fd, source: Recording, size: u64, channel: u64, span: Window) -> Vec<f64> needs { std.sys.Fs } fails { Invalid, std.sys.IoError } {
+    let reader = audio_reader(source,size,span)?
+    let result: Vec<f64> = []
+    while reader.position < reader.window.end {
+        let block = next_audio(fd,mut reader)?
+        let values = project(block,source.format.bits,"$channel")?
+        for x in values { result.push(x) }
+    }
+    result
+}
+
+fn sync_command(first: str, second: str, args: Vec<str>) -> str needs { std.sys.Fs } fails { Invalid, std.sys.IoError } {
+    if first == "" || second == "" { fail Invalid { why: "expected a reference and a take" } }
+    let a_size = regular_size(first)?
+    let b_size = regular_size(second)?
+    let a = std.sys.Fs.open(first,std.sys.OpenHow.Read)?
+    defer { let _ = try std.sys.Fs.close(move a) }
+    let b = std.sys.Fs.open(second,std.sys.OpenHow.Read)?
+    defer { let _ = try std.sys.Fs.close(move b) }
+    let reference = recording(a,a_size)?
+    let take = recording(b,b_size)?
+    let opts = sync_options(args,reference.format,take.format)?
+    let timing: Option<LagEstimate> = .None
+    if opts.shift is .None {
+        let left = sync_probe(a,reference,a_size,opts.left,opts.window)?
+        let right = sync_probe(b,take,b_size,opts.right,opts.window)?
+        timing = .Some(estimate_lag(left.view_of(),right.view_of(),opts.search)?)
+    }
+    let plan = sync_plan(reference.format,take.format,opts,timing)?
+    if opts.json { "${std.json.encode(plan)}\n" } else { sync_text(plan) }
+}

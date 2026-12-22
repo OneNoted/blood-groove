@@ -57,6 +57,8 @@ Use the [Foxglove cue sheet](examples/foxglove.cue) to [mark tracks](docs/releas
 
 The [album splitter](docs/releases/v0.17.0.md) uses the same range decisions as the `study --tracks` navigator. Supply [track credits](examples/foxglove.json) for named chapters and independent FLAC outputs.
 
+Use [verify](docs/releases/v0.18.0.md) to check complete recordings, then inspect selected frames with `--range START END`.
+
 ## Commands
 
 Use `mise run run -- --help` for the full syntax.
@@ -66,6 +68,7 @@ Use `mise run run -- --help` for the full syntax.
 | `info` | Read [FLAC metadata](https://www.rfc-editor.org/rfc/rfc9639.html#section-8) or PCM container fields. Block offsets are absolute, seek offsets relative to the first audio frame. |
 | `tags`, `tag-plan`, `tag` | Read, preview and save native FLAC comments in a new file. |
 | `pictures`, `extract-art`, `art` | Inspect, extract, replace and remove embedded artwork. |
+| `verify` | Reconstruct the full FLAC stream and check frame CRCs, seek targets, cue ranges and padding. |
 | `cues`, `cue` | Read and revise native cue sheets using CD frames or sample positions. |
 | `split` | Preview or export individual FLAC tracks from an embedded cue sheet. |
 | `frames` | List packet sizes, byte positions, sample ranges and stereo assignments after CRC and sequence checks. |
@@ -87,7 +90,7 @@ Groove handles a constant audio format throughout each recording. RIFF inputs us
 
 The encoder writes frame checksums and leaves the [optional PCM digest](https://www.rfc-editor.org/rfc/rfc9639.html#section-8.2) unset. Reference flac will warn. Groove displays existing MD5 values without checking them. Compare recordings to verify their samples directly. A range decode checks the selected region from its seek anchor. A full decode checks the complete sequence.
 
-Use regular files. Frame inspection, statistics and predictor listings hold inputs up to 256 MiB in memory. Streaming paths cap metadata at 256 MiB and expect frame boundaries within 16 MiB. WAVE output is limited by the 32-bit RIFF size field. Leave room beside the destination for temporary frame and output files during publication.
+Use regular files. Streaming paths cap metadata at 256 MiB and expect frame boundaries within 16 MiB. WAVE output is limited by the 32-bit RIFF size field. Leave room beside the destination for temporary frame and output files during publication.
 
 ## Independent checks
 
@@ -112,4 +115,5 @@ mise run test-metadata
 mise run test-art
 mise run test-cues
 mise run test-split
+mise run test-audit
 ```

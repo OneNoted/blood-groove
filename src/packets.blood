@@ -1,0 +1,74 @@
+namespace groove
+
+copy struct Packet {
+    start: u64,
+    count: u64,
+    offset: u64,
+    length: u64,
+    variable: bool,
+    assignment: u64,
+}
+
+fn packet_end(data: [u8], offset: u64, header: FrameHeader, table: [u64]) -> u64 fails { Invalid } {
+    let crc = 0u64
+    for at in offset..data.len() {
+        crc = ((crc&255) << 8) ^ table[(crc >> 8) ^ data[at].to_u64()]
+        let end = at+1
+        if crc != 0 || end < header.payload+4 { continue }
+        if end == data.len() || (end+2 <= data.len() && (be16(data,end)&65534) == 65528) { return end }
+    }
+    fail Invalid { why: "frame CRC mismatch or missing boundary after byte $offset" }
+}
+
+fn packets(data: [u8], report: Metadata) -> Vec<Packet> fails { Invalid } {
+    let table = crc_table()
+    let rows: Vec<Packet> = []
+    let offset = report.audio
+    let start = 0u64
+    let seek = 0u64
+    let info = report.info
+    while offset < data.len() {
+        let header = frame_header(data,offset,info)?
+        let expected = if header.variable { start } else { rows.len() }
+        if header.number != expected || (rows.len() > 0 && rows[0].variable != header.variable) {
+            fail Invalid { why: "frame sequence discontinuity at byte $offset" }
+        }
+        let end = packet_end(data,offset,header,table.view_of())?
+        if end < data.len() && (header.count < info.min_block || (!header.variable && header.count != info.max_block)) {
+            fail Invalid { why: "inconsistent block size at byte $offset" }
+        }
+        let size = end-offset
+        if size < info.min_frame || (info.max_frame > 0 && size > info.max_frame) { fail Invalid { why: "unexpected frame length at byte $offset" } }
+        if seek < report.seek.points.len() && report.seek.points[seek].sample == start {
+            let point = report.seek.points[seek]
+            if point.offset != offset-report.audio || point.count != header.count { fail Invalid { why: "seek point disagrees at sample $start" } }
+            seek += 1
+        }
+        rows.push(Packet {
+            start: start, offset: offset, length: size,
+            count: header.count, variable: header.variable, assignment: header.assignment,
+        })
+        offset = end
+        start += header.count
+    }
+    if rows.len() == 0 { fail Invalid { why: "no audio frames" } }
+    if seek != report.seek.points.len() { fail Invalid { why: "seek point outside frame boundaries" } }
+    if info.total > 0 && start != info.total { fail Invalid { why: "expected ${info.total} samples but found $start" } }
+    rows
+}
+
+fn assignment_name(code: u64) -> str {
+    if code == 8 { return "left-side" }
+    if code == 9 { return "side-right" }
+    if code == 10 { return "mid-side" }
+    if code == 0 { return "mono" }
+    "independent"
+}
+
+fn packet_text(rows: Vec<Packet>) -> str {
+    let text = std.text.to_bytes("Sample\tCount\tOffset\tBytes\tCoding\n")
+    for row in rows {
+        text.push_str("${row.start}\t${row.count}\t${row.offset}\t${row.length}\t${assignment_name(row.assignment)}\n")
+    }
+    std.text.from_utf8_slice(text.view_of()) ?? ""
+}

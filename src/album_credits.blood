@@ -1,0 +1,33 @@
+namespace groove
+
+struct TrackList {
+    cues: CueSheet,
+    credits: Vec<SplitCredit>,
+}
+
+fn credited_album(album: Album, sheet: CueSheet) -> Comments {
+    let tags = album_comments(album)
+    let tracks = TrackList { cues: sheet, credits: album_credits(album) }
+    tags.fields.push(TagField { name: "GROOVE_TRACKS", value: std.json.encode(tracks) })
+    tags
+}
+
+fn embedded_credits(tags: Comments, sheet: CueSheet) -> Vec<SplitCredit> fails { Invalid } {
+    let field: Option<str> = .None
+    for item in tags.fields {
+        if item.name.to_ascii_lowercase() != "groove_tracks" { continue }
+        if field is .Some { fail Invalid { why: "multiple GROOVE_TRACKS fields, supply --credits" } }
+        field = .Some(item.value)
+    }
+    if field is .Some(raw) {
+        let list = std.json.decode<TrackList>(raw) ?? fail Invalid { why: "invalid GROOVE_TRACKS field, supply --credits" }
+        if std.json.encode(list.cues) != std.json.encode(sheet) { return [] }
+        return split_credits(std.json.encode(list.credits))?
+    }
+    []
+}
+
+fn track_credits(path: str, tags: Comments, sheet: CueSheet) -> Vec<SplitCredit> needs { std.sys.Fs } fails { Invalid, std.sys.IoError } {
+    if path != "" { return read_credits(path)? }
+    embedded_credits(tags,sheet)?
+}

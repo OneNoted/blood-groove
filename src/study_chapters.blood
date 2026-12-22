@@ -42,7 +42,7 @@ fn study_chapters(fd: std.os.Fd, source: Recording, options: StudyOptions) -> Ve
         if block.kind == 5 {
             let bytes = read_extent(fd,block.offset+4,block.length)?
             let sheet = read_cues(bytes.view_of())?
-            return chapter_layout(sheet,source.format,options.range,options.gaps,read_credits(options.credits)?)?
+            return chapter_layout(sheet,source.format,options.range,options.gaps,track_credits(options.credits,meta.comments,sheet)?)?
         }
     }
     fail Invalid { why: "no cue sheet in this recording" }

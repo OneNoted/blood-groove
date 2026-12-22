@@ -3,7 +3,7 @@ namespace groove
 fn album_prefix(album: Album, plan: AlbumPlan, track: Track) -> Vec<u8> fails { Invalid } {
     if track.info.total != plan.samples { fail Invalid { why: "album duration differs from plan" } }
     if track.index.mark != track.index.marks.len() { fail Invalid { why: "unfinished cue seek table" } }
-    let raw = track_prefix(track,album_comments(album))?
+    let raw = track_prefix(track,credited_album(album,plan.sheet))?
     let meta = metadata(raw.view_of())?
     let changes = cue_revision(meta,.Some(plan.sheet),"4096")?
     changed_prefix(raw.view_of(),meta,changes)?

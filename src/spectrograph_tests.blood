@@ -1,0 +1,39 @@
+namespace groove
+
+test "map columns agree with exact FFT and pitch on the same samples" {
+    let v = unit_tone(1024,16.0/512.0,0.5)
+    let grid = frequency_grid(Window { start: 2000, end: 3024 },512,512)?
+    let scope = spectrograph(grid,8000,true)?
+    feed_map(mut scope,v[0..211])?
+    feed_map(mut scope,v[211..900])?
+    feed_map(mut scope,v[900..1024])?
+    assert scope.pixels.len() == grid.columns*257
+    for i in 0..grid.columns {
+        assert scope.pixels[i*257+16] == 228 && scope.pixels[i*257+15] == 216
+    }
+    let view = finish_map(scope)?
+    assert view.columns.len() == 5 && view.notes.len() == 1
+    assert view.notes[0].start == 2000 && view.notes[0].end == 3024
+    for i in 0..5 {
+        let c = view.columns[i]
+        assert c.center == 2256+i*128 && c.peaks.len() == 1
+        assert (c.peaks[0].hz-250.0).abs() < 0.001
+        if c.tone is .Some(p) { assert p.center == c.center && (p.hz-250.0).abs() < 0.1 } else { assert false }
+    }
+}
+
+test "a sparse scan tracks absolute columns while discarding samples between windows" {
+    let grid = frequency_grid(Window { start: 523, end: 2571 },256,2)?
+    let scope = spectrograph(grid,8000,false)?
+    let low = unit_tone(1024,0.0625,0.5)
+    let high = unit_tone(1024,0.125,0.25)
+    feed_map(mut scope,low.view_of())?
+    let early = try { finish_map(scope)?; false } catch { Invalid { .. } => true }
+    assert early
+    feed_map(mut scope,high.view_of())?
+    let result = finish_map(scope)?
+    assert result.columns[0].peaks[0].bin == 16 && result.columns[1].peaks[0].bin == 32
+    assert result.columns[1].tone is .None && result.notes.len() == 0
+    let extra = try { feed_map(mut scope,high[0..1])?; false } catch { Invalid { .. } => true }
+    assert extra
+}

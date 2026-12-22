@@ -57,9 +57,15 @@ fn capture_pitch(mut tracker: PitchTracker) fails { Invalid } {
     let offset = tracker.seen-n
     let samples: Vec<f64> = []
     for i in 0..n { samples.push(tracker.input[(offset+i)%cfg.size]) }
+    let result = analyze_pitch(tracker.plan,cfg,tracker.start+offset,samples.view_of())?
+    tracker.frames.push(result)
+    tracker.last = tracker.seen
+}
+
+fn analyze_pitch(plan: FourierPlan, cfg: PitchConfig, start: u64, samples: [f64]) -> PitchFrame fails { Invalid } {
+    let n = samples.len()
     let gate = 10.0f64.pow(-cfg.gate.to_f64()/20.0)
-    let p = estimate_period(tracker.plan,samples.view_of(),gate,cfg.clarity.to_f64()/100.0)?
-    let start = tracker.start+offset
+    let p = estimate_period(plan,samples,gate,cfg.clarity.to_f64()/100.0)?
     let result = PitchFrame {
         start: start, end: start+n, center: start+n/2,
         reason: if p.ac_level <= gate { "quiet" } else { "irregular" },
@@ -73,8 +79,7 @@ fn capture_pitch(mut tracker: PitchTracker) fails { Invalid } {
             result.reason = "voiced"
         } else { result.reason = "range" }
     }
-    tracker.frames.push(result)
-    tracker.last = tracker.seen
+    result
 }
 
 fn feed_pitch(mut tracker: PitchTracker, values: [f64]) fails { Invalid } {

@@ -1,0 +1,89 @@
+namespace groove
+
+struct SliceReading {
+    center: u64,
+    peaks: Vec<SpectralPeak>,
+    tone: Option<PitchFrame> = .None,
+}
+
+struct Spectrogram {
+    grid: FrequencyGrid,
+    step: f64,
+    pixels: str,
+    columns: Vec<SliceReading>,
+    notes: Vec<NoteSpan>,
+}
+
+struct Spectrograph {
+    grid: FrequencyGrid,
+    plan: FourierPlan,
+    step: f64,
+    tracker: Option<PitchTracker> = .None,
+    position: u64,
+    buffer: Vec<f64>,
+    columns: Vec<SliceReading> = [],
+    pixels: Vec<u8> = [],
+}
+
+fn spectrograph(grid: FrequencyGrid, rate: u64, tune: bool) -> Spectrograph fails { Invalid } {
+    let scan = Spectrograph {
+        grid: grid, plan: fft_plan(grid.size)?, position: grid.first,
+        step: rate.to_f64()/grid.size.to_f64(), buffer: zeros(grid.length),
+    }
+    if tune {
+        let high = if rate/4 < 1600 { rate/4 } else { 1600u64 }
+        let cfg = PitchConfig { size: grid.size, hop: grid.size/4, rate: rate, high: high }
+        scan.tracker = .Some(pitch_tracker(cfg,grid.first)?)
+    }
+    scan
+}
+
+fn sample_column(mut scan: Spectrograph) fails { Invalid } {
+    let n = scan.grid.length
+    let start = scan.position-n
+    let first = (start-scan.grid.first)%n
+    let values = window_power(scan.plan,scan.buffer.view_of(),first,n)?
+    let amplitudes: Vec<f64> = []
+    for value in values {
+        scan.pixels.push(pixel_level(value))
+        amplitudes.push(value.sqrt())
+    }
+    let column = SliceReading {
+        center: start+n/2,
+        peaks: find_peaks(amplitudes.view_of(),scan.step,3,440),
+    }
+    if scan.tracker is .Some(tuner) {
+        let samples: Vec<f64> = []
+        for i in 0..n { samples.push(scan.buffer[(first+i)%n]) }
+        column.tone = .Some(analyze_pitch(tuner.plan,tuner.config,start,samples.view_of())?)
+    }
+    scan.columns.push(column)
+}
+
+fn feed_map(mut scan: Spectrograph, values: [f64]) fails { Invalid } {
+    let grid = scan.grid
+    if scan.position+values.len() > grid.first+grid.span+grid.length {
+        fail Invalid { why: "too many samples for spectrogram" }
+    }
+    let start = column_start(grid,scan.columns.len())
+    for sample in values {
+        if scan.position >= start { scan.buffer[(scan.position-grid.first)%grid.length] = sample }
+        scan.position += 1
+        if scan.position == start+grid.length {
+            sample_column(mut scan)?
+            if scan.columns.len() < grid.columns { start = column_start(grid,scan.columns.len()) }
+        }
+    }
+}
+
+fn finish_map(scan: Spectrograph) -> Spectrogram fails { Invalid } {
+    if scan.columns.len() != scan.grid.columns { fail Invalid { why: "spectrogram input ended early" } }
+    let pitches: Vec<PitchFrame> = []
+    for column in scan.columns {
+        if column.tone is .Some(tone) { pitches.push(tone) }
+    }
+    Spectrogram {
+        grid: scan.grid, step: scan.step, pixels: std.enc.base64_encode(scan.pixels.view_of()),
+        columns: scan.columns, notes: note_spans(pitches.view_of(),2),
+    }
+}

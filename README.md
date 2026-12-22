@@ -41,6 +41,8 @@ Run `mise run run -- spectrum build/citrus.flac --range 0 0:01` to find the stro
 
 Render a solo with `mise run run -- demo build/bass.wav --bars 2 --stem bass`, then run `mise run run -- pitch build/bass.wav --low 45 --high 250`. The [tuner guide](docs/releases/v0.11.0.md) covers quiet passages, vibrato and uncertain estimates.
 
+Add `--map 0` to a study for an [interactive spectrogram](docs/releases/v0.12.0.md). Add `--tune` on a solo line to select and loop individual notes.
+
 ## Commands
 
 Use `mise run run -- --help` for the full syntax.
@@ -85,4 +87,5 @@ mise run test-demo
 mise run test-study
 mise run test-spectrum
 mise run test-tuner
+mise run test-map
 ```

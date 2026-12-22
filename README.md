@@ -13,6 +13,15 @@ mise run test
 mise run run -- --help
 ```
 
+**Decode or inspect audio** with the [0.2 decoder](docs/releases/v0.2.0.md). Pass a start and exclusive end in samples per channel to extract an excerpt. Outputs require a fresh path.
+
+```sh
+mise run test-decode
+mise run run -- inspect build/glass.flac --json
+mise run run -- decode build/glass.flac build/music.wav
+mise run run -- decode build/glass.flac build/excerpt.wav 1019 5367
+```
+
 ## Commands
 
 With the reference `flac` and `metaflac` utilities on PATH, `mise run oracle` creates a short two-voice recording in `build/` and checks Groove against an independent frame analysis.

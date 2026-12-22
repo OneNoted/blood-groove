@@ -64,13 +64,18 @@ fn montage_text(p: MontagePlan) -> str {
     std.text.from_utf8_slice(text.view_of()) ?? ""
 }
 
-fn montage_command(path: str, list: str, args: Vec<str>) -> str needs { std.sys.Fs } fails { Invalid, std.sys.IoError } {
+fn montage_command(path: str, list: str, dest: str, args: Vec<str>) -> str needs { std.sys.Fs } fails { Invalid, std.sys.IoError } {
     if path == "" || list == "" || args.len() > 1 || (args.len() == 1 && args[0] != "--json") {
         fail Invalid { why: "expected SOURCE EDIT.json and optional --json" }
     }
     if regular_size(list)? > 1048576 { fail Invalid { why: "edit list exceeds 1 MiB" } }
     let bytes = std.sys.Fs.read(list)?
     let edit = parse_montage(std.text.from_utf8_slice(bytes.view_of()) ?? "")?
-    let plan = montage_plan(edit,edit_source(path)?.format)?
+    let size = regular_size(path)?
+    let fd = std.sys.Fs.open(path,std.sys.OpenHow.Read)?
+    defer { let _ = try std.sys.Fs.close(move fd) }
+    let source = recording(fd,size)?
+    let plan = montage_plan(edit,source.format)?
+    if dest != "" { render_montage(fd,source,size,plan,dest)? }
     if args.len() == 1 { "${std.json.encode(plan)}\n" } else { montage_text(plan) }
 }

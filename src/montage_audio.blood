@@ -1,0 +1,53 @@
+namespace groove
+
+fn append_samples(mut target: Vec<i64>, source: [i64]) {
+    for value in source { target.push(value) }
+}
+
+fn cache_montage(fd: std.os.Fd, source: Recording, size: u64, region: Window) -> Audio needs { std.sys.Fs } fails { Invalid, std.sys.IoError } {
+    let reader = audio_reader(source,size,region)?
+    let cache = Audio {}
+    for c in 0..source.format.channels { cache.channels.push([]) }
+    while reader.position < reader.window.end {
+        let block = next_audio(fd,mut reader)?
+        for c in 0..cache.channels.len() { append_samples(mut cache.channels[c],block.channels[c].view_of()) }
+    }
+    cache
+}
+
+fn montage_channel(plan: MontagePlan, samples: [i64], start: u64, end: u64) -> Vec<i64> {
+    let base = plan.edit.region.start
+    let out: Vec<i64> = []
+    let at = start
+    let ix = 0u64
+    while at < end {
+        while ix+1 < plan.offsets.len() && plan.offsets[ix+1] <= at { ix += 1 }
+        let stop = end
+        if ix+1 < plan.offsets.len() && plan.offsets[ix+1] < stop { stop = plan.offsets[ix+1] }
+        let cut = plan.edit.cuts[ix]
+        let previous = if ix == 0 { cut } else { plan.edit.cuts[ix-1] }
+        for pos in at..stop {
+            let local = pos-plan.offsets[ix]
+            let sample = samples[cut_index(cut,local)-base]
+            if local >= cut.join && cut.gain == 1000 && cut.fade_in == 0 && cut.fade_out == 0 {
+                out.push(sample)
+                continue
+            }
+            let old = 0i64
+            if local < cut.join { old = samples[cut_index(previous,outgoing_local(previous,cut,local))-base] }
+            out.push(montage_sample(previous,cut,local,old,sample))
+        }
+        at = stop
+    }
+    out
+}
+
+fn montage_audio(plan: MontagePlan, cache: Audio, start: u64, end: u64) -> Audio fails { Invalid } {
+    if cache.channels.len() != plan.channels || start >= end || end > plan.total { fail Invalid { why: "invalid montage output request" } }
+    let result = Audio {}
+    for plane in cache.channels {
+        if plane.len() != plan.edit.region.end-plan.edit.region.start { fail Invalid { why: "incomplete source region" } }
+        result.channels.push(montage_channel(plan,plane.view_of(),start,end))
+    }
+    result
+}

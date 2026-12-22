@@ -1,0 +1,59 @@
+namespace groove
+
+struct CoachOptions {
+    channel: str,
+    start: u64 = 0,
+    tolerance: u64 = 12,
+    json: bool = false,
+}
+
+fn coach_options(args: Vec<str>, rate: u64, channels: u64) -> CoachOptions fails { Invalid } {
+    let opts = CoachOptions { channel: if channels == 1 { "0" } else { "1" } }
+    let seen: Map<str,bool> = Map.new()
+    let i = 0u64
+    while i < args.len() {
+        let key = args[i]
+        if seen.contains(key) { fail Invalid { why: "duplicate practice option: $key" } }
+        seen.insert(key,true)
+        i += 1
+        if key == "--json" { opts.json = true; continue }
+        if i >= args.len() { fail Invalid { why: "missing value for $key" } }
+        if key == "--channel" {
+            let _ = time_field(args[i],channels-1)?
+            opts.channel = args[i]
+        }
+        else if key == "--start" { opts.start = edit_position(args[i],rate)? }
+        else if key == "--tolerance" { opts.tolerance = lesson_number(args[i],100)? }
+        else { fail Invalid { why: "unknown practice option: $key" } }
+        i += 1
+    }
+    if opts.tolerance == 0 { fail Invalid { why: "use a tolerance of 1 through 100 cents" } }
+    opts
+}
+
+fn coach_file(lesson: Lesson, path: str, args: Vec<str>) -> str needs { std.sys.Fs } fails { Invalid, std.sys.IoError } {
+    if path == "" { fail Invalid { why: "expected a recording to check" } }
+    let size = regular_size(path)?
+    let fd = std.sys.Fs.open(path,std.sys.OpenHow.Read)?
+    defer { let _ = try std.sys.Fs.close(move fd) }
+    let source = recording(fd,size)?
+    let w = source.format
+    let opts = coach_options(args,w.rate,w.channels)?
+    let chart = exercise(lesson,w.rate,opts.start)
+    let reader = audio_reader(source,size,Window { start: chart.start, end: chart.end })?
+    let scan = practice_scan(chart)?
+    while reader.position < reader.window.end {
+        let audio = next_audio(fd,mut reader)?
+        let samples = project(audio,w.bits,opts.channel)?
+        scan_practice(mut scan,samples.view_of())?
+    }
+    let readings = finish_practice(scan)?
+    let report = Coaching { channel: opts.channel, rate: w.rate, reference: lesson.reference, tolerance: opts.tolerance }
+    for i in 0..chart.notes.len() {
+        let result = assess_note(chart.notes[i],readings[i],opts.tolerance)
+        if result.cents is .Some { report.measured += 1 }
+        if result.verdict == "centered" { report.centered += 1 }
+        report.results.push(result)
+    }
+    if opts.json { "${std.json.encode(report)}\n" } else { coach_text(report) }
+}

@@ -20,6 +20,7 @@ fn usage() -> str {
     }
     text.push_str("  groove exercise SCORE [--json]\n")
     text.push_str("  groove duet SCORE OUTPUT.wav\n")
+    text.push_str("  groove coach SCORE AUDIO [--channel N] [--start POSITION] [--tolerance CENTS] [--json]\n")
     text.push_str("  groove demo OUTPUT.wav [--bars N] [--stem mix|keys|lead|kit|bass]\n")
     text.push_str("  groove study INPUT OUTPUT.html [--range START END] [--pair L R] [--title TEXT] [--map N|mid|side] [--size N] [--columns N] [--tune]\n")
     text.push_str("  groove pitch INPUT [--range START END] [--channel N|mid|side] [--size N] [--hop N] [--low HZ] [--high HZ] [--reference HZ] [--gate DB] [--clarity PCT] [--minimum N] [--json]\n")
@@ -42,6 +43,10 @@ fn run() needs { std.sys.Fs, std.sys.Stdio, std.sys.Env } fails { Invalid, Diffe
     if command == "--help" || command == "-h" { out(usage())?; return }
     let path = std.sys.Env.arg(1) ?? ""
     let mode = std.sys.Env.arg(2) ?? ""
+    if command == "coach" {
+        out(coach_file(lesson_file(path)?,mode,arguments(3))?)?
+        return
+    }
     if command == "duet" || command == "exercise" {
         practice_command(command,path,arguments(2))?
         return

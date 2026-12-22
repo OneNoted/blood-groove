@@ -1,0 +1,40 @@
+namespace groove
+
+fn test_coach_point(hz: f64) -> PitchFrame {
+    PitchFrame { start: 0, end: 500, center: 250, hz: hz, reason: if hz == 0.0 { "quiet" } else { "voiced" }, clarity: 1.0, ac_db: .None }
+}
+
+test "coaching compares the recorded take to concert pitch regardless of the scored error" {
+    let lesson = read_lesson("duet 120 440\nA4 12 -23")?
+    let note = exercise(lesson,8000,0).notes[0]
+    let low = test_coach_point(440.0*2.0f64.pow(-23.0/1200.0))
+    let correct = test_coach_point(440.0)
+    let high = test_coach_point(445.0)
+    let r = assess_note(note,[low,correct,low],10)
+    assert r.verdict == "flat" && ((r.cents ?? 0.0)+23.0).abs() < 0.001
+    assert assess_note(note,[low,high,correct],10).verdict == "centered"
+    assert assess_note(note,[high,high],10).verdict == "sharp"
+    assert assess_note(note,[low,low],25).verdict == "centered"
+}
+
+test "unreliable or insufficient estimates never count as accurate" {
+    let lesson = read_lesson("duet 120 440\nA4 12")?
+    let note = exercise(lesson,8000,0).notes[0]
+    let a = test_coach_point(440.0)
+    let quiet = test_coach_point(0.0)
+    assert assess_note(note,[],10).verdict == "short"
+    assert assess_note(note,[a,quiet,quiet],10).verdict == "unclear"
+    assert assess_note(note,[a,a,test_coach_point(880.0)],10).verdict == "unstable"
+    let r = assess_note(note,[a,quiet,a],10)
+    assert r.verdict == "centered" && r.voiced == 2
+}
+
+test "practice options use a stereo right-hand take by default and accept a clock offset" {
+    let c = coach_options(["--start","0:01.250","--tolerance","8","--json"],8000,2)?
+    assert c.start == 10000 && c.channel == "1" && c.tolerance == 8 && c.json
+    assert coach_options([],8000,1)?.channel == "0"
+    for args in [["--channel","2"],["--channel","side"],["--start","-1"],["--tolerance","0"],["--json","--json"]] {
+        let bad = try { coach_options(args,8000,2)?; false } catch { Invalid { .. } => true }
+        assert bad
+    }
+}

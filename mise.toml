@@ -31,3 +31,6 @@ run = "python3 tools/check_models.py"
 
 [tasks.test-seek]
 run = "python3 tools/check_seek.py"
+
+[tasks.test-edits]
+run = "python3 tools/check_edits.py"

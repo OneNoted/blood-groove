@@ -1,0 +1,77 @@
+namespace groove
+
+struct FrameHeader {
+    variable: bool,
+    number: u64,
+    assignment: u64,
+    count: u64,
+    payload: u64,
+}
+
+fn next_byte(data: [u8], mut at: u64) -> u64 fails { Invalid } {
+    if at >= data.len() { fail Invalid { why: "truncated frame header" } }
+    at += 1
+    data[at-1].to_u64()
+}
+
+fn coded_number(data: [u8], mut at: u64, variable: bool) -> u64 fails { Invalid } {
+    let first = next_byte(data,mut at)?
+    if first < 128 { return first }
+    let width = 0u64
+    while width < 8 && (first & (128u64 >> width)) != 0 { width += 1 }
+    if width == 1 || width == 8 || (!variable && width == 7) { fail Invalid { why: "invalid coded frame or sample number" } }
+    let number = first&((1u64 << (7-width))-1)
+    for i in 1..width {
+        let byte = next_byte(data,mut at)?
+        if (byte&192) != 128 { fail Invalid { why: "invalid coded number continuation" } }
+        number = (number << 6)|(byte&63)
+    }
+    let minimum = if width == 2 { 128u64 } else { 1u64 << (width*5-4) }
+    if number < minimum { fail Invalid { why: "overlong coded number" } }
+    number
+}
+
+fn block_size(data: [u8], mut at: u64, code: u64) -> u64 fails { Invalid } {
+    if code == 0 { fail Invalid { why: "reserved block size" } }
+    if code == 1 { return 192 }
+    if code < 6 { return 144u64 << code }
+    if code == 6 { return next_byte(data,mut at)?+1 }
+    if code == 7 {
+        let high = next_byte(data,mut at)?
+        return high*256+next_byte(data,mut at)?+1
+    }
+    1u64 << code
+}
+
+fn sample_rate(data: [u8], mut at: u64, code: u64, fallback: u64) -> u64 fails { Invalid } {
+    let rates: Vec<u64> = [fallback,88200,176400,192000,8000,16000,22050,24000,32000,44100,48000,96000]
+    if code < 12 { return rates[code] }
+    if code == 15 { fail Invalid { why: "forbidden sample rate code" } }
+    let high = next_byte(data,mut at)?
+    if code == 12 { return high*1000 }
+    let hz = high*256+next_byte(data,mut at)?
+    if code == 13 { hz } else { hz*10 }
+}
+
+fn frame_header(data: [u8], offset: u64, info: StreamInfo) -> FrameHeader fails { Invalid } {
+    if offset >= data.len() || data.len()-offset < 6 || (be16(data,offset)&65534) != 65528 {
+        fail Invalid { why: "missing frame sync at byte $offset" }
+    }
+    let variable = data[offset+1] == 249
+    let sizes = data[offset+2].to_u64()
+    let format = data[offset+3].to_u64()
+    let assignment = format >> 4
+    let channels = if assignment < 8 { assignment+1 } else { 2u64 }
+    let depths: Vec<u64> = [info.bits,8,12,0,16,20,24,32]
+    let depth = depths[(format >> 1)&7]
+    if assignment > 10 || (format&1) != 0 || depth == 0 { fail Invalid { why: "reserved frame format" } }
+    let at = offset+4
+    let number = coded_number(data,mut at,variable)?
+    let count = block_size(data,mut at,sizes >> 4)?
+    let rate = sample_rate(data,mut at,sizes&15,info.rate)?
+    if rate != info.rate || depth != info.bits || channels != info.channels || count > info.max_block {
+        fail Invalid { why: "frame disagrees with STREAMINFO at byte $offset" }
+    }
+    if at >= data.len() || crc8(data[offset..at]) != data[at].to_u64() { fail Invalid { why: "header CRC mismatch at byte $offset" } }
+    FrameHeader { variable: variable, number: number, assignment: assignment, count: count, payload: at+1 }
+}

@@ -1,0 +1,27 @@
+namespace groove
+
+test "time selection and optional history flags can appear in either order" {
+    let opts = loud_options(["--json","--range","0:01.5","end","--timeline"],44100)?
+    assert opts.range.start == 66150 && opts.range.end == 0 && opts.json && opts.timeline
+    for args in [["--json","--json"],["--timeline","--timeline"],["--range","4"],["--range","5","5"],["--bins","4"]] {
+        let rejected = try { loud_options(args,48000)?; false } catch { Invalid { .. } => true }
+        assert rejected
+    }
+}
+
+test "silence and incomplete readings avoid fake decibels" {
+    let meter = test_loud_meter(8000,4000)?
+    loud_audio(mut meter,Audio { channels: [test_sine(4000,0.0)] })?
+    let report = loud_result(meter,true)?
+    let text = loud_text(report)
+    assert text.contains("Integrated: unavailable") && text.contains("Sample peak: silent")
+    assert text.contains("3217\t-\t-") && text.contains("0/2 blocks")
+    assert std.json.encode(report).contains("\"lufs\":null")
+}
+
+test "measured levels have explicit units" {
+    let meter = test_loud_meter(8000,4000)?
+    loud_audio(mut meter,Audio { channels: [test_sine(4000,0.81)] })?
+    let text = loud_text(loud_result(meter,false)?)
+    assert text.contains(" LUFS") && text.contains(" dBFS") && !text.contains("End sample")
+}

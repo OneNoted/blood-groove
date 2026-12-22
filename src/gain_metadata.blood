@@ -1,0 +1,42 @@
+namespace groove
+
+struct GainMetadata {
+    tags: Comments = Comments { vendor: "Groove" },
+    marks: Vec<u64> = [],
+    extra: Vec<NewBlock> = [],
+}
+
+fn gain_comments(original: Comments) -> Comments {
+    let tags = Comments { vendor: "Groove" }
+    for field in original.fields {
+        let key = field.name.to_ascii_lowercase()
+        if key.starts_with("replaygain_") || key.starts_with("r128_") || key == "waveformatextensible_channel_mask" { continue }
+        tags.fields.push(field)
+    }
+    tags
+}
+
+fn gain_metadata(fd: std.os.Fd, source: Recording) -> GainMetadata needs { std.sys.Fs } fails { Invalid, std.sys.IoError } {
+    let result = GainMetadata {}
+    if source.native is .Some(meta) {
+        result.tags = gain_comments(meta.comments)
+        for block in meta.blocks {
+            if block.kind != 5 && block.kind != 6 { continue }
+            let body = read_extent(fd,block.offset+4,block.length)?
+            if block.kind == 5 {
+                let sheet = read_cues(body.view_of())?
+                let _ = cue_spans(sheet,source.format,"next")?
+                result.marks = cue_marks(sheet)
+            }
+            result.extra.push(NewBlock { kind: block.kind, body: body })
+        }
+    }
+    result
+}
+
+fn gain_prefix(track: Track, saved: GainMetadata) -> Vec<u8> fails { Invalid } {
+    let raw = track_prefix(track,saved.tags)?
+    if saved.extra.len() == 0 { return raw }
+    let meta = metadata(raw.view_of())?
+    changed_prefix(raw.view_of(),meta,MetadataEdits { add: saved.extra, padding: "4096" })?
+}

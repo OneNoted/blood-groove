@@ -35,7 +35,13 @@ fn gain_text(plan: GainPlan) -> str {
     let gain = hundredths(plan.applied_db)
     let expected = hundredths(plan.estimated_lufs)
     let reason = if plan.limited { "limited by ceiling" } else { "set by target" }
-    "Input $original LUFS · target $target LUFS · ceiling $ceiling dBFS\nLinked gain $gain dB ($reason) · estimated $expected LUFS\n"
+    let text = "Input $original LUFS · target $target LUFS · ceiling $ceiling dBFS\nLinked gain $gain dB ($reason) · estimated $expected LUFS\n"
+    if plan.after is .Some(report) {
+        let level = level_text(report.levels.integrated.lufs)
+        let margin = level_text(report.peaks.max_gain_db)
+        return "${text}Output $level LUFS · $margin dB below ceiling\n"
+    }
+    text
 }
 
 fn programme_scan(fd: std.os.Fd, source: Recording, size: u64, ceiling: f64) -> Programme needs { std.sys.Fs } fails { Invalid, std.sys.IoError } {
@@ -48,13 +54,15 @@ fn programme_scan(fd: std.os.Fd, source: Recording, size: u64, ceiling: f64) -> 
     programme_result(meter)?
 }
 
-fn gain_command(path: str, args: Vec<str>) -> str needs { std.sys.Fs } fails { Invalid, std.sys.IoError } {
+fn gain_command(path: str, dest: str, args: Vec<str>) -> str needs { std.sys.Fs } fails { Invalid, std.sys.IoError } {
     let options = gain_options(args)?
+    if dest != "" { let _ = stage_path(dest)? }
     let size = regular_size(path)?
     let fd = std.sys.Fs.open(path,std.sys.OpenHow.Read)?
     defer { let _ = try std.sys.Fs.close(move fd) }
     let source = recording(fd,size)?
     let before = programme_scan(fd,source,size,options.ceiling)?
     let plan = gain_plan(before,options.target)?
+    if dest != "" { plan.after = .Some(render_gain(fd,source,size,dest,plan)?) }
     if options.json { "${std.json.encode(plan)}\n" } else { gain_text(plan) }
 }

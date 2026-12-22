@@ -22,6 +22,7 @@ struct RecoveryReport {
 struct Recovery {
     cursor: Cursor,
     report: RecoveryReport,
+    decoded: Audio = Audio {},
     next_byte: u64,
     seek: u64 = 0,
     why: str = "",

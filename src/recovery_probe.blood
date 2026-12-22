@@ -2,6 +2,7 @@ namespace groove
 
 struct Probe {
     packet: Option<Packet> = .None,
+    decoded: Audio = Audio {},
     next: u64,
     more: bool = false,
     reason: str = "",
@@ -55,10 +56,10 @@ fn probe_frame(data: [u8], at: u64, info: StreamInfo, table: [u64], eof: bool) -
         start: if h.variable { h.number } else { h.number*info.max_block },
         count: h.count, offset: at, length: end-at, variable: h.variable, assignment: h.assignment,
     }
-    try {
-        let _ = decode_packet(data,info,row)?
+    let audio = try {
+        decode_packet(data,info,row)?
     } catch {
         Invalid { why, .. } => return damaged_extent(data,at,end,info,eof,why),
     }
-    Probe { next: end, packet: .Some(row) }
+    Probe { next: end, packet: .Some(row), decoded: audio }
 }

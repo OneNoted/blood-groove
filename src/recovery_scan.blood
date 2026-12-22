@@ -26,6 +26,7 @@ fn recovery_buffer(mut state: Recovery, meta: Metadata, eof: bool) -> Option<Pac
                 continue
             }
             note_frame(mut state,meta,row)?
+            state.decoded = probe.decoded
             return .Some(row)
         }
         if state.why == "" {

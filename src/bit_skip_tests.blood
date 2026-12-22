@@ -1,0 +1,65 @@
+namespace groove
+
+fn verify_extent(bytes: Vec<u8>, count: u64, bits_per_sample: u64, initial: u64) fails { Invalid } {
+    let a = initial
+    let b = initial
+    let decoded = subframe(bytes.view_of(),mut a,count,bits_per_sample)?
+    let scanned = walk_subframe(bytes.view_of(),mut b,count,bits_per_sample,false)?
+    assert a == b && scanned.values.len() == 0
+    assert std.json.encode(decoded.coding) == std.json.encode(scanned.coding)
+    let short = try {
+        let c = initial
+        walk_subframe(bytes[0..(b-1)/8],mut c,count,bits_per_sample,false)?
+        false
+    } catch { Invalid { .. } => true }
+    assert short
+}
+
+test "structural scans align on constant and wasted-bit verbatim subframes" {
+    verify_extent([0,5,8],257,16,0)?
+    verify_extent([3,128,0,0,0,0],4,8,0)?
+    verify_extent([2,0,1,0,2,0,3,0,4],4,16,0)?
+}
+
+test "Rice scans match decoded values across byte boundaries and long unary prefixes" {
+    for parameter in [0u64,1,2,6,14,24,30] {
+        let sink = BitWriter {}
+        put_bits(mut sink,5,3)
+        put_bits(mut sink,16,8)
+        put_bits(mut sink,1,2)
+        put_bits(mut sink,0,4)
+        put_bits(mut sink,parameter,5)
+        for i in 0..50 {
+            let quotient = if parameter >= 24 { 1u64 } else { i*3 }
+            put_unary(mut sink,quotient)
+            put_bits(mut sink,i,parameter)
+        }
+        flush_bits(mut sink)
+        verify_extent(sink.bytes,50,32,3)?
+    }
+}
+
+test "scanner accounts for escaped partitions and LPC warm-ups" {
+    let sink = BitWriter {}
+    put_bits(mut sink,64,8)
+    put_signed(mut sink,200,16)
+    put_bits(mut sink,3,4)
+    put_bits(mut sink,0,5)
+    put_signed(mut sink,1,4)
+    put_bits(mut sink,0,2)
+    put_bits(mut sink,1,4)
+    put_bits(mut sink,15,4)
+    put_bits(mut sink,0,5)
+    put_bits(mut sink,15,4)
+    put_bits(mut sink,4,5)
+    for i in 0..8 { put_signed(mut sink,-1,4) }
+    flush_bits(mut sink)
+    verify_extent(sink.bytes,16,16,0)?
+}
+
+test "structural scans reject truncated Rice remainders" {
+    let data: Vec<u8> = [0xff,0xff]
+    let at = 0u64
+    let bad = try { skip_rice(data.view_of(),mut at,6,3)?; false } catch { Invalid { .. } => true }
+    assert bad
+}

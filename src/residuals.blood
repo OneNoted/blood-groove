@@ -16,6 +16,10 @@ fn rice_value(data: [u8], mut position: u64, parameter: u64) -> i64 fails { Inva
 }
 
 fn residuals(data: [u8], mut position: u64, count: u64, warmups: u64) -> Residuals fails { Invalid } {
+    walk_residuals(data,mut position,count,warmups,true)?
+}
+
+fn walk_residuals(data: [u8], mut position: u64, count: u64, warmups: u64, restore: bool) -> Residuals fails { Invalid } {
     let method = bits(data,mut position,2)?
     if method > 1 { fail Invalid { why: "reserved residual method" } }
     let order = bits(data,mut position,4)?
@@ -31,10 +35,12 @@ fn residuals(data: [u8], mut position: u64, count: u64, warmups: u64) -> Residua
         if parameter == escape {
             result.escapes += 1
             let raw = bits(data,mut position,5)?
-            for i in 0..n { result.values.push(signed_bits(data,mut position,raw)?) }
-        } else {
+            if restore {
+                for i in 0..n { result.values.push(signed_bits(data,mut position,raw)?) }
+            } else { skip_field(data,mut position,n*raw)? }
+        } else if restore {
             for i in 0..n { result.values.push(rice_value(data,mut position,parameter)?) }
-        }
+        } else { skip_rice(data,mut position,parameter,n)? }
     }
     result
 }

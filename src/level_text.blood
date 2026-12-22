@@ -1,0 +1,36 @@
+namespace groove
+
+fn hundredths(value: f64) -> str {
+    let scaled = (value.abs()*100.0).round().to_u64()
+    let prefix = if value < 0.0 && scaled != 0 { "-" } else { "" }
+    let tail = scaled%100
+    let pad = if tail < 10 { "0" } else { "" }
+    "$prefix${scaled/100}.$pad$tail"
+}
+
+fn level_text(level: Option<f64>) -> str {
+    if level is .Some(db) { return hundredths(db) }
+    "silent"
+}
+
+fn measurement_text(report: Measurement) -> str {
+    let text = std.text.to_bytes("${report.range.end-report.range.start} samples · ${report.rate} Hz · ${report.bits} bits\n")
+    text.push_str("Channel\tPeak dBFS\tAt\tRMS dBFS\tDC\tEndpoints\tZeros\n")
+    for c in 0..report.channels.len() {
+        let r = report.channels[c]
+        text.push_str("$c\t${level_text(r.peak_db)}\t${r.peak_at}\t${level_text(r.rms_db)}\t${hundredths(r.dc)}\t${r.endpoint_count}\t${r.zeros}\n")
+    }
+    if report.stereo is .Some(stereo) {
+        let corr = if stereo.correlation is .Some(value) { hundredths(value) } else { "undefined" }
+        text.push_str("Stereo correlation $corr · Mid ${level_text(stereo.mid_db)} dBFS · Side ${level_text(stereo.side_db)} dBFS\n")
+    }
+    if report.waveform.len() != 0 {
+        text.push_str("\nChannel\tStart\tEnd\tMin\tMax\tRMS\n")
+        for c in 0..report.waveform.len() {
+            for b in report.waveform[c] {
+                text.push_str("$c\t${b.start}\t${b.end}\t${b.minimum}\t${b.maximum}\t${hundredths(b.rms)}\n")
+            }
+        }
+    }
+    std.text.from_utf8_slice(text.view_of()) ?? ""
+}

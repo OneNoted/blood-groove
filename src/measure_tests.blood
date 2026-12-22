@@ -1,0 +1,36 @@
+namespace groove
+
+test "measurement arguments and selection defaults" {
+    let opts = measure_options(["--range","0:00.01","end","--bins","32","--json"],8000)?
+    assert opts.range.start == 80 && opts.range.end == 0 && opts.bins == 32 && opts.json
+    let cases: Vec<Vec<str>> = [["--range","0"],["--bins","0"],["--bins","8193"],["--wat"],["--json","--json"]]
+    for args in cases {
+        let bad = try { measure_options(args,8000)?; false } catch { Invalid { .. } => true }
+        assert bad
+    }
+}
+
+test "streamed measurement covers an absolute subrange" {
+    let w = stream_format(8000,2,16,0,500)?
+    let m = start_measurement(w,Window { start: 130, end: 144 },5)
+    measure_audio(mut m,test_edge(10,110))?
+    measure_audio(mut m,test_edge(4,120))?
+    let r = measurement(m)?
+    assert r.channels.len() == 2 && r.channels[1].peak_at == 143
+    assert r.waveform.len() == 2 && r.waveform[1][4].end == 144
+    assert r.waveform[0][0].start == 130 && r.waveform[0][0].minimum == 110i64
+    assert r.stereo is .Some
+    assert measurement_text(r).contains("14 samples")
+}
+
+test "decibels print with two decimal places and silence has a label" {
+    assert hundredths(-6.0206) == "-6.02" && hundredths(0.009) == "0.01"
+    assert hundredths(-0.002) == "0.00" && hundredths(0.996) == "1.00"
+    let w = stream_format(8000,1,16,0,5)?
+    let m = start_measurement(w,Window { start: 0, end: 5 },0)
+    measure_audio(mut m,Audio { channels: [[0,0,0,0,0]] })?
+    let r = measurement(m)?
+    assert r.stereo is .None && r.waveform.len() == 0
+    assert measurement_text(r).contains("silent")
+    assert std.json.encode(r).contains("\"peak_db\":null")
+}

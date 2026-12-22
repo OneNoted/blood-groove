@@ -18,6 +18,7 @@ fn usage() -> str {
     for command in ["info","frames","inspect","stats"] {
         text.push_str("  groove $command FILE [--json]\n")
     }
+    text.push_str("  groove measure INPUT [--range START END] [--bins N] [--json]\n")
     text.push_str("  groove compare LEFT RIGHT [--json]\n")
     text.push_str("  groove locate INPUT.flac SAMPLE [--json]\n")
     text.push_str("  groove reindex INPUT.flac OUTPUT.flac INTERVAL\n")
@@ -34,6 +35,11 @@ fn run() needs { std.sys.Fs, std.sys.Stdio, std.sys.Env } fails { Invalid, Diffe
     if command == "--help" || command == "-h" { out(usage())?; return }
     let path = std.sys.Env.arg(1) ?? ""
     let mode = std.sys.Env.arg(2) ?? ""
+    if command == "measure" {
+        if path == "" { fail Invalid { why: "expected a recording to measure" } }
+        out(measure_file(path,arguments(2))?)?
+        return
+    }
     if command == "compare" {
         let format = std.sys.Env.arg(3) ?? ""
         if path == "" || mode == "" || (format != "" && format != "--json") || (std.sys.Env.arg(4) ?? "") != "" {

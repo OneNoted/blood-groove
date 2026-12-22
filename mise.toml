@@ -82,3 +82,6 @@ run = "python3 tools/check_loudness.py"
 
 [tasks.test-gain]
 run = "python3 tools/check_gain.py"
+
+[tasks.test-salvage]
+run = "python3 tools/check_salvage.py"

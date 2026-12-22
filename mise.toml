@@ -34,3 +34,6 @@ run = "python3 tools/check_seek.py"
 
 [tasks.test-edits]
 run = "python3 tools/check_edits.py"
+
+[tasks.test-stream]
+run = "python3 tools/check_stream.py"

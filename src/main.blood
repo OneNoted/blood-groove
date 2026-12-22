@@ -50,6 +50,8 @@ fn usage() -> str {
     text.push_str("  groove marks INPUT [--range START END] [--quiet DB] [--hold N] [--bridge N] [--rails N] [--json]\n")
     text.push_str("  groove compare LEFT RIGHT [--json]\n")
     text.push_str("  groove align REFERENCE TAKE [--pair L R] [--range START END] [--search N] [--shift N] [--json]\n")
+    text.push_str("  groove stereo REFERENCE TAKE OUTPUT.flac [alignment options]\n")
+    text.push_str("  groove solo INPUT OUTPUT.flac CHANNEL [START END]\n")
     text.push_str("  groove locate INPUT.flac SAMPLE [--json]\n")
     text.push_str("  groove reindex INPUT.flac OUTPUT.flac INTERVAL\n")
     text.push_str("  groove plan [--json] INPUT START END [INPUT START END]...\n")
@@ -141,7 +143,14 @@ fn run() needs { std.sys.Fs, std.sys.Stdio, std.sys.Env } fails { Invalid, Diffe
         out(measure_file(path,arguments(2))?)?
         return
     }
-    if command == "align" { out(sync_command(path,mode,arguments(3))?)?; return }
+    if command == "align" { out(sync_command(path,mode,"",arguments(3))?)?; return }
+    if command == "solo" { solo_command(path,mode,arguments(3))?; return }
+    if command == "stereo" {
+        let dest = std.sys.Env.arg(3) ?? ""
+        if dest == "" || dest.starts_with("--") { fail Invalid { why: "expected a stereo output file" } }
+        out(sync_command(path,mode,dest,arguments(4))?)?
+        return
+    }
     if command == "compare" {
         let format = std.sys.Env.arg(3) ?? ""
         if path == "" || mode == "" || (format != "" && format != "--json") || (std.sys.Env.arg(4) ?? "") != "" {

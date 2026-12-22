@@ -1,0 +1,38 @@
+namespace groove
+
+test "mixed precision lanes widen samples without gain changes and preserve unused input" {
+    let source = wave_recording(stream_format(48000,2,16,0,9)?)?
+    let lane = open_lane(source,100,1,Window { start: 0, end: 9 })?
+    lane.samples = [-32768,32767,1,-1,0,5700]
+    let output: Vec<i64> = []
+    drain_lane(mut lane,mut output,3,24)
+    assert lane.index == 3 && output.len() == 3
+    assert output[0] == -8388608 && output[1] == 8388352 && output[2] == 256
+    drain_lane(mut lane,mut output,9,24)
+    assert lane.index == 6 && output.len() == 6 && output[3] == -256 && output[5] == 1459200
+}
+
+test "channel routing validates selected source and output formats" {
+    let a = wave_recording(stream_format(48000,8,24,0,900)?)?
+    let b = wave_recording(stream_format(48000,1,32,0,850)?)?
+    let lane = open_lane(a,500,7,Window { start: 100, end: 900 })?
+    let mono = lane_format(lane,.None)?
+    assert mono.bits == 24 && mono.channels == 1 && mono.mask == 4 && mono.total == 800
+    let other = open_lane(b,500,0,Window { start: 50, end: 850 })?
+    let stereo = lane_format(lane,.Some(other))?
+    assert stereo.bits == 32 && stereo.mask == 3 && stereo.channels == 2 && stereo.total == 800
+    let invalid = try { open_lane(a,500,8,Window { start: 0, end: 1 })?; false } catch { Invalid { .. } => true }
+    assert invalid
+    other.reader.window.end = 700
+    invalid = try { lane_format(lane,.Some(other))?; false } catch { Invalid { .. } => true }
+    assert invalid
+}
+
+test "uncertain alignment never publishes without an explicit shift" {
+    for label in ["weak","ambiguous","edge"] {
+        let bad = try { check_sync(label)?; false } catch { Invalid { .. } => true }
+        assert bad
+    }
+    check_sync("manual")?
+    check_sync("distinct")?
+}

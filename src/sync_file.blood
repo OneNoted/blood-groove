@@ -11,7 +11,7 @@ fn sync_probe(fd: std.os.Fd, source: Recording, size: u64, channel: u64, span: W
     result
 }
 
-fn sync_command(first: str, second: str, args: Vec<str>) -> str needs { std.sys.Fs } fails { Invalid, std.sys.IoError } {
+fn sync_command(first: str, second: str, dest: str, args: Vec<str>) -> str needs { std.sys.Fs } fails { Invalid, std.sys.IoError } {
     if first == "" || second == "" { fail Invalid { why: "expected a reference and a take" } }
     let a_size = regular_size(first)?
     let b_size = regular_size(second)?
@@ -29,5 +29,11 @@ fn sync_command(first: str, second: str, args: Vec<str>) -> str needs { std.sys.
         timing = .Some(estimate_lag(left.view_of(),right.view_of(),opts.search)?)
     }
     let plan = sync_plan(reference.format,take.format,opts,timing)?
+    if dest != "" {
+        check_sync(plan.status)?
+        let left = open_lane(reference,a_size,plan.left,plan.reference)?
+        let right = open_lane(take,b_size,plan.right,plan.take)?
+        write_lanes(a,b,left,.Some(right),dest)?
+    }
     if opts.json { "${std.json.encode(plan)}\n" } else { sync_text(plan) }
 }

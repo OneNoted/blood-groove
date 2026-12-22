@@ -1,0 +1,47 @@
+namespace groove
+
+fn check_sync(status: str) fails { Invalid } {
+    if status != "manual" && status != "distinct" {
+        fail Invalid { why: "$status alignment: choose a different --range or specify --shift in samples" }
+    }
+}
+
+fn write_lanes(a: std.os.Fd, b: std.os.Fd, left: ChannelLane, right: Option<ChannelLane>, dest: str) needs { std.sys.Fs } fails { Invalid, std.sys.IoError } {
+    let w = lane_format(left,right)?
+    let track = new_track(w,w.rate*10)
+    let stage = stage_path(dest)?
+    let body = "${stage}.frames"
+    let output = std.sys.Fs.open(body,std.sys.OpenHow.CreateNew)?
+    defer { let _ = try std.sys.Fs.remove(body) }
+    defer { let _ = try std.sys.Fs.close(move output) }
+    while track.info.total < w.total {
+        let start = track.info.total
+        let count = wave_step(start,w.total)-start
+        let audio = Audio {}
+        audio.channels.push(take_lane(a,mut left,count,w.bits)?)
+        if right is .Some(lane) {
+            audio.channels.push(take_lane(b,mut lane,count,w.bits)?)
+            right = .Some(lane)
+        }
+        let frame = encode_frame(w,audio,start,true,track.table.view_of(),EncodeOptions {})?
+        accept_block(mut track,count,frame.len(),false)?
+        std.sys.Fs.write_all(output,frame.view_of())?
+    }
+    let tags = Comments { vendor: "Groove" }
+    commit_track(stage,dest,body,track,track_prefix(track,tags)?)?
+}
+
+fn solo_command(path: str, dest: str, args: Vec<str>) needs { std.sys.Fs } fails { Invalid, std.sys.IoError } {
+    if path == "" || dest == "" || (args.len() != 1 && args.len() != 3) {
+        fail Invalid { why: "expected INPUT OUTPUT.flac CHANNEL [START END]" }
+    }
+    let size = regular_size(path)?
+    let fd = std.sys.Fs.open(path,std.sys.OpenHow.Read)?
+    defer { let _ = try std.sys.Fs.close(move fd) }
+    let source = recording(fd,size)?
+    let channel = time_field(args[0],source.format.channels-1)?
+    let window = Window { start: 0, end: source.format.total }
+    if args.len() == 3 { window = selection_range(args[1],args[2],source.format.rate)? }
+    let lane = open_lane(source,size,channel,window)?
+    write_lanes(fd,fd,lane,.None,dest)?
+}

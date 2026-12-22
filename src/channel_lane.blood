@@ -1,0 +1,52 @@
+namespace groove
+
+struct ChannelLane {
+    reader: AudioReader,
+    channel: u64,
+    samples: Vec<i64> = [],
+    index: u64 = 0,
+}
+
+fn open_lane(source: Recording, size: u64, channel: u64, span: Window) -> ChannelLane fails { Invalid } {
+    if channel >= source.format.channels { fail Invalid { why: "channel exceeds source layout" } }
+    ChannelLane { reader: audio_reader(source,size,span)?, channel: channel }
+}
+
+fn lane_format(left: ChannelLane, right: Option<ChannelLane>) -> Wave fails { Invalid } {
+    let original = left.reader.source.format
+    let total = left.reader.window.end-left.reader.window.start
+    let bits = original.bits
+    let channels = 1u64
+    if right is .Some(lane) {
+        let other = lane.reader.source.format
+        if original.rate != other.rate || lane.reader.window.end-lane.reader.window.start != total {
+            fail Invalid { why: "both channels need the same duration and rate" }
+        }
+        channels = 2
+        if other.bits > bits { bits = other.bits }
+    }
+    let output = stream_format(original.rate,channels,bits,0,0)?
+    output.total = total
+    output
+}
+
+fn drain_lane(mut lane: ChannelLane, mut out: Vec<i64>, count: u64, bits: u64) {
+    let shift = (bits-lane.reader.source.format.bits).to_i64()
+    let remaining = count-out.len()
+    let end = if lane.samples.len()-lane.index < remaining { lane.samples.len() } else { lane.index+remaining }
+    for i in lane.index..end { out.push(lane.samples[i] << shift) }
+    lane.index = end
+}
+
+fn take_lane(fd: std.os.Fd, mut lane: ChannelLane, count: u64, bits: u64) -> Vec<i64> needs { std.sys.Fs } fails { Invalid, std.sys.IoError } {
+    let out: Vec<i64> = []
+    while out.len() < count {
+        if lane.index == lane.samples.len() {
+            let frame = next_audio(fd,mut lane.reader)?
+            lane.samples = frame.channels[lane.channel]
+            lane.index = 0
+        }
+        drain_lane(mut lane,mut out,count,bits)
+    }
+    out
+}

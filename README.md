@@ -1,97 +1,79 @@
 # Groove
 
-A lossless audio workstation in [Blood](https://github.com/AfkaraLP/transfusion). Encode and decode native FLAC, join sample ranges from different recordings, compare integer samples and export a listening room that opens directly in a browser. The codec, editor, synthesizer and measurements run offline in Blood. The listening page uses browser audio and canvas.
+A lossless audio workstation written in [Blood](https://github.com/AfkaraLP/transfusion). Encode and decode native FLAC, edit a recording down to individual samples, check a performance against a score or assemble a whole album. Groove exports interactive pages that open directly in a browser. The montage editor includes a WebAssembly build of the same Blood mixer that renders your master.
 
-## Listen to Citrus FM
+| Start here | What you can do |
+| --- | --- |
+| [Turning Glass](docs/montage.md) | Reorder six clips from an original instrumental, audition crossfades and save a new edit list. |
+| [Cairn and Foxglove](docs/practice.md) | Hear two strings go out of tune, compare harmonics and review a solo recording. |
+| [Herbarium](docs/albums.md) | Build a three-movement album with named tracks, browse its levels and recover separate FLACs. |
+| [Command reference](#commands) | Find the format, measurement and recovery tools. |
 
-Install [mise](https://mise.jdx.dev/), review [mise.toml](mise.toml) and run these commands from the repository root. Mise builds the pinned Transfusion interpreter once. The application needs no external audio library.
+## Install
+
+Install [mise](https://mise.jdx.dev/), review [mise.toml](mise.toml) and run these commands from the repository root. Mise builds the pinned Transfusion interpreter once. Groove needs no external audio library to run.
 
 ```sh
 mise trust
 mise install
 mise run test
 mkdir -p build
-mise run run -- demo build/citrus.wav
-mise run run -- encode build/citrus.wav build/citrus.flac --tag "TITLE=Citrus FM" --seek 48000
-mise run run -- study build/citrus.flac build/citrus.html
 ```
 
-Open `build/citrus.html` in a browser. Press Space, drag across a phrase and press L to loop it. Inspect the coded channels under the playhead. The [listening room](docs/releases/v0.9.0.md) includes the waveform, sample levels and a 16-bit listening copy. Treat the HTML as a copy of the recording when sharing it. Use `--bars 1` on the demo command for a quick two-second mix or `--stem bass` to solo a part.
+All examples use fresh output names. Groove refuses to replace an existing recording. Keep your own masters outside `build/`, where the integration checks create temporary files.
 
-## Edit the recording
-
-All sample positions are zero-based per channel. A range includes its start and excludes its end. The editor also accepts clock positions like `0:02.500` and the word `end` for the end of the source. Pick a fresh output name each time. These examples use the eight-bar mix.
+## Hear the difference
 
 ```sh
+mise run run -- demo build/citrus.wav
+mise run run -- encode build/citrus.wav build/citrus.flac --tag "TITLE=Citrus FM" --seek 48000
 mise run run -- compare build/citrus.wav build/citrus.flac
-mise run run -- measure build/citrus.flac --range 0:02 0:04
+mise run editor -- build/citrus.flac build/studio.html --edit examples/turning.json
+```
+
+Open `build/studio.html` in a recent browser with WebAssembly enabled. The top transport plays the original sixteen seconds of Citrus FM. **Play mix** below it plays the twelve-second variation. Pick clip 02 and toggle Reverse. Use Undo to hear it the other way round. Download your JSON with **Save list** before closing the page.
+
+```sh
+mise run run -- montage build/citrus.flac examples/turning.json build/turning.flac
+mise run run -- study build/turning.flac build/review.html --review
+```
+
+Substitute your saved list for `examples/turning.json` to render your own changes. The [editor walkthrough](docs/montage.md) shows how to trim and split without altering the surviving samples. The browser uses a 16-bit listening copy of the selected channels. Use the original source for a native render at full precision. Treat the HTML as a copy of the selected audio when sharing it.
+
+## Tune an instrument
+
+```sh
+mise run run -- duet examples/cairn.duet build/cairn.wav --voice wire
+mise run run -- coach examples/cairn.duet build/cairn.wav --partials
+mise run run -- study build/cairn.wav build/cairn.html --title Cairn --score examples/cairn.duet --map 1 --tune --columns 252
+```
+
+Cairn opens with six plucked strings. The guide is on the left. The first two notes on the right produce almost the same beat rate against the guide, but one is flat and the other sharp. Open the [rehearsal study](docs/releases/v0.27.0.md) to compare them. For your own music, use [pitch](docs/releases/v0.11.0.md) on a solo line or [spectrum](docs/releases/v0.10.0.md) on a chord.
+
+## Edit longer recordings
+
+Sample and channel numbers start at zero. Each range includes its start and excludes its end. Positions count samples per channel. Cuts accept clock positions like `0:02.500` and the word `end`. The decode command takes decimal samples.
+
+```sh
 mise run run -- cut build/citrus.flac build/hook.flac 0:02 0:06
 mise run run -- plan build/hook.flac 0 end build/citrus.wav 0:12 end
 mise run run -- assemble build/remix.flac build/hook.flac 0 end build/citrus.wav 0:12 end
 mise run run -- decode build/remix.flac build/remix.wav
 ```
 
-[Cut and assemble](docs/releases/v0.6.0.md) preserve complete FLAC subframe payloads where possible and encode boundary samples without changing their values. All sources must agree in sample rate, precision and speaker layout. These are hard cuts. Listen for discontinuities. The first source supplies descriptive comments. The editor discards other FLAC metadata, including cues and pictures, and rebuilds the seek table.
+[Cut and assemble](docs/releases/v0.6.0.md) can reuse complete FLAC subframes. They re-encode boundary samples without changing their values. Keep sample rates, precision and speaker layouts identical across inputs. These are hard cuts. Listen for discontinuities. The first source supplies descriptive comments. Groove discards cues and pictures and rebuilds the seek table.
 
-## Inspect a chord
+To [synchronize two recordings](docs/releases/v0.28.0.md), try `mise run run -- align room.flac camera.wav --checks 4`. Look for a distinct delay and consistent polarity. The stereo command pairs their overlapping channels. Use an explicit `--shift 0` for two sources that already share a clock.
 
-Run `mise run run -- spectrum build/citrus.flac --range 0 0:01` to find the strongest frequencies in the first second. Try `--channel side` to measure differences between the channels. The [spectrum guide](docs/releases/v0.10.0.md) explains the amplitude scale and tuning estimates.
+## Check and deliver
 
-## Tune a single instrument
-
-Render a solo with `mise run run -- demo build/bass.wav --bars 2 --stem bass`, then run `mise run run -- pitch build/bass.wav --low 45 --high 250`. The [tuner guide](docs/releases/v0.11.0.md) covers quiet passages, vibrato and uncertain estimates.
-
-Add `--map 0` to a study for an [interactive spectrogram](docs/releases/v0.12.0.md). Add `--tune` on a solo line to select and loop individual notes.
-
-## Practice with Foxglove
-
-[Foxglove](docs/releases/v0.13.0.md) pairs an equal-tempered guide with a deliberately detuned reed. [Render the score](docs/practice.md), listen for the five tuning slips and check your own performance.
-
-## Revise album credits
-
-Preview a new field with `mise run run -- tag-plan build/citrus.flac --set ALBUM=Studies`. See [tag editing](docs/releases/v0.14.0.md) for ordered credits, JSON backups and padding.
-
-Use [artwork commands](docs/releases/v0.15.0.md) to add a PNG or JPEG sleeve and `study --art 0` to include the first embedded image.
-
-Use the [Foxglove cue sheet](examples/foxglove.cue) to [mark tracks](docs/releases/v0.16.0.md) in one recording and inspect pre-gaps and index points.
-
-The [album splitter](docs/releases/v0.17.0.md) uses the same range decisions as the `study --tracks` navigator. Supply [track credits](examples/foxglove.json) for named chapters and independent FLAC outputs.
-
-Use [verify](docs/releases/v0.18.0.md) to check complete recordings, then inspect selected frames with `--range START END`.
-
-## Author a continuous album
-
-Build [Herbarium](docs/albums.md) from three original reed studies. The [album commands](docs/releases/v0.19.0.md) place silence, reuse compressed audio and store named track boundaries inside one FLAC.
-
-## Measure loudness
-
-Run `mise run run -- loudness build/citrus.flac --timeline` to follow a mix in 100 ms steps. The [meter guide](docs/releases/v0.20.0.md) covers the gates, post-roll, speaker weighting and unavailable readings.
-
-## Set a delivery level
-
-[Preview a linked gain](docs/releases/v0.21.0.md) with `mise run run -- normalize-plan build/citrus.flac --target -16`. Use `normalize` with a fresh FLAC path to render a level-adjusted copy. This changes sample values.
-
-## Recover an audio timeline
-
-[Map damaged frames](docs/releases/v0.22.0.md) with `mise run run -- salvage-plan damaged.flac`. Exporting a file with missing audio requires a separate silence budget. Recovery keeps the original file intact.
-
-If a second copy survives, [reconcile the two recordings](docs/releases/v0.23.0.md) to restore complementary gaps. Groove compares all overlapping audio and refuses conflicting samples.
-
-## Review the master
-
-Use `study --review` to [compare listening levels](docs/releases/v0.24.0.md), select loud passages or repaired sections and export CSV. Add `--tracks` for chapter readings. For the complete example, follow the [Herbarium walkthrough](docs/albums.md).
-
-**Rearrange a take** with [Turning Glass](docs/releases/v0.25.0.md). Run `mise run run -- montage build/citrus.wav examples/turning.json build/turning.flac` on the full demo. `montage-plan SOURCE EDIT.json` previews timing. `montage-show INPUT.flac` recovers the edit list.
-
-**Open the [offline editor](docs/releases/v0.26.0.md)** with `mise run editor -- build/citrus.wav build/studio.html --edit examples/turning.json`. The file includes the mixer. Save the list before closing and render that JSON against your original source for a full-precision master.
-
-**Practice with [Cairn](docs/releases/v0.27.0.md)**, a fifteen-second original for paired plucked strings. See the [score guide](docs/practice.md) for a playable tuning study, harmonic readouts and a way to check a recording of your own.
-
-**[Align two takes](docs/releases/v0.28.0.md)** with `align REFERENCE TAKE --checks 4`. Export matched channels with `stereo` or extract a single channel with `solo`.
+- [Verify a recording](docs/releases/v0.18.0.md) to check frames, seek targets and metadata. If a file is damaged, start with [salvage-plan](docs/releases/v0.22.0.md). If a second copy survives, [reconcile](docs/releases/v0.23.0.md) can recover complementary gaps.
+- [Measure loudness](docs/releases/v0.20.0.md) and [preview a delivery level](docs/releases/v0.21.0.md) before applying gain. An exported [review page](docs/releases/v0.24.0.md) includes a gain audition and downloadable timeline. Normalizing a file changes sample values.
+- [Organize comments](docs/releases/v0.14.0.md), [attach artwork](docs/releases/v0.15.0.md) and [mark tracks](docs/releases/v0.16.0.md). The [splitter](docs/releases/v0.17.0.md) and the listening room use the same gap rules.
 
 ## Commands
 
-Use `mise run run -- --help` for the full syntax.
+Use `mise run run -- --help` for the complete list or `mise run run -- help encode` for one command. Run `mise run editor -- INPUT OUTPUT.html` to compile the browser module and package an editor.
 
 | Command | Use |
 | --- | --- |
@@ -117,7 +99,10 @@ Use `mise run run -- --help` for the full syntax.
 | `pitch` | Measure tuning and steadiness of one voice or export the whole contour with `--json`. |
 | `exercise`, `duet`, `coach` | Read a tuning exercise, render guide and performance, or review a take. |
 | `plan`, `cut`, `assemble` | Preview a timeline or join compatible passages from WAVE and FLAC. |
-| `demo`, `study` | Render the original instrumental or make an offline listening page for another recording. |
+| `align`, `solo`, `stereo` | Measure offsets, extract a channel or pair synchronized channels across two sources. |
+| `montage-plan`, `montage` | Preview an edit list or render a full-depth performance with envelopes and dissolves. |
+| `montage-show`, `montage-slice` | Recover decisions from an existing master or trim a list on its output clock. |
+| `demo`, `study`, `editor` | Render an instrumental or make an offline [listening room](docs/releases/v0.9.0.md), [spectrogram](docs/releases/v0.12.0.md) or [montage studio](docs/releases/v0.26.0.md). |
 
 ## Boundaries
 
@@ -129,32 +114,6 @@ Use regular files. Streaming paths cap metadata at 256 MiB and expect frame boun
 
 ## Independent checks
 
-The integration tasks use the reference `flac` and `metaflac` utilities, FFmpeg and an isolated headless Chromium for the listening page. They create fixtures under `build/`.
+Run `mise run test` for the Blood suite. For the full set of interoperability and browser checks install the reference `flac` and `metaflac` utilities, FFmpeg and Chromium. Run `mise run test-all` to execute each check in order. The browser checks use temporary profiles and local pages.
 
-```sh
-mise run oracle
-mise run test-decode
-mise run test-encode
-mise run test-models
-mise run test-seek
-mise run test-edits
-mise run test-stream
-mise run test-measure
-mise run test-demo
-mise run test-study
-mise run test-spectrum
-mise run test-tuner
-mise run test-map
-mise run test-practice
-mise run test-metadata
-mise run test-art
-mise run test-cues
-mise run test-split
-mise run test-audit
-mise run test-album
-mise run test-loudness
-mise run test-gain
-mise run test-salvage
-mise run test-reconcile
-mise run test-review
-```
+You can also run individual tasks. `mise run oracle` compares the file inventory against reference metadata and encoder analysis. `mise run test-encode` compares decoded PCM with two external decoders. `mise run test-editor` compares a real WebAssembly preview with the native master. `mise run test-rehearsal` measures six open strings independently. See [mise.toml](mise.toml) for the complete set.

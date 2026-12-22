@@ -87,6 +87,8 @@ Use `study --review` to [compare listening levels](docs/releases/v0.24.0.md), se
 
 **Practice with [Cairn](docs/releases/v0.27.0.md)**, a fifteen-second original for paired plucked strings. See the [score guide](docs/practice.md) for a playable tuning study, harmonic readouts and a way to check a recording of your own.
 
+**[Align two takes](docs/releases/v0.28.0.md)** with `align REFERENCE TAKE --checks 4`. Export matched channels with `stereo` or extract a single channel with `solo`.
+
 ## Commands
 
 Use `mise run run -- --help` for the full syntax.

@@ -1,0 +1,42 @@
+namespace groove
+
+fn simple_plane(mut sink: BitWriter, values: [i64], depth: u64) fails { Invalid } {
+    let same = true
+    let used = 0i64
+    for value in values {
+        if !fits_sample(value,depth) { fail Invalid { why: "sample outside FLAC precision" } }
+        if value != values[0] { same = false }
+        used = used|value
+    }
+    if same {
+        put_bits(mut sink,0,8)
+        put_signed(mut sink,values[0],depth)
+        return
+    }
+    let wasted = used.trailing_zeros().to_u64()
+    if wasted > 0 {
+        put_bits(mut sink,3,8)
+        put_unary(mut sink,wasted-1)
+    } else { put_bits(mut sink,2,8) }
+    for value in values {
+        put_signed(mut sink,value >> wasted.to_i64(),depth-wasted)
+    }
+}
+
+fn close_frame(mut sink: BitWriter, table: [u64]) {
+    flush_bits(mut sink)
+    let check = crc16(sink.bytes.view_of(),table)
+    put_be(mut sink.bytes,check,2)
+}
+
+fn simple_frame(w: Wave, audio: Audio, number: u64, variable: bool, table: [u64]) -> Vec<u8> fails { Invalid } {
+    if audio.channels.len() != w.channels || w.channels == 0 { fail Invalid { why: "incorrect channel count" } }
+    let count = audio.channels[0].len()
+    let sink = BitWriter { bytes: make_header(w,count,number,variable,w.channels-1)? }
+    for plane in audio.channels {
+        if plane.len() != count { fail Invalid { why: "inconsistent plane lengths" } }
+        simple_plane(mut sink,plane.view_of(),w.bits)?
+    }
+    close_frame(mut sink,table)
+    sink.bytes
+}

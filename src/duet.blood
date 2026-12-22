@@ -45,6 +45,12 @@ fn render_event(score: Lesson, event: LessonEvent) -> Audio {
 }
 
 fn render_duet(score: Lesson) -> Vec<u8> fails { Invalid } {
+    voiced_duet(score,"reed")?
+}
+
+fn voiced_duet(score: Lesson, voice: str) -> Vec<u8> fails { Invalid } {
+    let tone: Option<StringTone> = .None
+    if voice != "reed" { tone = .Some(string_tone(voice)?) }
     let duration = lesson_sample(score,16000,score.ticks)
     let format = pcm_format(16000,2,16,0,duration)?
     let output = wave_header(format)
@@ -52,7 +58,7 @@ fn render_duet(score: Lesson) -> Vec<u8> fails { Invalid } {
     for event in score.events {
         let start = lesson_sample(score,16000,event.start)
         while at < start { output.push_u32_le(0); at += 1 }
-        let audio = render_event(score,event)
+        let audio = if tone is .Some(t) { pluck_event(score,event,t) } else { render_event(score,event) }
         append_pcm(mut output,format,audio,0,audio.channels[0].len())?
         at = start+audio.channels[0].len()
     }

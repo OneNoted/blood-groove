@@ -56,9 +56,12 @@ fn lesson_file(path: str) -> Lesson needs { std.sys.Fs } fails { Invalid, std.sy
 fn practice_command(command: str, path: str, args: Vec<str>) needs { std.sys.Fs, std.sys.Stdio } fails { Invalid, std.sys.IoError } {
     let score = lesson_file(path)?
     if command == "duet" {
-        if args.len() != 1 || args[0] == "" { fail Invalid { why: "usage: groove duet SCORE OUTPUT.wav" } }
+        if (args.len() != 1 && args.len() != 3) || args[0] == "" || (args.len() == 3 && args[1] != "--voice") {
+            fail Invalid { why: "usage: groove duet SCORE OUTPUT.wav [--voice reed|wire|nylon]" }
+        }
+        let voice = if args.len() == 3 { args[2] } else { "reed" }
         let _ = stage_path(args[0])?
-        let data = render_duet(score)?
+        let data = voiced_duet(score,voice)?
         write_output(args[0],data.view_of())?
         return
     }

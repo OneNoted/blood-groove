@@ -17,6 +17,7 @@ struct SplitItem {
 }
 
 fn split_credits(text: str) -> Vec<SplitCredit> fails { Invalid } {
+    if text.trim().starts_with("{") { return album_credits(album_manifest(text)?) }
     let credits = std.json.decode<Vec<SplitCredit>>(text) ?? fail Invalid { why: "expected a JSON list of track numbers, titles and optional artist lists" }
     for item in credits {
         if item.title.trim() == "" { fail Invalid { why: "missing title for track ${item.number}" } }

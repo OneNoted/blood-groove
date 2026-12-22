@@ -10,6 +10,7 @@ struct Study {
     spectrum: Option<Spectrogram> = .None,
     image: Option<StudyImage> = .None,
     chapters: Vec<Chapter> = [],
+    editor: Option<EditorProject> = .None,
     review: Option<MixReview> = .None,
 }
 
@@ -33,12 +34,23 @@ fn preview_samples(input: Audio, depth: u64) -> Audio {
     result
 }
 
-fn build_study(path: str, args: Vec<str>) -> Study needs { std.sys.Fs } fails { Invalid, std.sys.IoError } {
+fn build_study(path: str, args: Vec<str>, mixing: bool) -> Study needs { std.sys.Fs } fails { Invalid, std.sys.IoError } {
     let size = regular_size(path)?
     let fd = std.sys.Fs.open(path,std.sys.OpenHow.Read)?
     defer { let _ = try std.sys.Fs.close(move fd) }
     let source = recording(fd,size)?
-    let options = study_options(args,source)?
+    let editor: Option<EditorProject> = .None
+    let initial: Option<Montage> = .None
+    if mixing {
+        let request = editor_request(args)?
+        if request.path != "" { initial = .Some(read_montage(request.path)?) }
+        args = request.options
+    }
+    let options = editor_options(source,args,initial)?
+    if mixing {
+        let module = input_file("build/timeline.wasm")?
+        editor = .Some(editor_project(source.format,options,initial,editor_code(module.view_of())?)?)
+    }
     let image = study_cover(fd,source,options.art)?
     let chapters = study_chapters(fd,source,options)?
     let review = start_review(source,options,chapters)?
@@ -70,7 +82,7 @@ fn build_study(path: str, args: Vec<str>) -> Study needs { std.sys.Fs } fails { 
     if graph is .Some(g) { spectrum = .Some(finish_map(g)?) }
     Study {
         image: image, chapters: chapters,
-        review: end_review(review,source)?,
+        editor: editor, review: end_review(review,source)?,
         spectrum: spectrum, options: public_study_options(options), format: codec, levels: measurement(state)?, marks: finish_marks(mut scan)?,
         packets: frames, preview: std.enc.base64_encode(pcm.view_of()),
     }

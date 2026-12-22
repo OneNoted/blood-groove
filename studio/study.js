@@ -216,6 +216,7 @@ function tick(){
 }
 
 async function play(){
+    byId("mixAudio")?.pause()
     halt()
     const token=request
     try{

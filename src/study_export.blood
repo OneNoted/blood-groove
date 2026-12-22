@@ -27,15 +27,16 @@ fn review_template(layout: str, styles: str, script: str, panel: str, css: str, 
     page
 }
 
-fn export_study(path: str, dest: str, args: Vec<str>) needs { std.sys.Fs } fails { Invalid, std.sys.IoError } {
+fn export_study(path: str, dest: str, args: Vec<str>, mixing: bool) needs { std.sys.Fs } fails { Invalid, std.sys.IoError } {
     let _ = stage_path(dest)?
     let layout = asset("studio/study.html")?
     let styles = asset("studio/study.css")?
     let script = asset("studio/study.js")?
-    let data = build_study(path,args)?
+    let data = build_study(path,args,mixing)?
     let assets = if data.review is .Some {
         review_template(layout,styles,script,asset("studio/review.html")?,asset("studio/review.css")?,asset("studio/review.js")?)
     } else { review_template(layout,styles,script,"","","") }
+    assets = if mixing { with_editor(assets)? } else { editor_template(assets,"","","","") }
     let page = package_study(assets.layout,assets.styles,assets.script,std.json.encode(data))?
     write_output(dest,std.text.to_bytes(page).view_of())?
 }

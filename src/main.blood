@@ -38,6 +38,7 @@ fn usage() -> str {
     text.push_str("  groove duet SCORE OUTPUT.wav\n")
     text.push_str("  groove coach SCORE AUDIO [--channel N] [--start POSITION] [--tolerance CENTS] [--json]\n")
     text.push_str("  groove demo OUTPUT.wav [--bars N] [--stem mix|keys|lead|kit|bass]\n")
+    text.push_str("  groove editor INPUT OUTPUT.html [--edit FILE.json] [study options]\n")
     text.push_str("  groove study INPUT OUTPUT.html [--range START END] [--review [--ceiling DB]] [--pair L R] [--title TEXT] [--map N|mid|side] [--size N] [--columns N] [--tune] [--art INDEX] [--tracks [--credits FILE.json] [--gaps next|previous|omit]]\n")
     text.push_str("  groove pitch INPUT [--range START END] [--channel N|mid|side] [--size N] [--hop N] [--low HZ] [--high HZ] [--reference HZ] [--gate DB] [--clarity PCT] [--minimum N] [--json]\n")
     text.push_str("  groove spectrum INPUT [--range START END] [--channel N|mid|side] [--size N] [--top N] [--reference HZ] [--json]\n")
@@ -107,9 +108,9 @@ fn run() needs { std.sys.Fs, std.sys.Stdio, std.sys.Env } fails { Invalid, Diffe
         out(spectrum_file(path,arguments(2))?)?
         return
     }
-    if command == "study" {
-        if path == "" || mode == "" { fail Invalid { why: "usage: groove study INPUT OUTPUT.html [options]" } }
-        export_study(path,mode,arguments(3))?
+    if command == "study" || command == "editor" {
+        if path == "" || mode == "" { fail Invalid { why: "usage: groove $command INPUT OUTPUT.html [options]" } }
+        export_study(path,mode,arguments(3),command == "editor")?
         return
     }
     if command == "demo" {

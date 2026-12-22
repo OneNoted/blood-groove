@@ -1,0 +1,39 @@
+namespace groove
+
+struct EditorRequest {
+    path: str = "",
+    options: Vec<str> = [],
+}
+
+fn editor_request(args: Vec<str>) -> EditorRequest fails { Invalid } {
+    let result = EditorRequest {}
+    let start = 0u64
+    if args.len() > 0 && args[0] == "--edit" {
+        if args.len() < 2 || args[1] == "" { fail Invalid { why: "expected --edit FILE.json before the study options" } }
+        result.path = args[1]
+        start = 2
+    }
+    for i in start..args.len() { result.options.push(args[i]) }
+    result
+}
+
+fn editor_template(base: StudyTemplate, panel: str, tools: str, css: str, controls: str) -> StudyTemplate {
+    let result = base
+    result.layout = base.layout.replace("@EDITOR@",panel).replace("@TRIM@",tools)
+    if panel != "" {
+        result.layout = result.layout.replace("script-src 'unsafe-inline';","script-src 'unsafe-inline' 'wasm-unsafe-eval';")
+        result.layout = result.layout.replace("Listening room","Montage studio")
+        result.styles = "${base.styles}\n$css"
+        result.script = "${base.script}\n$controls"
+    }
+    result
+}
+
+fn with_editor(base: StudyTemplate) -> StudyTemplate needs { std.sys.Fs } fails { Invalid, std.sys.IoError } {
+    let panel = asset("studio/editor.html")?
+    let tools = asset("studio/trim.html")?
+    let css = asset("studio/editor.css")?
+    let engine = asset("studio/timeline.js")?
+    let controls = asset("studio/editor.js")?
+    editor_template(base,panel,tools,css,"$engine\n$controls")
+}

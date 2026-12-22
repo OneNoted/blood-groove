@@ -4,14 +4,18 @@ struct SeekBuilder {
     interval: u64,
     points: Vec<SeekPoint> = [],
     target: u64 = 0,
+    marks: Vec<u64> = [],
+    mark: u64 = 0,
 }
 
 fn record_point(mut builder: SeekBuilder, sample: u64, count: u64, offset: u64) fails { Invalid } {
     let end = sample+count
-    if builder.interval == 0 || builder.target >= end { return }
+    let before = builder.mark
+    while builder.mark < builder.marks.len() && builder.marks[builder.mark] < end { builder.mark += 1 }
+    if before == builder.mark && (builder.interval == 0 || builder.target >= end) { return }
     if builder.points.len() >= 932067 { fail Invalid { why: "too many seek points, use a longer interval" } }
     builder.points.push(SeekPoint { sample: sample, offset: offset, count: count })
-    builder.target = ((end-1)/builder.interval+1)*builder.interval
+    if builder.interval > 0 { builder.target = ((end-1)/builder.interval+1)*builder.interval }
 }
 
 fn reindexed_prefix(prefix: [u8], meta: Metadata, points: Vec<SeekPoint>) -> Vec<u8> fails { Invalid } {

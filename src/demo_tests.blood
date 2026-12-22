@@ -1,0 +1,30 @@
+namespace groove
+
+test "demo settings distinguish stems, durations and invalid input" {
+    let opts = demo_options(["--bars","2","--stem","kit"])?
+    assert opts.bars == 2 && opts.stem == "kit"
+    assert demo_options([])?.bars == 8
+    for args in [["--bars","9"],["--stem","synth"],["--bars","0"],["--bar","1"]] {
+        let bad = try { demo_options(args)?; false } catch { Invalid { .. } => true }
+        assert bad
+    }
+}
+
+test "short rendering and the final fade" {
+    let event = test_hit("glass",300)
+    let bus = performance([event,event],300)
+    let raw = master(bus)?
+    let w = wave(raw.view_of())?
+    assert w.channels == 2 && w.total == 300 && w.rate == 24000 && w.bits == 16
+    let a = pcm_read(raw.view_of(),w,0,w.total)?
+    assert a.channels[0][0] == 0i64 && a.channels[1][299] == 0i64
+    assert a.channels[0][104] != 0i64
+}
+
+test "a stereo reflection crosses channels with the correct delay" {
+    let bus = empty_bus(16)
+    bus.left[1] = 0.8
+    echo(mut bus,4,0.2)
+    assert bus.right[4] == 0.0 && (bus.right[5]-0.16).abs() < 0.00001
+    assert (bus.left[9]-0.032).abs() < 0.00001
+}

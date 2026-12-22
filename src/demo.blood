@@ -1,0 +1,79 @@
+namespace groove
+
+struct DemoOptions {
+    bars: u64 = 8,
+    stem: str = "mix",
+}
+
+fn demo_options(args: Vec<str>) -> DemoOptions fails { Invalid } {
+    let opts = DemoOptions {}
+    let seen: Map<str,bool> = Map.new()
+    if args.len()%2 != 0 { fail Invalid { why: "demo expects --bars N or --stem PART" } }
+    for i in 0..args.len()/2 {
+        let key = args[2*i]
+        let value = args[2*i+1]
+        if seen.contains(key) { fail Invalid { why: "repeated demo option" } }
+        seen.insert(key,true)
+        if key == "--bars" { opts.bars = time_field(value,8)? }
+        else if key == "--stem" { opts.stem = value }
+        else { fail Invalid { why: "unknown demo option: $key" } }
+    }
+    let _ = citrus(opts.bars,opts.stem)?
+    opts
+}
+
+fn performance(events: Vec<Hit>, length: u64) -> MixBus {
+    let mix = empty_bus(length)
+    let voices: Map<str,Vec<f64>> = Map.new()
+    for hit in events {
+        let key = "${hit.sound}-${hit.note}-${hit.length}"
+        if voices.contains(key) {
+            let raw = voices.get(key) ?? []
+            add_hit(mut mix,hit,raw.view_of())
+        } else {
+            let sound = voice(hit)
+            add_hit(mut mix,hit,sound.view_of())
+            voices.insert(key,sound)
+        }
+    }
+    mix
+}
+
+fn echo(mut bus: MixBus, delay: u64, gain: f64) {
+    for i in delay..bus.left.len() {
+        bus.left[i] += bus.right[i-delay]*gain
+        bus.right[i] += bus.left[i-delay]*gain
+    }
+}
+
+fn master(bus: MixBus) -> Vec<u8> fails { Invalid } {
+    let total = bus.left.len()
+    let w = pcm_format(24000,2,16,0,total)?
+    let output = wave_header(w)
+    let start = 0u64
+    while start < total {
+        let end = wave_step(start,total)
+        let left: Vec<i64> = []
+        let right: Vec<i64> = []
+        for i in start..end {
+            let remaining = total-1-i
+            let fade = if remaining < 3600 { remaining.to_f64()/3600.0 } else { 1.0 }
+            let scale = 30000.0*fade
+            left.push((bus.left[i]*scale).round().to_i64())
+            right.push((bus.right[i]*scale).round().to_i64())
+        }
+        let audio = Audio { channels: [left,right] }
+        append_pcm(mut output,w,audio,0,end-start)?
+        start = end
+    }
+    output
+}
+
+fn demo(opts: DemoOptions) -> Vec<u8> fails { Invalid } {
+    let events = citrus(opts.bars,opts.stem)?
+    let bus = performance(events,demo_length(opts.bars))
+    echo(mut bus,9000,0.122)
+    echo(mut bus,683,0.078)
+    echo(mut bus,1031,0.061)
+    master(bus)?
+}

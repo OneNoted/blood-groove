@@ -1,0 +1,74 @@
+namespace groove
+
+struct PeakPlane {
+    offset: u64,
+    threshold: u64,
+    history: Vec<i64> = [],
+    sample_peak: u64 = 0,
+    sample_at: u64,
+    maximum: u64 = 0,
+    at: i64,
+    first: Option<i64> = .None,
+    above: u64 = 0,
+    run: u64 = 0,
+    longest: u64 = 0,
+}
+
+fn peak_plane(start: u64, bits: u64, ceiling: f64) -> PeakPlane fails { Invalid } {
+    if ceiling > 0.0 || ceiling < -60.0 { fail Invalid { why: "expected a ceiling from -60 to 0 dBFS" } }
+    let threshold = (8192u64 << (bits-1)).to_f64()*10.0f64.pow(ceiling/20.0)
+    let p = PeakPlane { offset: start, threshold: threshold.floor().to_u64(), sample_at: start, at: start.to_i64()*8i64 }
+    for i in 0..11 { p.history.push(0i64) }
+    p
+}
+
+fn peak_observe(mut plane: PeakPlane, value: i64, pos: i64) {
+    let v = value.abs().to_u64()
+    if v > plane.maximum { plane.maximum = v; plane.at = pos }
+    if v > plane.threshold {
+        if plane.first is .None { plane.first = .Some(pos) }
+        plane.above += 1
+        plane.run += 1
+        if plane.run > plane.longest { plane.longest = plane.run }
+    } else { plane.run = 0 }
+}
+
+fn peak_feed(mut plane: PeakPlane, data: [i64]) {
+    let a: Vec<i64> = [14,90,-161,272,-487,1125,7964,-838,390,-218,122,-68]
+    let b: Vec<i64> = [-239,240,-424,730,-1364,3810,6388,-1641,832,-477,271,-155]
+    let source = plane.history
+    for sample in data { source.push(sample) }
+    for i in 0..data.len() {
+        let v = data[i].abs().to_u64()
+        if v > plane.sample_peak {
+            plane.sample_peak = v
+            plane.sample_at = plane.offset+i
+        }
+        let left = 0i64
+        let mid_left = 0i64
+        let mid_right = 0i64
+        let right = 0i64
+        for k in 0..12 {
+            let recent = source[i+11-k]
+            let prior = source[i+k]
+            left += a[k]*recent
+            mid_left += b[k]*recent
+            mid_right += b[k]*prior
+            right += a[k]*prior
+        }
+        let pos = (plane.offset+i).to_i64()*8i64-47i64
+        peak_observe(mut plane,left,pos)
+        peak_observe(mut plane,mid_left,pos+2i64)
+        peak_observe(mut plane,mid_right,pos+4i64)
+        peak_observe(mut plane,right,pos+6i64)
+    }
+    plane.offset += data.len()
+    plane.history = []
+    for i in data.len()..source.len() { plane.history.push(source[i]) }
+}
+
+fn peak_tail(mut plane: PeakPlane) {
+    let zeros: Vec<i64> = []
+    for i in 0..11 { zeros.push(0i64) }
+    peak_feed(mut plane,zeros.view_of())
+}

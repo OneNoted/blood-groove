@@ -1,0 +1,44 @@
+namespace groove
+
+test "retuning preserves the 48 kHz reference and places the shelf at 44.1 kHz" {
+    let a = k_filters(48000)?
+    assert a.shelf.b0 == 1.53512485958697 && a.roll.a2 == 0.99007225036621
+    let b = k_filters(44100)?
+    assert (b.shelf.b0-1.53084123005).abs() < 0.000000001
+    assert (b.shelf.a1+1.66365511325).abs() < 0.000000001
+    assert (b.roll.a2-0.98919903578).abs() < 0.000000001
+    assert b.roll.b0 == 1.0 && b.roll.b1 == -2.0
+}
+
+test "filter memory crosses input packet boundaries and decays under DC" {
+    let state = loud_channel(48000,16,1.0)?
+    let block: Vec<i64> = []
+    for i in 0..4000 { block.push(-32768i64) }
+    let complete = state
+    let first = accumulate_loud(mut state,block.view_of(),0,37)
+    let rest = accumulate_loud(mut state,block.view_of(),37,4000)
+    let total = accumulate_loud(mut complete,block.view_of(),0,4000)
+    assert (first+rest-total).abs() < 0.00000001
+    assert state.peak == 32768
+    assert accumulate_loud(mut state,block.view_of(),0,4000) < 0.000000001
+}
+
+test "surround energy is weighted and LFE contributes to peak only" {
+    let w = stream_format(48000,6,24,0,100)?
+    let planes = loud_channels(w)?
+    assert planes[3].weight == 0.0 && planes[4].weight == 1.41
+    let samples = [-8388608i64,0i64,0i64]
+    let center = accumulate_loud(mut planes[2],samples.view_of(),0,3)
+    let side = accumulate_loud(mut planes[4],samples.view_of(),0,3)
+    let lfe = accumulate_loud(mut planes[3],samples.view_of(),0,3)
+    assert (side/center-1.41).abs() < 0.00000001
+    assert lfe == 0.0 && planes[3].peak == 8388608
+}
+
+test "unsupported speaker geometries and filter rates are explicit errors" {
+    let bad = try { k_filters(7999)?; false } catch { Invalid { .. } => true }
+    assert bad
+    let high = stream_format(48000,1,16,8192,100)?
+    bad = try { loud_channels(high)?; false } catch { Invalid { .. } => true }
+    assert bad
+}

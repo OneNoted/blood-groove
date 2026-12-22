@@ -1,0 +1,62 @@
+namespace groove
+
+struct LoudChannel {
+    filters: FilterPair,
+    weight: f64,
+    scale: f64,
+    peak: u64 = 0,
+    shelf1: f64 = 0.0,
+    shelf2: f64 = 0.0,
+    roll1: f64 = 0.0,
+    roll2: f64 = 0.0,
+}
+
+fn loud_channel(rate: u64, depth: u64, weight: f64) -> LoudChannel fails { Invalid } {
+    LoudChannel { filters: k_filters(rate)?, weight: weight, scale: 1.0/(1u64 << (depth-1)).to_f64() }
+}
+
+fn loud_channels(w: Wave) -> Vec<LoudChannel> fails { Invalid } {
+    let result: Vec<LoudChannel> = []
+    for bit in 0..32 {
+        let speaker = 1u64 << bit
+        if w.mask&speaker == 0 { continue }
+        let weight = 1.0
+        if speaker == 8 { weight = 0.0 }
+        else if speaker == 16 || speaker == 32 || speaker == 512 || speaker == 1024 { weight = 1.41 }
+        else if speaker > 4 { fail Invalid { why: "unsupported speaker for loudness at mask bit $bit" } }
+        result.push(loud_channel(w.rate,w.bits,weight)?)
+    }
+    if result.len() != w.channels { fail Invalid { why: "incomplete channel mask" } }
+    result
+}
+
+fn accumulate_loud(mut plane: LoudChannel, data: [i64], start: u64, stop: u64) -> f64 {
+    let h = plane.filters.shelf
+    let r = plane.filters.roll
+    let s1 = plane.shelf1
+    let s2 = plane.shelf2
+    let t1 = plane.roll1
+    let t2 = plane.roll2
+    let peak = plane.peak
+    let sum = 0.0
+    for i in start..stop {
+        let sample = data[i]
+        let magnitude = sample.abs().to_u64()
+        if magnitude > peak { peak = magnitude }
+        if plane.weight == 0.0 { continue }
+        let x = sample.to_f64()*plane.scale
+        let y = h.b0*x+s1
+        s1 = h.b1*x-h.a1*y+s2
+        s2 = h.b2*x-h.a2*y
+        let z = y+t1
+        t1 = t2-2.0*y-r.a1*z
+        t2 = y-r.a2*z
+        sum += z*z
+    }
+    plane.shelf1 = s1
+    plane.shelf2 = s2
+    plane.roll1 = t1
+    plane.roll2 = t2
+    plane.peak = peak
+    sum*plane.weight
+}

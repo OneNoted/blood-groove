@@ -1,0 +1,81 @@
+namespace groove
+
+struct PlanePlan {
+    code: u64,
+    cost: u64,
+    width: u64,
+    samples: Vec<i64>,
+    wasted: u64 = 0,
+    order: u64 = 0,
+    parameter_bits: u64 = 4,
+    parts: Vec<Partition> = [],
+    folded: Vec<u64> = [],
+}
+
+fn consider_fixed(mut plan: PlanePlan, differences: [i64], order: u64) {
+    let folded: Vec<u64> = []
+    for value in differences {
+        if value < -2147483647i64 || value > 2147483647i64 { return }
+        folded.push(fold(value))
+    }
+    let overhead = 8+plan.wasted+order*plan.width+6
+    for width in 4..6 {
+        let part = rice_plan(folded.view_of(),width)
+        let cost = overhead+part.cost
+        if cost < plan.cost {
+            plan.code = 8+order
+            plan.order = order
+            plan.cost = cost
+            plan.parameter_bits = width
+            plan.parts = [part]
+            plan.folded = folded
+        }
+        if width == 4 && !part.escape && part.value < 14 { break }
+    }
+}
+
+fn plan_plane(values: Vec<i64>, depth: u64, predict: bool) -> PlanePlan fails { Invalid } {
+    if values.len() == 0 { fail Invalid { why: "empty channel" } }
+    let same = true
+    let used = 0i64
+    for value in values {
+        if !fits_sample(value,depth) { fail Invalid { why: "sample outside FLAC precision" } }
+        if value != values[0] { same = false }
+        used = used|value
+    }
+    if same { return PlanePlan { code: 0, cost: 8+depth, width: depth, samples: values } }
+    let wasted = used.trailing_zeros().to_u64()
+    let width = depth-wasted
+    let samples = values
+    if wasted != 0 {
+        for i in 0..samples.len() { samples[i] = samples[i] >> wasted.to_i64() }
+    }
+    let plan = PlanePlan { code: 1, cost: 8+wasted+width*samples.len(), width: width, samples: samples, wasted: wasted }
+    if !predict { return plan }
+    let current = samples
+    for order in 0..5 {
+        consider_fixed(mut plan,current.view_of(),order)
+        if current.len() == 1 || order == 4 || 8+wasted+(order+1)*width+10 >= plan.cost { break }
+        let next: Vec<i64> = []
+        for i in 1..current.len() { next.push(current[i]-current[i-1]) }
+        current = next
+    }
+    plan
+}
+
+fn write_plan(mut sink: BitWriter, plan: PlanePlan) {
+    put_bits(mut sink,plan.code,7)
+    if plan.wasted > 0 {
+        put_bits(mut sink,1,1)
+        put_unary(mut sink,plan.wasted-1)
+    } else { put_bits(mut sink,0,1) }
+    if plan.code == 0 { put_signed(mut sink,plan.samples[0],plan.width); return }
+    if plan.code == 1 {
+        for value in plan.samples { put_signed(mut sink,value,plan.width) }
+        return
+    }
+    for i in 0..plan.order { put_signed(mut sink,plan.samples[i],plan.width) }
+    put_bits(mut sink,plan.parameter_bits-4,2)
+    put_bits(mut sink,0,4)
+    write_partition(mut sink,plan.folded.view_of(),plan.parameter_bits,plan.parts[0])
+}

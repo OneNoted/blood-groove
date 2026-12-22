@@ -1,6 +1,7 @@
 namespace groove
 
 struct EncodeOptions {
+    predict: bool = true,
     block: u64 = 4096,
     interval: u64 = 441000,
     tags: Comments = Comments { vendor: "Groove" },
@@ -24,7 +25,7 @@ fn encode_wave(data: [u8], options: EncodeOptions) -> Vec<u8> fails { Invalid } 
     while start < w.total {
         let end = if options.block < w.total-start { start+options.block } else { w.total }
         let audio = pcm_read(data,w,start,end)?
-        let raw = simple_frame(w,audio,start/options.block,false,table.view_of())?
+        let raw = encode_frame(w,audio,start/options.block,false,table.view_of(),options.predict)?
         if raw.len() < info.min_frame { info.min_frame = raw.len() }
         if raw.len() > info.max_frame { info.max_frame = raw.len() }
         if options.interval > 0 && target < end {

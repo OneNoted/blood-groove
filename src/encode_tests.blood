@@ -51,6 +51,7 @@ test "empty audio, wrong mask and out-of-range block length are rejected" {
 test "encoder option defaults, explicit density and repeated fields" {
     let defaults = encode_options([],48000)?
     assert defaults.interval == 480000 && defaults.block == 4096
+    assert defaults.predict && !encode_options(["--direct"],8000)?.predict
     let opts = encode_options(["--block","512","--seek","0","--tag","A=B=C","--tag","a=D"],44100)?
     assert opts.tags.fields.len() == 2 && opts.tags.fields[0].value == "B=C"
     assert opts.interval == 0 && opts.block == 512
@@ -58,7 +59,7 @@ test "encoder option defaults, explicit density and repeated fields" {
 
 test "malformed encoder arguments fail" {
     let cases: Vec<Vec<str>> = [
-        ["--tag"],["--tag","=test"],["--tag","missing"],["--seek","-1"],
+        ["--direct","--direct"],["--tag"],["--tag","=test"],["--tag","missing"],["--seek","-1"],
         ["--block","0"],["--seek","0","--seek","1"],["--tagged","TITLE=test"],
         ["--block","16","--block","1024"],
     ]

@@ -7,6 +7,7 @@ fn encode_options(args: Vec<str>, rate: u64) -> EncodeOptions fails { Invalid } 
     let i = 0u64
     while i < args.len() {
         let option = args[i]
+        if option == "--direct" && opts.predict { opts.predict = false; i += 1; continue }
         if i+1 == args.len() { fail Invalid { why: "missing value for $option" } }
         let value = args[i+1]
         if option == "--tag" {

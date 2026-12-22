@@ -19,7 +19,7 @@ fn out(text: str) needs { std.sys.Stdio } fails { std.sys.IoError } {
 }
 
 fn usage() -> str {
-    "Groove · lossless audio tools\n\n  groove info FILE [--json]\n  groove frames FILE [--json]\n  groove inspect FILE [--json]\n  groove decode INPUT.flac OUTPUT.wav [START END]\n  groove encode INPUT.wav OUTPUT.flac [--block N] [--seek N] [--tag NAME=VALUE]...\n"
+    "Groove · lossless audio tools\n\n  groove info FILE [--json]\n  groove frames FILE [--json]\n  groove inspect FILE [--json]\n  groove decode INPUT.flac OUTPUT.wav [START END]\n  groove encode INPUT.wav OUTPUT.flac [--direct] [--block N] [--seek N] [--tag NAME=VALUE]...\n"
 }
 
 fn run() needs { std.sys.Fs, std.sys.Stdio, std.sys.Env } fails { Invalid, std.sys.IoError } {

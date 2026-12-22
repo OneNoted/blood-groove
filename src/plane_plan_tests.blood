@@ -1,0 +1,53 @@
+namespace groove
+
+test "a pure ramp becomes two warmups and one zero-width escape" {
+    let v: Vec<i64> = []
+    for i in 0..256 { v.push(i.to_i64()*7i64-500i64) }
+    let p = plan_plane(v,16,true)?
+    assert p.code == 10 && p.order == 2 && p.parts[0].escape && p.parts[0].value == 0
+    assert p.cost == 8+32+6+9
+    let sink = BitWriter {}
+    write_plan(mut sink,p)
+    assert sink.bytes.len()*8+sink.used == p.cost
+    flush_bits(mut sink)
+    let pos = 0u64
+    let actual = subframe(sink.bytes.view_of(),mut pos,256,16)?
+    for i in 0..256 { assert actual.values[i] == v[i] }
+}
+
+test "extreme residuals are ineligible for prediction" {
+    let v: Vec<i64> = [-2147483648,2147483647,-2147483648,2147483647]
+    let p = plan_plane(v,32,true)?
+    assert p.code == 1 && p.cost == 136
+    let side: Vec<i64> = [4294967295,-4294967295,0]
+    assert plan_plane(side,33,true)?.code == 1
+}
+
+test "full frame planning keeps a ramp smaller than verbatim" {
+    let source = test_recording(307)?
+    let compressed = encode_wave(source.view_of(),EncodeOptions { block: 256 })?
+    let direct = encode_wave(source.view_of(),EncodeOptions { block: 256, predict: false })?
+    assert compressed.len()*4 < direct.len()
+    assert std.bytes.eq(decode_wave(compressed.view_of(),0,0)?.view_of(),source.view_of())
+    assert std.bytes.eq(decode_wave(direct.view_of(),0,0)?.view_of(),source.view_of())
+}
+
+test "bit lengths and shifts agree for signed low-bit padded polynomials" {
+    for exponent in 1..4 {
+        let v: Vec<i64> = []
+        for i in 0..64 {
+            let value = 1i64
+            for j in 0..exponent { value *= i.to_i64() }
+            v.push((value-7i64)*16i64)
+        }
+        let p = plan_plane(v,24,true)?
+        assert p.wasted == 4 && p.order == exponent+1
+        let sink = BitWriter {}
+        write_plan(mut sink,p)
+        flush_bits(mut sink)
+        let pos = 0u64
+        let output = subframe(sink.bytes.view_of(),mut pos,64,24)?
+        assert pos == p.cost
+        for i in 0..64 { assert output.values[i] == v[i] }
+    }
+}

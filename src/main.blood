@@ -8,11 +8,6 @@ fn input_file(path: str) -> Vec<u8> needs { std.sys.Fs } fails { Invalid, std.sy
     std.sys.Fs.read(path)?
 }
 
-fn write_output(path: str, data: [u8]) needs { std.sys.Fs } fails { Invalid, std.sys.IoError } {
-    if std.sys.Fs.exists(path)? { fail Invalid { why: "output already exists: $path" } }
-    std.sys.Fs.write(path,data)?
-}
-
 fn out(text: str) needs { std.sys.Stdio } fails { std.sys.IoError } {
     let bytes = std.text.to_bytes(text)
     std.sys.Stdio.write_out(bytes.view_of())?
@@ -62,9 +57,7 @@ fn run() needs { std.sys.Fs, std.sys.Stdio, std.sys.Env } fails { Invalid, std.s
             fail Invalid { why: "usage: groove decode INPUT.flac OUTPUT.wav [START END]" }
         }
         let window = decode_range(std.sys.Env.arg(3) ?? "",std.sys.Env.arg(4) ?? "")?
-        let bytes = input_file(path)?
-        let result = decode_wave(bytes.view_of(),window.start,window.end)?
-        write_output(mode,result.view_of())?
+        decode_stream(path,mode,window)?
         return
     }
     if command == "frames" || command == "inspect" {

@@ -6,12 +6,18 @@ fn default_mask(channels: u64) -> u64 {
 }
 
 fn pcm_format(rate: u64, channels: u64, bits: u64, layout: u64, total: u64) -> Wave fails { Invalid } {
+    let w = stream_format(rate,channels,bits,layout,total)?
+    if total > 268435456/w.stride { fail Invalid { why: "PCM output would exceed 256 MiB" } }
+    w
+}
+
+fn stream_format(rate: u64, channels: u64, bits: u64, layout: u64, total: u64) -> Wave fails { Invalid } {
     if rate == 0 || rate > 1048575 || channels == 0 || channels > 8 || bits < 4 || bits > 32 {
         fail Invalid { why: "unsupported PCM format" }
     }
     let width = (bits+7)/8
     let stride = channels*width
-    if total > 268435456/stride { fail Invalid { why: "PCM output would exceed 256 MiB" } }
+    if total > 4294967234/stride { fail Invalid { why: "output exceeds RIFF size limits" } }
     let mask = if layout == 0 { default_mask(channels) } else { layout }
     if mask > 4294967295 || mask.count_ones() != channels { fail Invalid { why: "speaker count disagrees with channel mask" } }
     let extended = channels > 2 || bits%8 != 0 || mask != default_mask(channels)

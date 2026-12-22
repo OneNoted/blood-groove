@@ -38,3 +38,34 @@ test "fixed and variable frame numbers are checked at a nonzero anchor" {
         assert bad
     }
 }
+
+test "RIFF stream output limit differs from buffered PCM" {
+    let report = stream_format(48000,2,16,0,100000000)?
+    assert report.total == 100000000 && le32(wave_header(report).view_of(),40) == 400000000
+    let bad = try { stream_format(48000,8,32,0,134217728)?; false } catch { Invalid { .. } => true }
+    assert bad
+    bad = try { pcm_format(48000,2,16,0,100000000)?; false } catch { Invalid { .. } => true }
+    assert bad
+}
+
+test "trim a packet against both ends of a sample window" {
+    let row = Packet { start: 200, count: 40, offset: 0, length: 10, variable: false, assignment: 0 }
+    let middle = local_window(row,Window { start: 203, end: 220 })
+    assert middle.start == 3 && middle.end == 20
+    let before = local_window(row,Window { start: 10, end: 100 })
+    assert before.start == before.end
+    let after = local_window(row,Window { start: 240, end: 300 })
+    assert after.start == after.end
+    let all = local_window(row,Window { start: 199, end: 245 })
+    assert all.start == 0 && all.end == 40
+}
+
+test "an indexed row must agree with the absolute audio address" {
+    let v = test_track(false)
+    let report = metadata(v.view_of())?
+    report.seek.points.push(SeekPoint { sample: 16, offset: 15, count: 7 })
+    let row = packets(v.view_of(),report)?[1]
+    assert check_seek_entry(report,row,57,0)? == 1
+    let bad = try { check_seek_entry(report,row,56,0)?; false } catch { Invalid { .. } => true }
+    assert bad
+}

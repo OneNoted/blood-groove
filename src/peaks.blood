@@ -1,0 +1,61 @@
+namespace groove
+
+struct Tuning {
+    midi: i64,
+    name: str,
+    cents: f64,
+}
+
+struct SpectralPeak {
+    bin: u64,
+    hz: f64,
+    db: f64,
+    note: Tuning,
+}
+
+fn tuning(hz: f64, reference: u64) -> Tuning {
+    let names = ["C","C#","D","D#","E","F","F#","G","G#","A","A#","B"]
+    let fraction = 69.0+12.0*(hz/reference.to_f64()).log2()
+    let nearest = fraction.round().to_i64()
+    let offset = (nearest+1200i64).to_u64()
+    let octave = (offset/12).to_i64()-101i64
+    Tuning { midi: nearest, name: "${names[offset%12]}$octave", cents: (fraction-nearest.to_f64())*100.0 }
+}
+
+fn peak_bin(values: [f64], i: u64, step: f64, reference: u64) -> SpectralPeak {
+    let left = values[i-1]
+    let right = values[i+1]
+    let level = 20.0*values[i].log10()
+    let offset = 0.0
+    if left > 0.0 && right > 0.0 {
+        let a = 20.0*left.log10()
+        let b = 20.0*right.log10()
+        let curve = a-2.0*level+b
+        if curve < 0.0 {
+            offset = 0.5*(a-b)/curve
+            level -= 0.25*(a-b)*offset
+        }
+    }
+    let hz = (i.to_f64()+offset)*step
+    SpectralPeak { bin: i, hz: hz, db: level, note: tuning(hz,reference) }
+}
+
+fn find_peaks(values: [f64], step: f64, limit: u64, reference: u64) -> Vec<SpectralPeak> {
+    let result: Vec<SpectralPeak> = []
+    for i in 1..values.len()-1 {
+        if values[i] < 0.000001 || values[i] <= values[i-1] || values[i] < values[i+1] { continue }
+        let peak = peak_bin(values,i,step,reference)
+        let at = result.len()
+        if at < limit { result.push(peak) }
+        else {
+            if peak.db <= result[at-1].db { continue }
+            at -= 1
+        }
+        while at > 0 && result[at-1].db < peak.db {
+            result[at] = result[at-1]
+            at -= 1
+        }
+        result[at] = peak
+    }
+    result
+}

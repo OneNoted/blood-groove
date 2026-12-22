@@ -20,6 +20,7 @@ fn usage() -> str {
     }
     text.push_str("  groove demo OUTPUT.wav [--bars N] [--stem mix|keys|lead|kit|bass]\n")
     text.push_str("  groove study INPUT OUTPUT.html [--range START END] [--pair L R] [--title TEXT]\n")
+    text.push_str("  groove spectrum INPUT [--range START END] [--channel N|mid|side] [--size N] [--top N] [--reference HZ] [--json]\n")
     text.push_str("  groove measure INPUT [--range START END] [--bins N] [--json]\n")
     text.push_str("  groove marks INPUT [--range START END] [--quiet DB] [--hold N] [--bridge N] [--rails N] [--json]\n")
     text.push_str("  groove compare LEFT RIGHT [--json]\n")
@@ -38,6 +39,11 @@ fn run() needs { std.sys.Fs, std.sys.Stdio, std.sys.Env } fails { Invalid, Diffe
     if command == "--help" || command == "-h" { out(usage())?; return }
     let path = std.sys.Env.arg(1) ?? ""
     let mode = std.sys.Env.arg(2) ?? ""
+    if command == "spectrum" {
+        if path == "" { fail Invalid { why: "expected a recording for spectrum analysis" } }
+        out(spectrum_file(path,arguments(2))?)?
+        return
+    }
     if command == "study" {
         if path == "" || mode == "" { fail Invalid { why: "usage: groove study INPUT OUTPUT.html [options]" } }
         export_study(path,mode,arguments(3))?

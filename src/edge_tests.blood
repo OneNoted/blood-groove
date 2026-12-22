@@ -1,0 +1,53 @@
+namespace groove
+
+fn test_edge(count: u64, base: i64) -> Audio {
+    let a: Vec<i64> = []
+    let b: Vec<i64> = []
+    for i in 0..count {
+        a.push(base+i.to_i64())
+        b.push(-base-i.to_i64())
+    }
+    Audio { channels: [a,b] }
+}
+
+test "short nonfinal edges wait and retain channel order" {
+    let pending = Audio {}
+    let first = test_edge(23,0)
+    let result = collect_edge(mut pending,first,Window { start: 20, end: 23 },false)?
+    assert result.len() == 0 && pending.channels[0].len() == 3
+    let next = test_edge(31,23)
+    let combined = collect_edge(mut pending,next,Window { start: 0, end: 19 },false)?
+    assert combined.len() == 1 && combined[0].channels[1].len() == 22
+    assert pending.channels.len() == 0
+    for i in 0..22 {
+        assert combined[0].channels[0][i] == 20i64+i.to_i64()
+        assert combined[0].channels[1][i] == -20i64-i.to_i64()
+    }
+}
+
+test "15 plus 65535 is split without creating a short internal block" {
+    assert edge_split(65535) == 65535
+    let first = edge_split(65550)
+    assert first >= 16 && first <= 65535 && 65550-first >= 16 && 65550-first <= 65535
+    let tail = Audio {}
+    let end = collect_edge(mut tail,test_edge(3,0),Window { start: 2, end: 3 },true)?
+    assert end.len() == 1 && end[0].channels[0][0] == 2i64
+}
+
+test "a clean frame may be reused unless a previous join is still pending" {
+    let pending = Audio {}
+    let all = Window { start: 0, end: 128 }
+    assert reusable(pending,all,128,false)
+    assert !reusable(pending,all,256,false)
+    let tiny = Window { start: 0, end: 7 }
+    assert !reusable(pending,tiny,7,false) && reusable(pending,tiny,7,true)
+    pending = test_edge(4,0)
+    assert !reusable(pending,all,128,true)
+}
+
+test "reject inconsistent channels at boundaries" {
+    let pending = test_edge(3,10)
+    let mono = Audio { channels: [[1,2,3]] }
+    let bad = try { collect_edge(mut pending,mono,Window { start: 0, end: 3 },true)?; false } catch { Invalid { .. } => true }
+    assert bad
+}

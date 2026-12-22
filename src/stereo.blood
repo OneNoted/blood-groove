@@ -20,7 +20,7 @@ fn plan_channels(w: Wave, audio: Audio, options: EncodeOptions) -> FramePlan fai
     for channel in audio.channels {
         if channel.len() != count { fail Invalid { why: "inconsistent plane lengths" } }
         if independent {
-            let plan = plan_plane(channel,w.bits,options.predict)?
+            let plan = plan_plane(channel,w.bits,options)?
             best.planes.push(plan)
             best.cost += plan.cost
         }
@@ -30,9 +30,9 @@ fn plan_channels(w: Wave, audio: Audio, options: EncodeOptions) -> FramePlan fai
     let right = audio.channels[1]
     let side: Vec<i64> = []
     for i in 0..count { side.push(left[i]-right[i]) }
-    let difference = plan_plane(side,w.bits+1,options.predict)?
-    if mode == "left-side" { return pair_plan(8,plan_plane(left,w.bits,options.predict)?,difference) }
-    if mode == "side-right" { return pair_plan(9,difference,plan_plane(right,w.bits,options.predict)?) }
+    let difference = plan_plane(side,w.bits+1,options)?
+    if mode == "left-side" { return pair_plan(8,plan_plane(left,w.bits,options)?,difference) }
+    if mode == "side-right" { return pair_plan(9,difference,plan_plane(right,w.bits,options)?) }
     if compare {
         let left_side = pair_plan(8,best.planes[0],difference)
         let side_right = pair_plan(9,difference,best.planes[1])
@@ -42,6 +42,6 @@ fn plan_channels(w: Wave, audio: Audio, options: EncodeOptions) -> FramePlan fai
     }
     let middle: Vec<i64> = []
     for i in 0..count { middle.push((left[i]+right[i]) >> 1i64) }
-    let candidate = pair_plan(10,plan_plane(middle,w.bits,options.predict)?,difference)
+    let candidate = pair_plan(10,plan_plane(middle,w.bits,options)?,difference)
     if mode == "mid-side" || candidate.cost < best.cost { candidate } else { best }
 }

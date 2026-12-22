@@ -8,33 +8,22 @@ struct PlanePlan {
     wasted: u64 = 0,
     order: u64 = 0,
     parameter_bits: u64 = 4,
+    partition_order: u64 = 0,
     parts: Vec<Partition> = [],
     folded: Vec<u64> = [],
 }
 
-fn consider_fixed(mut plan: PlanePlan, differences: [i64], order: u64) {
+fn consider_fixed(mut plan: PlanePlan, differences: [i64], order: u64, limit: u64) {
     let folded: Vec<u64> = []
     for value in differences {
         if value < -2147483647i64 || value > 2147483647i64 { return }
         folded.push(fold(value))
     }
     let overhead = 8+plan.wasted+order*plan.width+6
-    for width in 4..6 {
-        let part = rice_plan(folded.view_of(),width)
-        let cost = overhead+part.cost
-        if cost < plan.cost {
-            plan.code = 8+order
-            plan.order = order
-            plan.cost = cost
-            plan.parameter_bits = width
-            plan.parts = [part]
-            plan.folded = folded
-        }
-        if width == 4 && !part.escape && part.value < 14 { break }
-    }
+    best_partitions(mut plan,folded,order,limit,overhead,8+order)
 }
 
-fn plan_plane(values: Vec<i64>, depth: u64, predict: bool) -> PlanePlan fails { Invalid } {
+fn plan_plane(values: Vec<i64>, depth: u64, options: EncodeOptions) -> PlanePlan fails { Invalid } {
     if values.len() == 0 { fail Invalid { why: "empty channel" } }
     let same = true
     let used = 0i64
@@ -51,10 +40,10 @@ fn plan_plane(values: Vec<i64>, depth: u64, predict: bool) -> PlanePlan fails { 
         for i in 0..samples.len() { samples[i] = samples[i] >> wasted.to_i64() }
     }
     let plan = PlanePlan { code: 1, cost: 8+wasted+width*samples.len(), width: width, samples: samples, wasted: wasted }
-    if !predict { return plan }
+    if !options.predict { return plan }
     let current = samples
     for order in 0..5 {
-        consider_fixed(mut plan,current.view_of(),order)
+        consider_fixed(mut plan,current.view_of(),order,options.partitions)
         if current.len() == 1 || order == 4 || 8+wasted+(order+1)*width+10 >= plan.cost { break }
         let next: Vec<i64> = []
         for i in 1..current.len() { next.push(current[i]-current[i-1]) }
@@ -75,7 +64,5 @@ fn write_plan(mut sink: BitWriter, plan: PlanePlan) {
         return
     }
     for i in 0..plan.order { put_signed(mut sink,plan.samples[i],plan.width) }
-    put_bits(mut sink,plan.parameter_bits-4,2)
-    put_bits(mut sink,0,4)
-    write_partition(mut sink,plan.folded.view_of(),plan.parameter_bits,plan.parts[0])
+    write_residuals(mut sink,plan)
 }

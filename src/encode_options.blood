@@ -2,6 +2,7 @@ namespace groove
 
 fn encode_options(args: Vec<str>, rate: u64) -> EncodeOptions fails { Invalid } {
     let opts = EncodeOptions { interval: 10*rate }
+    let partition_seen = false
     let stereo_seen = false
     let block_seen = false
     let seek_seen = false
@@ -15,6 +16,10 @@ fn encode_options(args: Vec<str>, rate: u64) -> EncodeOptions fails { Invalid } 
             let field = tag_field(value)?
             if field.name == "" { fail Invalid { why: "missing tag name" } }
             opts.tags.fields.push(field)
+        } else if option == "--partitions" && !partition_seen {
+            partition_seen = true
+            opts.partitions = std.text.parse_u64(value) ?? fail Invalid { why: "expected a partition order" }
+            if opts.partitions > 8 { fail Invalid { why: "maximum partition order is 8" } }
         } else if option == "--stereo" && !stereo_seen {
             stereo_seen = true
             if value != "auto" && value != "independent" && value != "left-side" && value != "side-right" && value != "mid-side" {

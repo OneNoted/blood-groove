@@ -1,6 +1,7 @@
 namespace groove
 
 struct EncodeOptions {
+    partitions: u64 = 0,
     stereo: str = "auto",
     predict: bool = true,
     block: u64 = 4096,

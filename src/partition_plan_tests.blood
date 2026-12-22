@@ -1,0 +1,39 @@
+namespace groove
+
+test "mixed quiet and loud residuals benefit from adaptive partitions" {
+    let v: Vec<i64> = []
+    for i in 0..512 {
+        let x = ((i*3571+i*i*109)%65535).to_i64()-32767i64
+        v.push(if i < 256 { 0i64 } else { x })
+    }
+    let initial = plan_plane(v,16,EncodeOptions {})?
+    let p = plan_plane(v,16,EncodeOptions { partitions: 6 })?
+    assert p.cost < initial.cost && p.parts.len() > 1
+    assert p.parts[0].escape && p.parts[0].value == 0
+    let sink = BitWriter {}
+    write_plan(mut sink,p)
+    assert sink.bytes.len()*8+sink.used == p.cost
+    flush_bits(mut sink)
+    let pos = 0u64
+    let s = subframe(sink.bytes.view_of(),mut pos,512,16)?
+    assert s.coding.partition_order == p.partition_order
+    for i in 0..512 { assert s.values[i] == v[i] }
+}
+
+test "partitioned warmup count is removed once and odd blocks stay whole" {
+    let v: Vec<i64> = []
+    for i in 0..256 { v.push(i.to_i64()*4096i64+if i < 128 { 0i64 } else { (i*i%211).to_i64() }) }
+    let options = encode_options(["--partitions","8"],44100)?
+    let p = plan_plane(v,24,options)?
+    assert p.order > 0 && p.parts.len() >= 2
+    let sink = BitWriter {}
+    write_plan(mut sink,p)
+    flush_bits(mut sink)
+    let pos = 0u64
+    let s = subframe(sink.bytes.view_of(),mut pos,256,24)?
+    for i in 0..256 { assert s.values[i] == v[i] }
+    v.push(0)
+    assert plan_plane(v,24,options)?.partition_order == 0
+    let bad = try { encode_options(["--partitions","9"],44100)?; false } catch { Invalid { .. } => true }
+    assert bad
+}

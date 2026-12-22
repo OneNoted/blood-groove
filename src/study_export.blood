@@ -12,12 +12,30 @@ fn asset(path: str) -> str needs { std.sys.Fs } fails { Invalid, std.sys.IoError
     std.text.from_utf8_slice(bytes.view_of()) ?? fail Invalid { why: "invalid UTF-8 in listening room asset" }
 }
 
+struct StudyTemplate {
+    layout: str,
+    styles: str,
+    script: str,
+}
+
+fn review_template(layout: str, styles: str, script: str, panel: str, css: str, controls: str) -> StudyTemplate {
+    let page = StudyTemplate { layout: layout.replace("@REVIEW@",panel), styles: styles, script: script }
+    if panel != "" {
+        page.styles = "$styles\n$css"
+        page.script = "$script\n$controls"
+    }
+    page
+}
+
 fn export_study(path: str, dest: str, args: Vec<str>) needs { std.sys.Fs } fails { Invalid, std.sys.IoError } {
     let _ = stage_path(dest)?
     let layout = asset("studio/study.html")?
     let styles = asset("studio/study.css")?
     let script = asset("studio/study.js")?
     let data = build_study(path,args)?
-    let page = package_study(layout,styles,script,std.json.encode(data))?
+    let assets = if data.review is .Some {
+        review_template(layout,styles,script,asset("studio/review.html")?,asset("studio/review.css")?,asset("studio/review.js")?)
+    } else { review_template(layout,styles,script,"","","") }
+    let page = package_study(assets.layout,assets.styles,assets.script,std.json.encode(data))?
     write_output(dest,std.text.to_bytes(page).view_of())?
 }

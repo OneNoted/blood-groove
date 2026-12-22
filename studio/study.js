@@ -26,6 +26,7 @@ const element=(tag,text,klass)=>{
 const listen=(id,event,handler)=>byId(id).addEventListener(event,handler)
 const describe=message=>show("notice",message)
 let start=range.start,end=range.end,cursor=start,index=-1,loop=false,monitor=0
+let auditionGain=1,reviewProgress=()=>{}
 let context,buffer,source,volume,origin,initial,raf,request=0
 
 function sleeve(){
@@ -180,6 +181,7 @@ function move(next){
     cursor=clamp(Math.round(next),range.start,range.end)
     byId("head").style.left=percent(cursor)
     markChapter(cursor)
+    reviewProgress(cursor)
     if(mapVisible) updateReading(cursor)
     show("elapsed",time(cursor-range.start))
     show("position","Sample "+number(cursor))
@@ -228,7 +230,7 @@ async function play(){
         source=context.createBufferSource()
         source.buffer=buffer
         volume=context.createGain()
-        volume.gain.value=Number(byId("volume").value)/100
+        volume.gain.value=Number(byId("volume").value)*auditionGain/100
         if(monitor){
             const split=context.createChannelSplitter(2)
             source.connect(split)
@@ -370,7 +372,7 @@ function setup(){
     }
     listen("play","click",()=>source?halt():play())
     listen("restart","click",()=>seek(start))
-    listen("volume","input",()=>{if(volume) volume.gain.value=Number(byId("volume").value)/100})
+    listen("volume","input",()=>{if(volume) volume.gain.value=Number(byId("volume").value)*auditionGain/100})
     listen("loop","click",()=>{
         loop=!loop
         byId("loop").setAttribute("aria-pressed",loop)
@@ -410,7 +412,7 @@ function setup(){
         if(!drag) timeline.title="Sample "+number(at(e))+" · "+time(at(e)-range.start)
     })
     document.addEventListener("keydown",event=>{
-        if(event.metaKey||event.ctrlKey||event.altKey||byId("help").open||!(event.target instanceof Element)||event.target.matches("input")) return
+        if(event.metaKey||event.ctrlKey||event.altKey||byId("help").open||!(event.target instanceof Element)||event.target.matches("input,select")) return
         const k=event.key.toLowerCase()
         if(k===" "&&event.target.matches("button,summary,a")) return
         if(k===" ") byId("play").click()

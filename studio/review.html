@@ -1,0 +1,27 @@
+<section id="review" class="panel">
+<div class="reviewHead">
+<h2>Mastering</h2>
+<span class="caption" id="reviewSource"></span>
+<div class="grow"></div>
+<a id="historyDownload" download="loudness.csv"><svg><use href="#i-save"/></svg>History CSV</a>
+</div>
+<div class="loudCards" id="loudCards"></div>
+<div id="history">
+<div class="historyLegend"><b>400 ms</b><b>3 s</b><span>Dimmed bars fell below gate</span><div class="grow"></div><output id="historyTime"></output></div>
+<div id="levelPlot">
+<canvas id="historyChart" aria-hidden="true"></canvas>
+<div id="historyCursor"></div>
+<input id="historySlider" type="range" min="0" step="1" value="0" aria-label="Inspect loudness window">
+</div>
+<div class="historyActions"><span id="historyReading"></span><div class="grow"></div><button id="pickMoment">Select 400 ms</button><button id="pickShort">Select 3 s</button></div>
+</div>
+<div id="audition">
+<label for="target">Target</label><select id="target"></select>
+<div class="monitor" role="group" aria-label="Audition gain">
+<button id="original" aria-pressed="true">Original</button>
+<button id="preview" aria-pressed="false">Preview gain</button>
+</div>
+<span id="applied"></span>
+</div>
+<div id="reviewMarks"></div>
+</section>

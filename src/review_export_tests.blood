@@ -1,0 +1,11 @@
+namespace groove
+
+test "review assets are optional and inserted before study JSON" {
+    let source = "<head>@STYLE@</head>@REVIEW@<script>@SCRIPT@</script>@DATA@"
+    let page = review_template(source,"base","init()","<h2>Review</h2>","header{}","mount()")
+    let html = package_study(page.layout,page.styles,page.script,"@REVIEW@")?
+    assert html.contains("<h2>Review</h2>") && html.contains("init()\nmount()")
+    assert html.ends_with("@REVIEW@") && html.contains("base\nheader{}")
+    let basic = review_template(source,"base","init()","","","")
+    assert !basic.layout.contains("@REVIEW@") && basic.script == "init()"
+}

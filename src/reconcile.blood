@@ -1,0 +1,96 @@
+namespace groove
+
+struct Conflict {
+    at: u64,
+    channel: u64,
+    primary: i64,
+    backup: i64,
+}
+
+struct PairReport {
+    total: u64,
+    rate: u64,
+    shared: u64 = 0,
+    primary_only: u64 = 0,
+    borrowed: u64 = 0,
+    missing: u64 = 0,
+    conflicting: u64 = 0,
+    first: Option<Conflict> = .None,
+    repairs: Vec<Window> = [],
+    holes: Vec<Window> = [],
+    ready: bool = false,
+}
+
+struct Reconciliation {
+    primary: RecoveryTape,
+    backup: RecoveryTape,
+    position: u64 = 0,
+    report: PairReport,
+}
+
+copy struct Choice {
+    backup: bool,
+    local: u64,
+    count: u64,
+}
+
+fn start_pair(a: RecoveryTape, b: RecoveryTape) -> Reconciliation fails { Invalid } {
+    let left = native_recording(a.meta)?.format
+    let right = native_recording(b.meta)?.format
+    if !compatible(left,right) || left.total != right.total {
+        fail Invalid { why: "copies need identical rate, depth, speaker layout and declared duration" }
+    }
+    let report = PairReport { total: left.total, rate: left.rate }
+    Reconciliation { primary: a, backup: b, report: report }
+}
+
+fn append_span(mut spans: Vec<Window>, start: u64, end: u64) fails { Invalid } {
+    let n = spans.len()
+    if n > 0 && spans[n-1].end == start { spans[n-1].end = end; return }
+    if n >= 100000 { fail Invalid { why: "too many disjoint repair intervals" } }
+    spans.push(Window { start: start, end: end })
+}
+
+fn pair_choice(mut pair: Reconciliation, a: TapeSegment, b: TapeSegment) -> Choice fails { Invalid } {
+    let start = pair.position
+    let end = if a.stop < b.stop { a.stop } else { b.stop }
+    if end <= start || end > pair.report.total { fail Invalid { why: "inconsistent copy alignment at sample $start" } }
+    let count = end-start
+    if a.valid && b.valid {
+        let comparison = new_comparison(pair.primary.meta.info.channels,count,count)
+        compare_piece(mut comparison,pair.primary.scan.decoded,a.local,pair.backup.scan.decoded,b.local,count)
+        pair.report.shared += count
+        pair.report.conflicting += comparison.changed
+        if !comparison.equal && pair.report.first is .None {
+            pair.report.first = .Some(Conflict {
+                at: start+comparison.first, channel: comparison.channel,
+                primary: comparison.left_value, backup: comparison.right_value,
+            })
+        }
+    } else if a.valid {
+        pair.report.primary_only += count
+    } else if b.valid {
+        pair.report.borrowed += count
+        append_span(mut pair.report.repairs,start,end)?
+    } else {
+        pair.report.missing += count
+        append_span(mut pair.report.holes,start,end)?
+    }
+    pair.position = end
+    Choice { backup: !a.valid, local: if a.valid { a.local } else { b.local }, count: count }
+}
+
+fn finish_pair(pair: Reconciliation) -> PairReport fails { Invalid } {
+    let report = pair.report
+    if pair.position != report.total || report.shared+report.primary_only+report.borrowed+report.missing != report.total {
+        fail Invalid { why: "incomplete reconciliation" }
+    }
+    report.ready = report.shared > 0 && report.missing == 0 && report.conflicting == 0
+    report
+}
+
+fn next_choice(a: std.os.Fd, b: std.os.Fd, mut pair: Reconciliation) -> Choice needs { std.sys.Fs } fails { Invalid, std.sys.IoError } {
+    let left = read_segment(a,mut pair.primary,pair.position)?
+    let right = read_segment(b,mut pair.backup,pair.position)?
+    pair_choice(mut pair,left,right)?
+}

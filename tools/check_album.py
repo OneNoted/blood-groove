@@ -44,10 +44,16 @@ def run_tests(work):
     meta = query("info", master)
     for position in [0,2051,2077,2117,5577,report["samples"]-4]:
         assert any(p["sample"] <= position < p["sample"]+p["count"] for p in meta["seek"]["points"])
-    groove("split", master, work / "song", "--credits", manifest)
+    embedded = json.loads(groove("split", master, work / "song", "--plan", "--json"))
+    assert embedded == json.loads(groove("split", master, work / "song", "--credits", manifest, "--plan", "--json"))
+    page = work / "album.html"
+    groove("study", master, page, "--tracks")
+    assert "Cuatro" in page.read_text() and "separate.wav" not in page.read_text()
+    groove("split", master, work / "song")
     for i, samples in enumerate(expected):
         path = work / f"song-{i+1:02}.flac"
         reference_pcm(path, 16, samples)
+        assert not call("metaflac", "--show-tag=GROOVE_TRACKS", path)
         assert call("metaflac", "--show-tag=title", path).decode().strip() == "TITLE="+album["tracks"][i]["title"]
         tags = call("metaflac", "--show-tag=artist", path).decode().splitlines()
         assert tags == (["ARTIST=Lua"] if i == 1 else ["ARTIST=Río","ARTIST=Pau"])

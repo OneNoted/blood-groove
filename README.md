@@ -33,6 +33,10 @@ mise run run -- decode build/remix.flac build/remix.wav
 
 [Cut and assemble](docs/releases/v0.6.0.md) preserve complete FLAC subframe payloads where possible and encode boundary samples without changing their values. All sources must agree in sample rate, precision and speaker layout. These are hard cuts. Listen for discontinuities. The first source supplies descriptive comments. The editor discards other FLAC metadata, including cues and pictures, and rebuilds the seek table.
 
+## Inspect a chord
+
+Run `mise run run -- spectrum build/citrus.flac --range 0 0:01` to find the strongest frequencies in the first second. Try `--channel side` to measure differences between the channels. The [spectrum guide](docs/releases/v0.10.0.md) explains the amplitude scale and tuning estimates.
+
 ## Commands
 
 Use `mise run run -- --help` for the full syntax.
@@ -47,6 +51,7 @@ Use `mise run run -- --help` for the full syntax.
 | `decode` | Export a WAVE file, optionally specifying a start and exclusive end in samples. |
 | `compare` | [Check exact PCM](docs/releases/v0.7.0.md). Exit 0 means equal, 1 means different and 2 means invalid input. |
 | `measure`, `marks` | [Check levels and find takes](docs/releases/v0.8.0.md). Add `--json` for machine-readable results. |
+| `spectrum` | Analyze a sample range or export linear amplitudes and interpolated peaks with `--json`. |
 | `plan`, `cut`, `assemble` | Preview a timeline or join compatible passages from WAVE and FLAC. |
 | `demo`, `study` | Render the original instrumental or make an offline listening page for another recording. |
 
@@ -73,4 +78,5 @@ mise run test-stream
 mise run test-measure
 mise run test-demo
 mise run test-study
+mise run test-spectrum
 ```

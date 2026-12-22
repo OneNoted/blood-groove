@@ -85,3 +85,6 @@ run = "python3 tools/check_gain.py"
 
 [tasks.test-salvage]
 run = "python3 tools/check_salvage.py"
+
+[tasks.test-reconcile]
+run = "python3 tools/check_reconcile.py"

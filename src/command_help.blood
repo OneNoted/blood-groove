@@ -1,0 +1,132 @@
+namespace groove
+
+struct CommandEntry {
+    group: str,
+    name: str,
+    syntax: str,
+}
+
+fn command_catalog() -> Vec<CommandEntry> {
+    let entries: Vec<CommandEntry> = []
+    let group = "Listen and rehearse"
+    let page = "[--range START END] [--pair L R] [--title TEXT] [--map N|mid|side] [--size N] [--columns N] [--tune] [--score SCORE] [--count-in OFFSET] [--take N] [--tolerance CENTS] [--review] [--ceiling DB] [--art INDEX] [--tracks] [--credits FILE.json] [--gaps next|previous|omit]"
+    let alignment = "[--pair L R] [--range START END] [--search N] [--checks N] [--shift N] [--json]"
+    let fields = "[--set KEY=VALUE] [--add KEY=VALUE] [--drop KEY] [--clear] [--load FILE.json] [--pad auto|keep|N] [--json]"
+    for line in [
+        "demo OUTPUT.wav [--bars N] [--stem mix|keys|lead|kit|bass]",
+        "study INPUT OUTPUT.html $page",
+        "editor INPUT OUTPUT.html [--edit FILE.json] $page",
+        "exercise SCORE [--json]",
+        "duet SCORE OUTPUT.wav [--voice reed|wire|nylon]",
+        "coach SCORE AUDIO [--channel N] [--start POSITION] [--tolerance CENTS] [--partials] [--json]",
+        "#Encode and inspect",
+        "encode INPUT.wav OUTPUT.flac [--range START END] [--direct] [--stereo MODE] [--partitions N] [--lpc N] [--block N] [--seek N] [--tag NAME=VALUE]...",
+        "decode INPUT.flac OUTPUT.wav [START END]",
+        "compare LEFT RIGHT [--json]",
+        "info FILE [--json]",
+        "stats INPUT.flac [--json]",
+        "verify INPUT.flac [--json]",
+        "frames INPUT.flac [--range START END] [--json]",
+        "inspect INPUT.flac [--range START END] [--json]",
+        "locate INPUT.flac SAMPLE [--json]",
+        "reindex INPUT.flac OUTPUT.flac INTERVAL",
+        "#Edit and synchronize",
+        "plan [--json] INPUT START END [INPUT START END]...",
+        "cut INPUT OUTPUT.flac START END",
+        "assemble OUTPUT.flac INPUT START END [INPUT START END]...",
+        "montage-plan SOURCE EDIT.json [--json]",
+        "montage SOURCE EDIT.json OUTPUT.flac [--json]",
+        "montage-show INPUT.flac",
+        "montage-slice SOURCE EDIT.json START END",
+        "align REFERENCE TAKE $alignment",
+        "stereo REFERENCE TAKE OUTPUT.flac $alignment",
+        "solo INPUT OUTPUT.flac CHANNEL [START END]",
+        "#Measure and master",
+        "measure INPUT [--range START END] [--bins N] [--json]",
+        "marks INPUT [--range START END] [--quiet DB] [--hold N] [--bridge N] [--rails N] [--json]",
+        "pitch INPUT [--range START END] [--channel N|mid|side] [--size N] [--hop N] [--low HZ] [--high HZ] [--reference HZ] [--gate DB] [--clarity PCT] [--minimum N] [--json]",
+        "spectrum INPUT [--range START END] [--channel N|mid|side] [--size N] [--top N] [--reference HZ] [--json]",
+        "headroom INPUT [--range START END] [--ceiling DB] [--json]",
+        "loudness INPUT [--range START END] [--timeline] [--json | --csv]",
+        "normalize-plan INPUT --target LUFS [--ceiling DB] [--json]",
+        "normalize INPUT OUTPUT.flac --target LUFS [--ceiling DB] [--json]",
+        "#Publish albums and artwork",
+        "album-plan MANIFEST INPUT... [--json]",
+        "album MANIFEST OUTPUT.flac INPUT... [--json]",
+        "split INPUT.flac PREFIX [--plan] [--credits FILE.json] [--gaps next|previous|omit] [--json]",
+        "cues INPUT.flac [--gaps next|previous|omit] [--json | --text]",
+        "cue INPUT.flac OUTPUT.flac (--load FILE.cue | --from-json FILE.json | --drop) [--pad auto|keep|N]",
+        "pictures INPUT.flac [--json]",
+        "extract-art INPUT.flac INDEX OUTPUT",
+        "art INPUT.flac OUTPUT.flac (--front FILE | --add TYPE FILE | --drop INDEX|all) [--description TEXT] [--pad auto|keep|N]",
+        "tags INPUT.flac [--json]",
+        "tag-plan INPUT.flac $fields",
+        "tag INPUT.flac OUTPUT.flac $fields",
+        "#Repair recordings",
+        "salvage-plan INPUT.flac [--json]",
+        "salvage INPUT.flac OUTPUT.flac [--silence MAX] [--json]",
+        "reconcile-plan PRIMARY BACKUP [--json]",
+        "reconcile PRIMARY BACKUP OUTPUT.flac [--json]",
+    ] {
+        if line.starts_with("#") { group = line.slice(1,line.len()); continue }
+        if line.split_once(" ") is .Some(pair) {
+            entries.push(CommandEntry { group: group, name: pair.before, syntax: pair.after })
+        }
+    }
+    entries
+}
+
+fn write_syntax(mut text: Vec<u8>, entry: CommandEntry) {
+    let line = "  groove ${entry.name}"
+    let first = true
+    for chunk in entry.syntax.split(" [") {
+        let part = if first { chunk } else { "[$chunk" }
+        first = false
+        if line.len()+1+part.len() > 96 {
+            text.push_str("$line\n")
+            line = "      $part"
+        } else { line = "$line $part" }
+    }
+    text.push_str("$line\n")
+}
+
+fn usage() -> str {
+    let text = std.text.to_bytes("Groove · lossless audio tools\n\n  mise run run -- help COMMAND\n  mise run editor -- INPUT OUTPUT.html\n")
+    let group = ""
+    for entry in command_catalog() {
+        if group != entry.group {
+            group = entry.group
+            text.push_str("\n$group\n")
+        }
+        write_syntax(mut text,entry)
+    }
+    std.text.from_utf8_slice(text.view_of()) ?? ""
+}
+
+fn command_hint(name: str) -> str {
+    if name == "editor" { return "Run mise run editor -- INPUT OUTPUT.html to build and embed the mixer.\nSupply --edit before study options. Save list downloads a portable montage." }
+    if name == "study" { return "Try --map 1 --tune for a stereo exercise. Add --score examples/cairn.duet to rehearse.\nThe preview holds up to four million interleaved samples. Use --range for longer sources." }
+    if name == "stereo" || name == "align" { return "Positive shifts skip samples from TAKE. Negative shifts skip samples from REFERENCE.\nUse --shift 0 for synchronized inputs. Manual shifts replace search and range options." }
+    if name == "encode" { return "Stereo modes include auto, independent, left-side, side-right and mid-side.\nUse LPC orders 0 to 12 and partition orders 0 to 8. Direct mode bypasses prediction." }
+    if name == "montage-slice" { return "The range uses output positions. Redirect the returned edit list to a new JSON file." }
+    if name == "montage" || name == "montage-plan" { return "Try examples/turning.json with the complete Citrus FM demo. Use original source positions." }
+    if name == "compare" { return "Exit codes are 0 for equal samples, 1 for differences and 2 for invalid input." }
+    if name == "duet" { return "Try mise run run -- duet examples/cairn.duet build/cairn.wav --voice wire" }
+    if name == "decode" { return "Enter START and END as decimal sample positions." }
+    if name == "salvage" { return "Inspect salvage-plan first. Silence replacement needs an explicit total sample budget." }
+    ""
+}
+
+fn command_help(name: str) -> str fails { Invalid } {
+    if name == "" { return usage() }
+    for entry in command_catalog() {
+        if entry.name != name { continue }
+        let text = std.text.to_bytes("${entry.group}\n\n")
+        write_syntax(mut text,entry)
+        let hint = command_hint(name)
+        if hint != "" { text.push_str("\n$hint\n") }
+        text.push_str("\nChannels and sample positions start at zero. End positions are exclusive.\nChoose a fresh name for each output.\n")
+        return std.text.from_utf8_slice(text.view_of()) ?? ""
+    }
+    fail Invalid { why: "unknown help topic, try --help" }
+}

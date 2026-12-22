@@ -13,63 +13,14 @@ fn out(text: str) needs { std.sys.Stdio } fails { std.sys.IoError } {
     std.sys.Stdio.write_out(bytes.view_of())?
 }
 
-fn usage() -> str {
-    let text = std.text.to_bytes("Groove · lossless audio tools\n\n")
-    for command in ["info","stats","verify","salvage-plan"] {
-        text.push_str("  groove $command FILE [--json]\n")
-    }
-    text.push_str("  groove reconcile-plan PRIMARY BACKUP [--json]\n")
-    text.push_str("  groove reconcile PRIMARY BACKUP OUTPUT.flac [--json]\n")
-    text.push_str("  groove salvage INPUT.flac OUTPUT.flac [--silence MAX] [--json]\n")
-    for command in ["frames","inspect"] { text.push_str("  groove $command FILE [--range START END] [--json]\n") }
-    text.push_str("  groove album-plan MANIFEST INPUT... [--json]\n")
-    text.push_str("  groove album MANIFEST OUTPUT.flac INPUT... [--json]\n")
-    text.push_str("  groove split INPUT.flac PREFIX [--plan] [--credits FILE.json] [--gaps next|previous|omit] [--json]\n")
-    text.push_str("  groove cues INPUT.flac [--json | --text | --gaps next|previous|omit]\n")
-    text.push_str("  groove cue INPUT.flac OUTPUT.flac (--load FILE.cue | --from-json FILE.json | --drop) [--pad auto|keep|N]\n")
-    text.push_str("  groove pictures INPUT.flac [--json]\n")
-    text.push_str("  groove extract-art INPUT.flac INDEX OUTPUT\n")
-    text.push_str("  groove art INPUT.flac OUTPUT.flac (--front FILE | --add TYPE FILE | --drop INDEX|all) [--description TEXT] [--pad auto|keep|N]\n")
-    text.push_str("  groove tags INPUT.flac [--json]\n")
-    text.push_str("  groove tag-plan INPUT.flac EDITS... [--json]\n")
-    text.push_str("  groove tag INPUT.flac OUTPUT.flac EDITS... [--json]\n")
-    text.push_str("    Edits: --set KEY=VALUE | --add KEY=VALUE | --drop KEY | --clear | --load FILE.json | --pad auto|keep|N\n")
-    text.push_str("  groove exercise SCORE [--json]\n")
-    text.push_str("  groove duet SCORE OUTPUT.wav [--voice reed|wire|nylon]\n")
-    text.push_str("  groove coach SCORE AUDIO [--channel N] [--start POSITION] [--tolerance CENTS] [--partials] [--json]\n")
-    text.push_str("  groove demo OUTPUT.wav [--bars N] [--stem mix|keys|lead|kit|bass]\n")
-    text.push_str("  groove editor INPUT OUTPUT.html [--edit FILE.json] [study options]\n")
-    text.push_str("  groove study INPUT OUTPUT.html [--range START END] [--review [--ceiling DB]] [--pair L R] [--title TEXT] [--score SCORE [--count-in OFFSET] [--take N] [--tolerance CENTS]] [--map N|mid|side] [--size N] [--columns N] [--tune] [--art INDEX] [--tracks [--credits FILE.json] [--gaps next|previous|omit]]\n")
-    text.push_str("  groove pitch INPUT [--range START END] [--channel N|mid|side] [--size N] [--hop N] [--low HZ] [--high HZ] [--reference HZ] [--gate DB] [--clarity PCT] [--minimum N] [--json]\n")
-    text.push_str("  groove spectrum INPUT [--range START END] [--channel N|mid|side] [--size N] [--top N] [--reference HZ] [--json]\n")
-    text.push_str("  groove normalize-plan INPUT --target LUFS [--ceiling DB] [--json]\n")
-    text.push_str("  groove normalize INPUT OUTPUT.flac --target LUFS [--ceiling DB] [--json]\n")
-    text.push_str("  groove headroom INPUT [--range START END] [--ceiling DB] [--json]\n")
-    text.push_str("  groove loudness INPUT [--range START END] [--timeline] [--json | --csv]\n")
-    text.push_str("  groove measure INPUT [--range START END] [--bins N] [--json]\n")
-    text.push_str("  groove marks INPUT [--range START END] [--quiet DB] [--hold N] [--bridge N] [--rails N] [--json]\n")
-    text.push_str("  groove compare LEFT RIGHT [--json]\n")
-    text.push_str("  groove align REFERENCE TAKE [--pair L R] [--range START END] [--search N] [--checks N] [--shift N] [--json]\n")
-    text.push_str("  groove stereo REFERENCE TAKE OUTPUT.flac [alignment options]\n")
-    text.push_str("  groove solo INPUT OUTPUT.flac CHANNEL [START END]\n")
-    text.push_str("  groove locate INPUT.flac SAMPLE [--json]\n")
-    text.push_str("  groove reindex INPUT.flac OUTPUT.flac INTERVAL\n")
-    text.push_str("  groove plan [--json] INPUT START END [INPUT START END]...\n")
-    text.push_str("  groove cut INPUT OUTPUT.flac START END\n")
-    text.push_str("  groove montage-plan SOURCE EDIT.json [--json]\n")
-    text.push_str("  groove montage SOURCE EDIT.json OUTPUT.flac [--json]\n")
-    text.push_str("  groove montage-show INPUT.flac\n")
-    text.push_str("  groove montage-slice SOURCE EDIT.json START END\n")
-    text.push_str("  groove assemble OUTPUT.flac INPUT START END [INPUT START END]...\n")
-    text.push_str("  groove decode INPUT.flac OUTPUT.wav [START END]\n")
-    text.push_str("  groove encode INPUT.wav OUTPUT.flac [--range START END] [--direct] [--stereo MODE] [--partitions N] [--lpc N] [--block N] [--seek N] [--tag NAME=VALUE]...\n")
-    std.text.from_utf8_slice(text.view_of()) ?? ""
-}
-
 fn run() needs { std.sys.Fs, std.sys.Stdio, std.sys.Env } fails { Invalid, Different, std.sys.IoError } {
     let command = std.sys.Env.arg(0) ?? "--help"
-    if command == "--help" || command == "-h" { out(usage())?; return }
     let path = std.sys.Env.arg(1) ?? ""
+    if command == "--help" || command == "-h" || command == "help" {
+        out(command_help(path)?)?
+        return
+    }
+    if path == "--help" || path == "-h" { out(command_help(command)?)?; return }
     let mode = std.sys.Env.arg(2) ?? ""
     if command == "album-plan" { out(album_command(path,arguments(2),"")?)?; return }
     if command == "album" {

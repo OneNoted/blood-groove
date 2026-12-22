@@ -40,3 +40,6 @@ run = "python3 tools/check_stream.py"
 
 [tasks.test-measure]
 run = "python3 tools/check_measure.py"
+
+[tasks.test-study]
+run = "python3 tools/check_study.py"

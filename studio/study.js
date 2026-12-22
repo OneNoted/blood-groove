@@ -83,7 +83,7 @@ function draw(){
     canvas.height=h*scale
     ctx.scale(scale,scale)
     const top=30,bottom=packets.length?36:14,lane=(h-top-bottom)/channels.length
-    const ticks=Math.max(2,Math.floor(w/112))
+    const ticks=w>=960?8:w>=480?4:2
     ctx.font="11px monospace"
     for(let i=0;i<=ticks;i++){
         const x=i*w/ticks
@@ -181,9 +181,10 @@ function move(next){
     }
 }
 
-function stop(){
+function halt(){
     request++
     if(source){source.onended=null;source.stop();source.disconnect();source=null}
+    if(volume){volume.disconnect();volume=null}
     cancelAnimationFrame(raf)
     show("playLabel","Play")
     byId("play").setAttribute("aria-label","Play")
@@ -199,7 +200,7 @@ function tick(){
 }
 
 async function play(){
-    stop()
+    halt()
     const token=request
     try{
         if(!context) context=new AudioContext()
@@ -225,18 +226,18 @@ async function play(){
         source.loop=loop
         source.loopStart=(start-range.start)/rate
         source.loopEnd=(end-range.start)/rate
-        source.onended=()=>{stop();move(end)}
+        source.onended=()=>{halt();move(end)}
         if(loop) source.start(0,(cursor-range.start)/rate)
         else source.start(0,(cursor-range.start)/rate,(end-cursor)/rate)
         show("playLabel","Pause")
         byId("play").setAttribute("aria-label","Pause")
         byId("playIcon").setAttribute("d","M5 4h5v16H5zM14 4h5v16h-5z")
         tick()
-    }catch(error){stop();describe("Playback unavailable. Save the listening copy to use another player.")}
+    }catch(error){halt();describe("Playback unavailable. Save the listening copy to use another player.")}
 }
 
 function select(a,b){
-    stop()
+    halt()
     start=clamp(Math.round(a),range.start,range.end-1)
     end=clamp(Math.round(b),start+1,range.end)
     byId("start").value=start
@@ -252,7 +253,7 @@ function select(a,b){
 function seek(to){
     const wasPlaying=!!source
     if(to<start||to>end) select(range.start,range.end)
-    stop()
+    halt()
     move(to)
     if(wasPlaying) play()
 }
@@ -279,7 +280,7 @@ function events(){
 function setup(){
     document.title=title+" • Groove"
     show("title",title)
-    const layout=stereo?"Channels "+pair.join(" + "):"Mono"
+    const layout=stereo?(labels[0]==="L"?"Stereo":"Channels "+pair.join(" + ")):"Mono"
     show("format",data.format+"   /   "+(rate/1000)+" kHz   /   "+bits+" bit   /   "+layout)
     show("duration",time(count))
     byId("download").href="data:audio/wav;base64,"+data.preview
@@ -310,7 +311,7 @@ function setup(){
         show("packetData","Integer PCM · "+number(count)+" samples per channel")
         show("packetRange","Samples "+number(range.start)+" – "+number(range.end-1))
     }
-    listen("play","click",()=>source?stop():play())
+    listen("play","click",()=>source?halt():play())
     listen("restart","click",()=>seek(start))
     listen("volume","input",()=>{if(volume) volume.gain.value=Number(byId("volume").value)/100})
     listen("loop","click",()=>{
@@ -348,8 +349,11 @@ function setup(){
         drag=null
     }
     timeline.onpointercancel=()=>{drag=null}
+    timeline.addEventListener("pointermove",e=>{
+        if(!drag) timeline.title="Sample "+number(at(e))+" · "+time(at(e)-range.start)
+    })
     document.addEventListener("keydown",event=>{
-        if(event.metaKey||event.ctrlKey||event.altKey||byId("help").open||event.target.matches("input")) return
+        if(event.metaKey||event.ctrlKey||event.altKey||byId("help").open||!(event.target instanceof Element)||event.target.matches("input")) return
         const k=event.key.toLowerCase()
         if(k===" "&&event.target.matches("button,summary,a")) return
         if(k===" ") byId("play").click()

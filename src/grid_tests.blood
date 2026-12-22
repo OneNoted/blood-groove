@@ -1,0 +1,29 @@
+namespace groove
+
+test "grid fits both endpoints and spreads the remaining hop over intervening windows" {
+    let grid = frequency_grid(Window { start: 1900, end: 3013 },256,512)?
+    assert grid.first == 1900 && grid.length == 256 && grid.columns == 15
+    assert column_start(grid,14) == 2757
+    for i in 1..grid.columns {
+        let distance = column_start(grid,i)-column_start(grid,i-1)
+        assert distance == 61 || distance == 62
+    }
+}
+
+test "coarse and short selections use absolute window positions without duplicate centers" {
+    let a = frequency_grid(Window { start: 504, end: 890000 },1024,180)?
+    assert a.columns == 180 && column_start(a,179)+a.length == 890000
+    let tiny = frequency_grid(Window { start: 8, end: 88 },1024,100)?
+    assert tiny.columns == 1 && tiny.length == 80 && column_start(tiny,0) == 8
+    for size in [0u64,128,774,8192] {
+        let bad = try { frequency_grid(Window { start: 2, end: 502 },size,12)?; false } catch { Invalid { .. } => true }
+        assert bad
+    }
+}
+
+test "half-decibel storage covers the noise floor, normalized reference and overs" {
+    assert pixel_level(0.0) == 0 && pixel_level(0.000000000001) == 0
+    assert pixel_level(0.000001) == 120
+    assert pixel_level(0.25) == 228 && pixel_level(1.0) == 240
+    assert pixel_level(9.0) == 255
+}

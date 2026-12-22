@@ -1,0 +1,94 @@
+namespace groove
+
+struct FourierPlan {
+    size: u64,
+    order: Vec<u64> = [],
+    cosine: Vec<f64> = [],
+    sine: Vec<f64> = [],
+    hann: Vec<f64> = [],
+}
+
+struct ComplexBuffer {
+    real: Vec<f64>,
+    imag: Vec<f64>,
+}
+
+fn zeros(length: u64) -> Vec<f64> {
+    let values: Vec<f64> = []
+    for i in 0..length { values.push(0.0) }
+    values
+}
+
+fn empty_spectrum(size: u64) -> ComplexBuffer {
+    let blank = zeros(size)
+    ComplexBuffer { real: blank, imag: blank }
+}
+
+fn fft_plan(size: u64) -> FourierPlan fails { Invalid } {
+    if size < 2 || size > 65536 || !size.is_power_of_two() { fail Invalid { why: "FFT needs a power of two from 2 to 65536" } }
+    let plan = FourierPlan { size: size }
+    let bits = size.trailing_zeros()
+    for i in 0..size {
+        let reversed = 0u64
+        for j in 0..bits { reversed = (reversed << 1)|((i >> j)&1) }
+        plan.order.push(reversed)
+        let angle = 6.283185307179586*i.to_f64()/size.to_f64()
+        let c = angle.cos()
+        if i < size/2 {
+            plan.cosine.push(c)
+            plan.sine.push(angle.sin())
+        }
+        plan.hann.push(0.5-0.5*c)
+    }
+    plan
+}
+
+fn transform(plan: FourierPlan, mut buffer: ComplexBuffer, inverse: bool) fails { Invalid } {
+    let n = plan.size
+    if n != buffer.real.len() || n != buffer.imag.len() { fail Invalid { why: "FFT buffer does not match plan" } }
+    let re = buffer.real
+    let im = buffer.imag
+    for i in 0..n {
+        let j = plan.order[i]
+        if i < j {
+            let a = re[i]
+            let b = im[i]
+            re[i] = re[j]
+            im[i] = im[j]
+            re[j] = a
+            im[j] = b
+        }
+    }
+    let span = 2u64
+    let sign = if inverse { 1.0 } else { -1.0 }
+    while span <= n {
+        let half = span/2
+        let stride = n/span
+        let base = 0u64
+        while base < n {
+            for j in 0..half {
+                let left = base+j
+                let right = left+half
+                let c = plan.cosine[j*stride]
+                let s = sign*plan.sine[j*stride]
+                let x = c*re[right]-s*im[right]
+                let y = s*re[right]+c*im[right]
+                re[right] = re[left]-x
+                im[right] = im[left]-y
+                re[left] += x
+                im[left] += y
+            }
+            base += span
+        }
+        span *= 2
+    }
+    if inverse {
+        let scale = 1.0/n.to_f64()
+        for i in 0..n {
+            re[i] *= scale
+            im[i] *= scale
+        }
+    }
+    buffer.real = re
+    buffer.imag = im
+}

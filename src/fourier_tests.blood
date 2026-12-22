@@ -1,0 +1,56 @@
+namespace groove
+
+test "complex FFT matches a direct transform on a small signal" {
+    let plan = fft_plan(16)?
+    let x = empty_spectrum(16)
+    for i in 0..16 {
+        x.real[i] = ((i*11)%13).to_f64()-6.0
+        x.imag[i] = ((i*3)%7).to_f64()-3.0
+    }
+    let before = x
+    transform(plan,mut x,false)?
+    for k in 0..16 {
+        let re = 0.0
+        let im = 0.0
+        for i in 0..16 {
+            let angle = -6.283185307179586*(i*k).to_f64()/16.0
+            re += before.real[i]*angle.cos()-before.imag[i]*angle.sin()
+            im += before.real[i]*angle.sin()+before.imag[i]*angle.cos()
+        }
+        assert (re-x.real[k]).abs() < 0.0000001 && (im-x.imag[k]).abs() < 0.0000001
+    }
+    transform(plan,mut x,true)?
+    for i in 0..16 {
+        assert (x.real[i]-before.real[i]).abs() < 0.0000001
+        assert (x.imag[i]-before.imag[i]).abs() < 0.0000001
+    }
+}
+
+test "periodic Hann coherent gain and Parseval power" {
+    let plan = fft_plan(256)?
+    let x = empty_spectrum(256)
+    let energy = 0.0
+    let gain = 0.0
+    for i in 0..256 {
+        let s = plan.hann[i]
+        gain += s
+        energy += s*s
+        x.real[i] = s
+    }
+    assert (gain-128.0).abs() < 0.000001 && (energy-96.0).abs() < 0.000001
+    transform(plan,mut x,false)?
+    let total = 0.0
+    for i in 0..256 { total += x.real[i]*x.real[i]+x.imag[i]*x.imag[i] }
+    assert (total/256.0-energy).abs() < 0.000001
+}
+
+test "FFT length and buffer validation" {
+    for size in [0u64,1u64,255u64,65537u64] {
+        let bad = try { fft_plan(size)?; false } catch { Invalid { .. } => true }
+        assert bad
+    }
+    let plan = fft_plan(16)?
+    let x = empty_spectrum(8)
+    let bad = try { transform(plan,mut x,false)?; false } catch { Invalid { .. } => true }
+    assert bad
+}

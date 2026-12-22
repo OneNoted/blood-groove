@@ -13,10 +13,10 @@ mise run run -- encode build/foxglove.wav build/foxglove.flac --seek 16000
 mise run run -- album-plan examples/herbarium.json build/coltsfoot.wav build/foxglove.flac build/sea-holly.wav
 mise run run -- album examples/herbarium.json build/herbarium-master.flac build/coltsfoot.wav build/foxglove.flac build/sea-holly.wav
 mise run run -- verify build/herbarium-master.flac
-mise run run -- study build/herbarium-master.flac build/herbarium-master.html --tracks --map 1 --tune --size 1024 --columns 472
+mise run run -- study build/herbarium-master.flac build/herbarium-review.html --review --ceiling -1.5 --tracks --map 1 --tune --size 1024 --columns 472
 ```
 
-Open the HTML file and jump between movements with comma and period. The spectrogram and pitch track follow the reed. For a faster preview omit everything after `--tracks`.
+Open the HTML file and jump between movements with comma and period. The spectrogram and pitch track follow the reed. For a faster preview use only `--tracks` after the destination.
 
 ## Write a manifest
 

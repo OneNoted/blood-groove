@@ -77,6 +77,10 @@ Run `mise run run -- loudness build/citrus.flac --timeline` to follow a mix in 1
 
 If a second copy survives, [reconcile the two recordings](docs/releases/v0.23.0.md) to restore complementary gaps. Groove compares all overlapping audio and refuses conflicting samples.
 
+## Review the master
+
+Use `study --review` to [compare listening levels](docs/releases/v0.24.0.md), select loud passages or repaired sections and export CSV. Add `--tracks` for chapter readings. For the complete example, follow the [Herbarium walkthrough](docs/albums.md).
+
 ## Commands
 
 Use `mise run run -- --help` for the full syntax.
@@ -144,4 +148,5 @@ mise run test-loudness
 mise run test-gain
 mise run test-salvage
 mise run test-reconcile
+mise run test-review
 ```

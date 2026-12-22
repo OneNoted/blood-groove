@@ -38,6 +38,7 @@ fn usage() -> str {
     text.push_str("  groove study INPUT OUTPUT.html [--range START END] [--pair L R] [--title TEXT] [--map N|mid|side] [--size N] [--columns N] [--tune] [--art INDEX] [--tracks [--credits FILE.json] [--gaps next|previous|omit]]\n")
     text.push_str("  groove pitch INPUT [--range START END] [--channel N|mid|side] [--size N] [--hop N] [--low HZ] [--high HZ] [--reference HZ] [--gate DB] [--clarity PCT] [--minimum N] [--json]\n")
     text.push_str("  groove spectrum INPUT [--range START END] [--channel N|mid|side] [--size N] [--top N] [--reference HZ] [--json]\n")
+    text.push_str("  groove normalize-plan INPUT --target LUFS [--ceiling DB] [--json]\n")
     text.push_str("  groove headroom INPUT [--range START END] [--ceiling DB] [--json]\n")
     text.push_str("  groove loudness INPUT [--range START END] [--timeline] [--json]\n")
     text.push_str("  groove measure INPUT [--range START END] [--bins N] [--json]\n")
@@ -117,6 +118,7 @@ fn run() needs { std.sys.Fs, std.sys.Stdio, std.sys.Env } fails { Invalid, Diffe
         out(mark_file(path,arguments(2))?)?
         return
     }
+    if command == "normalize-plan" { out(gain_command(path,arguments(2))?)?; return }
     if command == "headroom" { out(headroom_file(path,arguments(2))?)?; return }
     if command == "loudness" { out(loud_file(path,arguments(2))?)?; return }
     if command == "measure" {

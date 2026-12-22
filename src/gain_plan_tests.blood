@@ -1,0 +1,48 @@
+namespace groove
+
+fn test_balance(level: f64, peak: f64, bits: u64) -> Programme fails { Invalid } {
+    let range = Window { start: 0, end: 48000 }
+    Programme {
+        levels: LoudReport {
+            rate: 48000, bits: bits, channels: 1, range: range,
+            integrated: Integrated { blocks: 7, lufs: .Some(level) },
+            momentary_max: .None, short_term_max: .None, range_lu: .None,
+            sample_peak: 100, sample_peak_db: .Some(peak), timeline: [],
+        },
+        peaks: Headroom { rate: 48000, range: range, ceiling: -1.0, max_gain_db: .Some(-1.0-peak) },
+    }
+}
+
+test "linked loudness plan respects the higher of sample and intersample peaks" {
+    let p = gain_plan(test_balance(-22.0,-2.0,16)?,-10.0)?
+    assert p.limited && p.requested_db == 12.0
+    assert p.applied_db < 1.0 && p.applied_db > 0.99
+    assert p.estimated_lufs < -21.0
+    assert gain_text(p).contains("ceiling")
+}
+
+test "attenuation reaches target without a limiter" {
+    let p = gain_plan(test_balance(-10.0,-3.0,24)?,-30.0)?
+    assert !p.limited && p.applied_db == -20.0
+    assert (p.multiplier-0.1).abs() < 0.00000001
+}
+
+test "an absent level or a ceiling below the rounding budget cannot be fitted" {
+    let a = test_balance(-20.0,-6.0,8)?
+    a.peaks.ceiling = -60.0
+    let bad = try { gain_plan(a,-15.0)?; false } catch { Invalid { .. } => true }
+    assert bad
+    a.peaks.ceiling = -1.0
+    a.levels.integrated.lufs = .None
+    bad = try { gain_plan(a,-15.0)?; false } catch { Invalid { .. } => true }
+    assert bad
+}
+
+test "normalization needs an explicit target and accepts hundredths" {
+    let opts = gain_options(["--json","--ceiling","-2.25","--target","-16.5"])?
+    assert opts.target == -16.5 && opts.ceiling == -2.25 && opts.json
+    for args in [[],["--ceiling","-1"],["--target","-70"],["--target","-18","--target","-19"]] {
+        let bad = try { gain_options(args)?; false } catch { Invalid { .. } => true }
+        assert bad
+    }
+}

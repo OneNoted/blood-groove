@@ -1,0 +1,60 @@
+namespace groove
+
+struct GainOptions {
+    target: f64,
+    ceiling: f64 = -1.0,
+    json: bool = false,
+}
+
+fn gain_options(args: Vec<str>) -> GainOptions fails { Invalid } {
+    let options = GainOptions { target: 0.0 }
+    let seen: Map<str,bool> = Map.new()
+    let i = 0u64
+    while i < args.len() {
+        let key = args[i]
+        if seen.contains(key) { fail Invalid { why: "repeated normalization option: $key" } }
+        seen.insert(key,true)
+        i += 1
+        if key == "--json" { options.json = true }
+        else if key == "--target" && i < args.len() {
+            options.target = level_arg(args[i],-60.0,0.0)?
+            i += 1
+        } else if key == "--ceiling" && i < args.len() {
+            options.ceiling = level_arg(args[i],-60.0,0.0)?
+            i += 1
+        } else { fail Invalid { why: "expected --target LUFS, --ceiling DB or --json" } }
+    }
+    if !seen.contains("--target") { fail Invalid { why: "choose a target loudness with --target LUFS" } }
+    options
+}
+
+fn gain_text(plan: GainPlan) -> str {
+    let original = level_text(plan.before.levels.integrated.lufs)
+    let target = hundredths(plan.target_lufs)
+    let ceiling = hundredths(plan.before.peaks.ceiling)
+    let gain = hundredths(plan.applied_db)
+    let expected = hundredths(plan.estimated_lufs)
+    let reason = if plan.limited { "limited by ceiling" } else { "set by target" }
+    "Input $original LUFS · target $target LUFS · ceiling $ceiling dBFS\nLinked gain $gain dB ($reason) · estimated $expected LUFS\n"
+}
+
+fn programme_scan(fd: std.os.Fd, source: Recording, size: u64, ceiling: f64) -> Programme needs { std.sys.Fs } fails { Invalid, std.sys.IoError } {
+    let meter = programme_meter(source.format,ceiling)?
+    let reader = audio_reader(source,size,meter.loud.range)?
+    while reader.position < reader.window.end {
+        let audio = next_audio(fd,mut reader)?
+        feed_programme(mut meter,audio)?
+    }
+    programme_result(meter)?
+}
+
+fn gain_command(path: str, args: Vec<str>) -> str needs { std.sys.Fs } fails { Invalid, std.sys.IoError } {
+    let options = gain_options(args)?
+    let size = regular_size(path)?
+    let fd = std.sys.Fs.open(path,std.sys.OpenHow.Read)?
+    defer { let _ = try std.sys.Fs.close(move fd) }
+    let source = recording(fd,size)?
+    let before = programme_scan(fd,source,size,options.ceiling)?
+    let plan = gain_plan(before,options.target)?
+    if options.json { "${std.json.encode(plan)}\n" } else { gain_text(plan) }
+}

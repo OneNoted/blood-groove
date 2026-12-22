@@ -79,3 +79,6 @@ run = "python3 tools/check_album.py"
 
 [tasks.test-loudness]
 run = "python3 tools/check_loudness.py"
+
+[tasks.test-gain]
+run = "python3 tools/check_gain.py"

@@ -77,7 +77,7 @@ fn run() needs { std.sys.Fs, std.sys.Stdio, std.sys.Env } fails { Invalid, std.s
         if path == "" || (mode != "" && mode != "--json") || (std.sys.Env.arg(3) ?? "") != "" {
             fail Invalid { why: "usage: groove info FILE [--json]" }
         }
-        let bytes = input_file(path)?
+        let bytes = info_bytes(path)?
         if riff(bytes.view_of()) {
             let info = wave(bytes.view_of())?
             if mode == "--json" { out("${std.json.encode(info)}\n")? }

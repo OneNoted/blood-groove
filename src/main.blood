@@ -18,6 +18,10 @@ fn usage() -> str {
     for command in ["info","frames","inspect","stats"] {
         text.push_str("  groove $command FILE [--json]\n")
     }
+    text.push_str("  groove tags INPUT.flac [--json]\n")
+    text.push_str("  groove tag-plan INPUT.flac EDITS... [--json]\n")
+    text.push_str("  groove tag INPUT.flac OUTPUT.flac EDITS... [--json]\n")
+    text.push_str("    Edits: --set KEY=VALUE | --add KEY=VALUE | --drop KEY | --clear | --load FILE.json | --pad auto|keep|N\n")
     text.push_str("  groove exercise SCORE [--json]\n")
     text.push_str("  groove duet SCORE OUTPUT.wav\n")
     text.push_str("  groove coach SCORE AUDIO [--channel N] [--start POSITION] [--tolerance CENTS] [--json]\n")
@@ -43,6 +47,11 @@ fn run() needs { std.sys.Fs, std.sys.Stdio, std.sys.Env } fails { Invalid, Diffe
     if command == "--help" || command == "-h" { out(usage())?; return }
     let path = std.sys.Env.arg(1) ?? ""
     let mode = std.sys.Env.arg(2) ?? ""
+    if command == "tags" || command == "tag" || command == "tag-plan" {
+        let args = arguments(if command == "tag" { 3u64 } else { 2u64 })
+        out(tag_command(command,path,mode,args)?)?
+        return
+    }
     if command == "coach" {
         out(coach_file(lesson_file(path)?,mode,arguments(3))?)?
         return

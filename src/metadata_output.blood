@@ -1,0 +1,21 @@
+namespace groove
+
+fn replace_unique(mut edits: MetadataEdits, meta: Metadata, kind: u64, body: Vec<u8>) fails { Invalid } {
+    if kind != 4 && kind != 5 { fail Invalid { why: "expected a comment or cue sheet block" } }
+    let block = NewBlock { kind: kind, body: body }
+    for i in 0..meta.blocks.len() {
+        if meta.blocks[i].kind == kind { edits.replace.insert(i,block); return }
+    }
+    edits.add.push(block)
+}
+
+fn publish_metadata(source: std.os.Fd, size: u64, original: Metadata, prefix: [u8], dest: str) needs { std.sys.Fs } fails { Invalid, std.sys.IoError } {
+    let stage = stage_path(dest)?
+    if count_samples(source,original,size)? == 0 { fail Invalid { why: "no audio after metadata" } }
+    let output = std.sys.Fs.open(stage,std.sys.OpenHow.CreateNew)?
+    defer { let _ = try std.sys.Fs.remove(stage) }
+    defer { let _ = try std.sys.Fs.close(move output) }
+    std.sys.Fs.write_all(output,prefix)?
+    copy_extent(source,output,original.audio,size)?
+    publish(stage,dest)?
+}

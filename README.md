@@ -31,6 +31,8 @@ mise run run -- encode build/glass.wav build/take.flac --tag TITLE=Echo --block 
 
 **Compare storage choices** with [adaptive stereo and linear prediction](docs/releases/v0.4.0.md). Stereo encoding is automatic. Optional `--lpc N` and `--partitions N` search additional models. Run `mise run test-models` and `mise run run -- stats build/contrasts-auto.flac` to account for every bit of a stereo example.
 
+**Find a sample** with [indexed, streaming decoding](docs/releases/v0.5.0.md). Run `mise run test-seek`, then `mise run run -- locate build/glass.flac 7311`. Rebuild a seek table without changing encoded audio using `mise run run -- reindex build/glass.flac build/new.flac 1024`.
+
 ## Commands
 
 With the reference `flac` and `metaflac` utilities on PATH, `mise run oracle` creates a short two-voice recording in `build/` and checks Groove against an independent frame analysis.
@@ -46,4 +48,4 @@ mise run run -- frames build/glass.flac
 
 **frames** displays a tab-separated packet table. Add `--json` for machine-readable rows. Positions are zero-based samples per channel. A row starting at 6144 with a count of 1024 covers samples 6144 through 7167 inclusive. Offsets and lengths describe whole frames, including their checksums. Assignments 0 through 7 represent independent channels, 8 stores left and difference, 9 stores difference and right, and 10 stores mid and difference.
 
-The scanner tests candidate sync boundaries against frame CRCs, header checksums, sequence numbers and any supplied seek points. It reads a constant audio format throughout the stream. This packet inspection does not decode subframes or verify the recorded PCM digest. Inputs are regular files up to 256 MiB held in memory. Start with short recordings. Ogg FLAC, floating-point WAVE, RF64 and trailing tags are outside this reader.
+The scanner tests candidate sync boundaries against frame CRCs, header checksums, sequence numbers and any supplied seek points. It reads a constant audio format throughout the stream. This packet inspection does not decode subframes or verify the recorded PCM digest. Use regular files. FLAC info, locate, reindex and decode use bounded reads. Other input buffers are limited to 256 MiB. Output paths must be new. Leave room for a staged copy beside the destination. Ogg FLAC, floating-point WAVE, RF64 and trailing tags are outside this reader.

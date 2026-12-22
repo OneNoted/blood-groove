@@ -1,0 +1,23 @@
+namespace groove
+
+fn package_study(layout: str, styles: str, script: str, data: str) -> str fails { Invalid } {
+    if !layout.contains("@DATA@") || !layout.contains("@STYLE@") || !layout.contains("@SCRIPT@") {
+        fail Invalid { why: "incomplete listening room template" }
+    }
+    layout.replace("@STYLE@",styles).replace("@SCRIPT@",script).replace("@DATA@",inline_json(data))
+}
+
+fn asset(path: str) -> str needs { std.sys.Fs } fails { Invalid, std.sys.IoError } {
+    let bytes = input_file(path)?
+    std.text.from_utf8_slice(bytes.view_of()) ?? fail Invalid { why: "invalid UTF-8 in listening room asset" }
+}
+
+fn export_study(path: str, dest: str, args: Vec<str>) needs { std.sys.Fs } fails { Invalid, std.sys.IoError } {
+    let _ = stage_path(dest)?
+    let layout = asset("studio/study.html")?
+    let styles = asset("studio/study.css")?
+    let script = asset("studio/study.js")?
+    let data = build_study(path,args)?
+    let page = package_study(layout,styles,script,std.json.encode(data))?
+    write_output(dest,std.text.to_bytes(page).view_of())?
+}

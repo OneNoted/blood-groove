@@ -34,3 +34,12 @@ test "study window, channel and duration controls" {
         assert bad
     }
 }
+
+test "study markup inserts untrusted data after fixed templates" {
+    let source = "<style>@STYLE@</style><script>@SCRIPT@</script><script type='application/json'>@DATA@</script>"
+    let page = package_study(source,"body{}","setup()",std.json.encode("@SCRIPT@</script>"))?
+    assert page.contains("<style>body{}</style>") && page.contains("<script>setup()</script>")
+    assert page.contains("@SCRIPT@") && !page.contains("@SCRIPT@</script>")
+    let bad = try { package_study("invalid","a","b","c")?; false } catch { Invalid { .. } => true }
+    assert bad
+}

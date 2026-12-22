@@ -55,6 +55,8 @@ Use [artwork commands](docs/releases/v0.15.0.md) to add a PNG or JPEG sleeve and
 
 Use the [Foxglove cue sheet](examples/foxglove.cue) to [mark tracks](docs/releases/v0.16.0.md) in one recording and inspect pre-gaps and index points.
 
+The [album splitter](docs/releases/v0.17.0.md) uses the same range decisions as the `study --tracks` navigator. Supply [track credits](examples/foxglove.json) for named chapters and independent FLAC outputs.
+
 ## Commands
 
 Use `mise run run -- --help` for the full syntax.
@@ -65,6 +67,7 @@ Use `mise run run -- --help` for the full syntax.
 | `tags`, `tag-plan`, `tag` | Read, preview and save native FLAC comments in a new file. |
 | `pictures`, `extract-art`, `art` | Inspect, extract, replace and remove embedded artwork. |
 | `cues`, `cue` | Read and revise native cue sheets using CD frames or sample positions. |
+| `split` | Preview or export individual FLAC tracks from an embedded cue sheet. |
 | `frames` | List packet sizes, byte positions, sample ranges and stereo assignments after CRC and sequence checks. |
 | `inspect`, `stats` | [Decode the predictors](docs/releases/v0.2.0.md) or account for all storage bits. |
 | `locate`, `reindex` | [Find a sample or rebuild the index](docs/releases/v0.5.0.md) without rewriting coded audio. A zero interval removes seek points. |
@@ -108,4 +111,5 @@ mise run test-practice
 mise run test-metadata
 mise run test-art
 mise run test-cues
+mise run test-split
 ```

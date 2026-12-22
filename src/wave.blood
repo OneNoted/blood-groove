@@ -1,0 +1,96 @@
+namespace groove
+
+struct Wave {
+    rate: u64,
+    channels: u64,
+    bits: u64,
+    container: u64,
+    stride: u64,
+    mask: u64,
+    offset: u64 = 0,
+    total: u64 = 0,
+}
+
+fn le16(data: [u8], at: u64) -> u64 {
+    std.bytes.load_u16_le(data,at).to_u64()
+}
+
+fn le32(data: [u8], at: u64) -> u64 {
+    std.bytes.load_u32_le(data,at).to_u64()
+}
+
+fn riff(data: [u8]) -> bool {
+    data.len() >= 4 && le32(data,0) == 1179011410
+}
+
+fn pcm_guid() -> Vec<u8> {
+    [1,0,0,0,0,0,16,0,128,0,0,170,0,56,155,113]
+}
+
+fn wave_format(data: [u8]) -> Wave fails { Invalid } {
+    if data.len() < 16 { fail Invalid { why: "truncated WAVE format" } }
+    let code = le16(data,0)
+    let channels = le16(data,2)
+    let rate = le32(data,4)
+    let stride = le16(data,12)
+    let width = le16(data,14)
+    let bits = width
+    let mask = 0u64
+    if code == 65534 {
+        if data.len() < 40 || le16(data,16) < 22 || le16(data,16)+18 > data.len() {
+            fail Invalid { why: "truncated extensible WAVE format" }
+        }
+        if !std.bytes.eq(data[24..40],pcm_guid().view_of()) { fail Invalid { why: "expected a PCM subformat" } }
+        bits = le16(data,18)
+        mask = le32(data,20)
+    } else if code != 1 { fail Invalid { why: "expected integer PCM" } }
+    if channels < 1 || channels > 8 || rate < 1 || rate > 1048575 { fail Invalid { why: "unsupported channel count or sample rate" } }
+    if width == 0 || width > 32 || width%8 != 0 || bits < 4 || bits > width {
+        fail Invalid { why: "invalid integer PCM depth" }
+    }
+    if stride != channels*(width/8) || le32(data,8) != stride*rate { fail Invalid { why: "inconsistent PCM alignment or byte rate" } }
+    Wave { rate: rate, channels: channels, bits: bits, container: width, stride: stride, mask: mask }
+}
+
+fn wave(data: [u8]) -> Wave fails { Invalid } {
+    if data.len() < 12 || !riff(data) || le32(data,8) != 1163280727 { fail Invalid { why: "expected RIFF/WAVE" } }
+    let end = le32(data,4)+8
+    if end > data.len() || end < 12 { fail Invalid { why: "truncated RIFF form" } }
+    let pos = 12u64
+    let format = 0u64
+    let length = 0u64
+    let samples = 0u64
+    let bytes = 0u64
+    while pos < end {
+        if pos+8 > end { fail Invalid { why: "incomplete WAVE chunk directory" } }
+        let kind = le32(data,pos)
+        let size = le32(data,pos+4)
+        pos += 8
+        if pos+size > end { fail Invalid { why: "truncated WAVE chunk at byte $pos" } }
+        if kind == 544501094 {
+            if format != 0 { fail Invalid { why: "duplicate WAVE format" } }
+            format = pos
+            length = size
+        }
+        if kind == 1635017060 {
+            if samples != 0 { fail Invalid { why: "duplicate PCM payload" } }
+            samples = pos
+            bytes = size
+        }
+        pos += size+size%2
+    }
+    if format == 0 || samples == 0 { fail Invalid { why: "expected fmt and data chunks" } }
+    let info = wave_format(data[format..format+length])?
+    if bytes%info.stride != 0 { fail Invalid { why: "incomplete PCM sample frame" } }
+    info.offset = samples
+    info.total = bytes/info.stride
+    info
+}
+
+fn wave_text(info: Wave) -> str {
+    let text = std.text.to_bytes("WAVE · ${info.rate} Hz · ${info.bits} bits · ${info.channels} channels\n")
+    text.push_str("Samples per channel  ${info.total}\n")
+    text.push_str("Container bits       ${info.container}\n")
+    text.push_str("First audio byte     ${info.offset}\n")
+    std.text.from_utf8_slice(text.view_of()) ?? ""
+}

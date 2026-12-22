@@ -27,6 +27,12 @@ fn run() needs { std.sys.Fs, std.sys.Stdio, std.sys.Env } fails { Invalid, std.s
             fail Invalid { why: "usage: groove info FILE [--json]" }
         }
         let bytes = input_file(path)?
+        if riff(bytes.view_of()) {
+            let info = wave(bytes.view_of())?
+            if mode == "--json" { out("${std.json.encode(info)}\n")? }
+            else { out(wave_text(info))? }
+            return
+        }
         let report = metadata(bytes.view_of())?
         if mode == "--json" { out("${std.json.encode(report)}\n")? }
         else { out(metadata_text(report))? }

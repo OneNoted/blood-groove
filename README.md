@@ -29,6 +29,8 @@ mise run test-encode
 mise run run -- encode build/glass.wav build/take.flac --tag TITLE=Echo --block 1024 --seek 1500
 ```
 
+**Compare storage choices** with [adaptive stereo and linear prediction](docs/releases/v0.4.0.md). Stereo encoding is automatic. Optional `--lpc N` and `--partitions N` search additional models. Run `mise run test-models` and `mise run run -- stats build/contrasts-auto.flac` to account for every bit of a stereo example.
+
 ## Commands
 
 With the reference `flac` and `metaflac` utilities on PATH, `mise run oracle` creates a short two-voice recording in `build/` and checks Groove against an independent frame analysis.

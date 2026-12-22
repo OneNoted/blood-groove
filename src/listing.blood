@@ -1,0 +1,63 @@
+namespace groove
+
+struct ListingOptions {
+    range: Window = Window { start: 0, end: 0 },
+    json: bool = false,
+}
+
+fn listing_options(args: Vec<str>, rate: u64, total: u64) -> ListingOptions fails { Invalid } {
+    let opts = ListingOptions {}
+    let selected = false
+    let i = 0u64
+    while i < args.len() {
+        let key = args[i]
+        if key == "--json" && !opts.json { opts.json = true; i += 1 }
+        else if key == "--range" && !selected && i+2 < args.len() {
+            opts.range = selection_range(args[i+1],args[i+2],rate)?
+            selected = true
+            i += 3
+        } else { fail Invalid { why: "expected --range START END or --json" } }
+    }
+    if total > 0 && (opts.range.start >= total || opts.range.end > total) { fail Invalid { why: "frame range outside FLAC stream" } }
+    opts
+}
+
+fn first_seek(points: [SeekPoint], sample: u64) -> u64 {
+    let lo = 0u64
+    let hi = points.len()
+    while lo < hi {
+        let m = lo+(hi-lo)/2
+        if points[m].sample < sample { lo = m+1 } else { hi = m }
+    }
+    lo
+}
+
+fn list_frames(path: str, args: Vec<str>, inspect: bool) needs { std.sys.Fs, std.sys.Stdio } fails { Invalid, std.sys.IoError } {
+    if path == "" { fail Invalid { why: "expected a FLAC recording" } }
+    let size = regular_size(path)?
+    let fd = std.sys.Fs.open(path,std.sys.OpenHow.Read)?
+    defer { let _ = try std.sys.Fs.close(move fd) }
+    let meta = metadata(read_prefix(fd,size)?.view_of())?
+    let opts = listing_options(args,meta.info.rate,meta.info.total)?
+    let anchor = seek_origin(meta,opts.range.start,size)?
+    let scan = begin_cursor(meta,anchor,size)
+    let seek = first_seek(meta.seek.points.view_of(),anchor.sample)
+    let list = start_listing(opts.json,inspect)
+    while scan.base+scan.consumed < size && (opts.range.end == 0 || scan.sample < opts.range.end) {
+        let row = next_packet(fd,mut scan,meta.info)?
+        seek = check_seek_entry(meta,row,scan.base+row.offset,seek)?
+        if scan.sample <= opts.range.start { continue }
+        let coding: Vec<Coding> = []
+        if inspect { coding = decode_packet(scan.bytes.view_of(),meta.info,row)?.coding }
+        row.offset += scan.base
+        listing_row(mut list,row,coding)
+        if list.bytes.len() >= 32768 {
+            std.sys.Stdio.write_out(list.bytes.view_of())?
+            list.bytes = []
+        }
+    }
+    if list.count == 0 || scan.sample < opts.range.end { fail Invalid { why: "incomplete frame selection" } }
+    if scan.base+scan.consumed == size && seek != meta.seek.points.len() { fail Invalid { why: "seek point outside frame boundaries" } }
+    end_listing(mut list)
+    std.sys.Stdio.write_out(list.bytes.view_of())?
+}

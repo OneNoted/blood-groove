@@ -15,9 +15,10 @@ fn out(text: str) needs { std.sys.Stdio } fails { std.sys.IoError } {
 
 fn usage() -> str {
     let text = std.text.to_bytes("Groove · lossless audio tools\n\n")
-    for command in ["info","frames","inspect","stats","verify"] {
+    for command in ["info","stats","verify"] {
         text.push_str("  groove $command FILE [--json]\n")
     }
+    for command in ["frames","inspect"] { text.push_str("  groove $command FILE [--range START END] [--json]\n") }
     text.push_str("  groove split INPUT.flac PREFIX [--plan] [--credits FILE.json] [--gaps next|previous|omit] [--json]\n")
     text.push_str("  groove cues INPUT.flac [--json | --text | --gaps next|previous|omit]\n")
     text.push_str("  groove cue INPUT.flac OUTPUT.flac (--load FILE.cue | --from-json FILE.json | --drop) [--pad auto|keep|N]\n")
@@ -183,20 +184,7 @@ fn run() needs { std.sys.Fs, std.sys.Stdio, std.sys.Env } fails { Invalid, Diffe
         return
     }
     if command == "frames" || command == "inspect" {
-        if path == "" || (mode != "" && mode != "--json") || (std.sys.Env.arg(3) ?? "") != "" {
-            fail Invalid { why: "usage: groove $command FILE [--json]" }
-        }
-        let bytes = input_file(path)?
-        let report = metadata(bytes.view_of())?
-        let rows = packets(bytes.view_of(),report)?
-        if command == "inspect" {
-            let details = inspect(bytes.view_of(),report,rows)?
-            if mode == "--json" { out("${std.json.encode(details)}\n")? }
-            else { out(inspection_text(details))? }
-            return
-        }
-        if mode == "--json" { out("${std.json.encode(rows)}\n")? }
-        else { out(packet_text(rows))? }
+        list_frames(path,arguments(2),command == "inspect")?
         return
     }
     if command == "info" {

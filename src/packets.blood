@@ -79,11 +79,3 @@ fn assignment_name(code: u64) -> str {
     if code == 0 { return "mono" }
     "independent"
 }
-
-fn packet_text(rows: Vec<Packet>) -> str {
-    let text = std.text.to_bytes("Sample\tCount\tOffset\tBytes\tCoding\n")
-    for row in rows {
-        text.push_str("${row.start}\t${row.count}\t${row.offset}\t${row.length}\t${assignment_name(row.assignment)}\n")
-    }
-    std.text.from_utf8_slice(text.view_of()) ?? ""
-}

@@ -1,0 +1,35 @@
+namespace groove
+
+struct Location {
+    sample: u64,
+    anchor: SeekPoint,
+    packet: Packet,
+    displacement: u64,
+    visited: u64,
+    read_bytes: u64,
+}
+
+fn locate(path: str, sample: u64) -> Location needs { std.sys.Fs } fails { Invalid, std.sys.IoError } {
+    let size = regular_size(path)?
+    let fd = std.sys.Fs.open(path,std.sys.OpenHow.Read)?
+    defer { let _ = try std.sys.Fs.close(move fd) }
+    let meta = metadata(read_prefix(fd,size,false)?.view_of())?
+    let anchor = seek_origin(meta,sample,size)?
+    let scan = begin_cursor(meta,anchor,size)
+    while scan.base+scan.consumed < size {
+        let row = next_packet(fd,mut scan,meta.info)?
+        if scan.sample > sample {
+            row.offset += scan.base
+            return Location {
+                sample: sample, anchor: anchor, packet: row, displacement: sample-row.start,
+                visited: scan.visited, read_bytes: scan.read_bytes,
+            }
+        }
+    }
+    fail Invalid { why: "sample outside recording" }
+}
+
+fn location_text(where: Location) -> str {
+    let row = where.packet
+    "Sample ${where.sample} · frame at byte ${row.offset} (${row.length} bytes)\nStart ${row.start} · skip ${where.displacement} of ${row.count} samples\nAnchor ${where.anchor.sample} · ${where.visited} frames · ${where.read_bytes} audio bytes read\n"
+}

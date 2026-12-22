@@ -27,6 +27,17 @@ fn run() needs { std.sys.Fs, std.sys.Stdio, std.sys.Env } fails { Invalid, std.s
     if command == "--help" || command == "-h" { out(usage())?; return }
     let path = std.sys.Env.arg(1) ?? ""
     let mode = std.sys.Env.arg(2) ?? ""
+    if command == "locate" {
+        let format = std.sys.Env.arg(3) ?? ""
+        if path == "" || (format != "" && format != "--json") || (std.sys.Env.arg(4) ?? "") != "" {
+            fail Invalid { why: "usage: groove locate INPUT.flac SAMPLE [--json]" }
+        }
+        let sample = std.text.parse_u64(mode) ?? fail Invalid { why: "expected a sample number" }
+        let result = locate(path,sample)?
+        if format == "--json" { out("${std.json.encode(result)}\n")? }
+        else { out(location_text(result))? }
+        return
+    }
     if command == "stats" {
         if path == "" || (mode != "" && mode != "--json") || (std.sys.Env.arg(3) ?? "") != "" {
             fail Invalid { why: "usage: groove stats INPUT.flac [--json]" }

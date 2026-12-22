@@ -1,0 +1,40 @@
+namespace groove
+
+test "floor search uses the preceding point and rejects impossible offsets" {
+    let v = test_track(false)
+    let report = metadata(v.view_of())?
+    report.seek.points.push(SeekPoint { sample: 16, offset: 15, count: 7 })
+    assert seek_origin(report,14,v.len())?.offset == 0
+    assert seek_origin(report,16,v.len())?.offset == 15
+    assert seek_origin(report,22,v.len())?.sample == 16
+    let bad = try { seek_origin(report,23,v.len())?; false } catch { Invalid { .. } => true }
+    assert bad
+    report.seek.points[0].offset = 18446744073709551614u64
+    bad = try { seek_origin(report,17,v.len())?; false } catch { Invalid { .. } => true }
+    assert bad
+}
+
+test "partial buffers need sync or actual EOF for final CRC" {
+    let v = test_track(false)
+    let report = metadata(v.view_of())?
+    let header = frame_header(v.view_of(),42,report.info)?
+    let table = crc_table()
+    assert packet_boundary(v[0..57],42,header,table.view_of(),false) == 0
+    assert packet_boundary(v[0..58],42,header,table.view_of(),false) == 0
+    assert packet_boundary(v[0..59],42,header,table.view_of(),false) == 57
+    assert packet_boundary(v[0..57],42,header,table.view_of(),true) == 57
+}
+
+test "fixed and variable frame numbers are checked at a nonzero anchor" {
+    for mode in [false,true] {
+        let v = test_track(mode)
+        let meta = metadata(v.view_of())?
+        let h = frame_header(v.view_of(),57,meta.info)?
+        let point = SeekPoint { sample: 16, offset: 15, count: 7 }
+        let cursor = begin_cursor(meta,point,v.len())
+        check_position(cursor,h,meta.info,15)?
+        cursor.sample += 1
+        let bad = try { check_position(cursor,h,meta.info,15)?; false } catch { Invalid { .. } => true }
+        assert bad
+    }
+}

@@ -9,15 +9,15 @@ copy struct Packet {
     assignment: u64,
 }
 
-fn packet_end(data: [u8], offset: u64, header: FrameHeader, table: [u64]) -> u64 fails { Invalid } {
+fn packet_boundary(data: [u8], offset: u64, header: FrameHeader, table: [u64], eof: bool) -> u64 {
     let crc = 0u64
     for at in offset..data.len() {
         crc = ((crc&255) << 8) ^ table[(crc >> 8) ^ data[at].to_u64()]
         let end = at+1
         if crc != 0 || end < header.payload+4 { continue }
-        if end == data.len() || (end+2 <= data.len() && (be16(data,end)&65534) == 65528) { return end }
+        if (eof && end == data.len()) || (end+2 <= data.len() && (be16(data,end)&65534) == 65528) { return end }
     }
-    fail Invalid { why: "frame CRC mismatch or missing boundary after byte $offset" }
+    0
 }
 
 fn packets(data: [u8], report: Metadata) -> Vec<Packet> fails { Invalid } {
@@ -33,7 +33,8 @@ fn packets(data: [u8], report: Metadata) -> Vec<Packet> fails { Invalid } {
         if header.number != expected || (rows.len() > 0 && rows[0].variable != header.variable) {
             fail Invalid { why: "frame sequence discontinuity at byte $offset" }
         }
-        let end = packet_end(data,offset,header,table.view_of())?
+        let end = packet_boundary(data,offset,header,table.view_of(),true)
+        if end == 0 { fail Invalid { why: "frame CRC mismatch or missing boundary after byte $offset" } }
         if end < data.len() && (header.count < info.min_block || (!header.variable && header.count != info.max_block)) {
             fail Invalid { why: "inconsistent block size at byte $offset" }
         }

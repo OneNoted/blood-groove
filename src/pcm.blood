@@ -1,0 +1,41 @@
+namespace groove
+
+fn append_pcm(mut dest: Vec<u8>, info: Wave, audio: Audio, start: u64, end: u64) fails { Invalid } {
+    if audio.channels.len() != info.channels || start > end { fail Invalid { why: "invalid audio window" } }
+    for plane in audio.channels {
+        if end > plane.len() { fail Invalid { why: "incomplete audio plane" } }
+    }
+    let shift = info.container-info.bits
+    let width = info.container/8
+    let bias = if width == 1 { 128i64 } else { 0i64 }
+    for i in start..end {
+        for c in 0..info.channels {
+            let value = audio.channels[c][i]
+            if !fits_sample(value,info.bits) { fail Invalid { why: "sample exceeds output depth" } }
+            let packed = (value << shift.to_i64())+bias
+            put_le(mut dest,(packed&4294967295i64).to_u64(),width)
+        }
+    }
+}
+
+fn pcm_read(data: [u8], info: Wave, start: u64, end: u64) -> Audio fails { Invalid } {
+    if start > end || end > info.total || info.offset+end*info.stride > data.len() { fail Invalid { why: "PCM window outside recording" } }
+    let audio = Audio {}
+    let width = info.container/8
+    let shift = info.container-info.bits
+    let mask = (1u64 << shift)-1
+    for channel in 0..info.channels {
+        let samples: Vec<i64> = []
+        let at = info.offset+start*info.stride+channel*width
+        for i in start..end {
+            let raw = data[at].to_u64()
+            for b in 1..width { raw = raw|(data[at+b].to_u64() << (8*b)) }
+            if (raw&mask) != 0 { fail Invalid { why: "nonzero low PCM padding at byte $at" } }
+            let value = if width == 1 { raw.to_i64()-128i64 } else { sign_extend(raw,info.container) }
+            samples.push(value >> shift.to_i64())
+            at += info.stride
+        }
+        audio.channels.push(samples)
+    }
+    audio
+}

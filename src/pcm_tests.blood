@@ -1,0 +1,51 @@
+namespace groove
+
+test "signed extrema round trip at every precision" {
+    for bits in 4..33 {
+        let w = pcm_format(48000,2,bits,0,3)?
+        let amp = (1u64 << (bits-1)).to_i64()
+        let input = Audio { channels: [[-amp,0,amp-1i64],[amp-1i64,-1,-amp]] }
+        let bytes = wave_header(w)
+        append_pcm(mut bytes,w,input,0,3)?
+        let result = wave(bytes.view_of())?
+        assert result.bits == bits && result.channels == 2 && result.total == 3
+        let actual = pcm_read(bytes.view_of(),result,0,3)?
+        for i in 0..3 {
+            for j in 0..2 {
+                assert actual.channels[j][i] == input.channels[j][i]
+            }
+        }
+    }
+}
+
+test "unsigned PCM eight has midpoint 128 and a final pad" {
+    let v = test_wave()
+    let w = wave(v.view_of())?
+    let a = pcm_read(v.view_of(),w,0,3)?
+    assert a.channels[0][0] == -128i64 && a.channels[0][1] == 0i64 && a.channels[0][2] == 127i64
+    let bytes = wave_header(w)
+    append_pcm(mut bytes,w,a,0,3)?
+    wave_pad(mut bytes)
+    assert bytes.len() == 48 && le32(bytes.view_of(),4) == 40 && le32(bytes.view_of(),40) == 3
+    assert bytes[44] == 0 && bytes[45] == 128 && bytes[46] == 255 && bytes[47] == 0
+}
+
+test "nonzero low padding and overflowing samples fail" {
+    let w = pcm_format(48000,1,20,0,1)?
+    let bytes = wave_header(w)
+    for i in 0..4 { bytes.push(1u8) }
+    let bad = try { pcm_read(bytes.view_of(),w,0,1)?; false } catch { Invalid { .. } => true }
+    assert bad
+    let a = Audio { channels: [[524288]] }
+    bad = try { append_pcm(mut bytes,w,a,0,1)?; false } catch { Invalid { .. } => true }
+    assert bad
+}
+
+test "multichannel output records default and explicit speakers" {
+    let standard = pcm_format(96000,6,24,0,0)?
+    assert standard.mask == 63 && standard.offset == 68
+    let explicit = pcm_format(96000,6,24,1551,0)?
+    assert wave(wave_header(explicit).view_of())?.mask == 1551
+    let bad = try { pcm_format(96000,6,24,7,0)?; false } catch { Invalid { .. } => true }
+    assert bad
+}

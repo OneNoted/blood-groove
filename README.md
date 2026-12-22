@@ -43,6 +43,10 @@ Render a solo with `mise run run -- demo build/bass.wav --bars 2 --stem bass`, t
 
 Add `--map 0` to a study for an [interactive spectrogram](docs/releases/v0.12.0.md). Add `--tune` on a solo line to select and loop individual notes.
 
+## Practice with Foxglove
+
+[Foxglove](docs/releases/v0.13.0.md) pairs an equal-tempered guide with a deliberately detuned reed. [Render the score](docs/practice.md), listen for the five tuning slips and check your own performance.
+
 ## Commands
 
 Use `mise run run -- --help` for the full syntax.
@@ -59,6 +63,7 @@ Use `mise run run -- --help` for the full syntax.
 | `measure`, `marks` | [Check levels and find takes](docs/releases/v0.8.0.md). Add `--json` for machine-readable results. |
 | `spectrum` | Analyze a sample range or export linear amplitudes and interpolated peaks with `--json`. |
 | `pitch` | Measure tuning and steadiness of one voice or export the whole contour with `--json`. |
+| `exercise`, `duet`, `coach` | Read a tuning exercise, render guide and performance, or review a take. |
 | `plan`, `cut`, `assemble` | Preview a timeline or join compatible passages from WAVE and FLAC. |
 | `demo`, `study` | Render the original instrumental or make an offline listening page for another recording. |
 
@@ -88,4 +93,5 @@ mise run test-study
 mise run test-spectrum
 mise run test-tuner
 mise run test-map
+mise run test-practice
 ```

@@ -14,7 +14,7 @@ fn out(text: str) needs { std.sys.Stdio } fails { std.sys.IoError } {
 }
 
 fn usage() -> str {
-    "Groove · lossless audio tools\n\n  groove info FILE [--json]\n  groove frames FILE [--json]\n"
+    "Groove · lossless audio tools\n\n  groove info FILE [--json]\n  groove frames FILE [--json]\n  groove inspect FILE [--json]\n"
 }
 
 fn run() needs { std.sys.Fs, std.sys.Stdio, std.sys.Env } fails { Invalid, std.sys.IoError } {
@@ -22,12 +22,19 @@ fn run() needs { std.sys.Fs, std.sys.Stdio, std.sys.Env } fails { Invalid, std.s
     if command == "--help" || command == "-h" { out(usage())?; return }
     let path = std.sys.Env.arg(1) ?? ""
     let mode = std.sys.Env.arg(2) ?? ""
-    if command == "frames" {
+    if command == "frames" || command == "inspect" {
         if path == "" || (mode != "" && mode != "--json") || (std.sys.Env.arg(3) ?? "") != "" {
-            fail Invalid { why: "usage: groove frames FILE [--json]" }
+            fail Invalid { why: "usage: groove $command FILE [--json]" }
         }
         let bytes = input_file(path)?
-        let rows = packets(bytes.view_of(),metadata(bytes.view_of())?)?
+        let report = metadata(bytes.view_of())?
+        let rows = packets(bytes.view_of(),report)?
+        if command == "inspect" {
+            let details = inspect(bytes.view_of(),report,rows)?
+            if mode == "--json" { out("${std.json.encode(details)}\\n")? }
+            else { out(inspection_text(details))? }
+            return
+        }
         if mode == "--json" { out("${std.json.encode(rows)}\n")? }
         else { out(packet_text(rows))? }
         return

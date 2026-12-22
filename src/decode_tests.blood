@@ -1,0 +1,39 @@
+namespace groove
+
+test "reconstruct asymmetric stereo pairs in every assignment" {
+    for pair in [[-128i64,127i64],[127i64,-128i64],[-10i64,-11i64],[0i64,0i64]] {
+        let l = pair[0]
+        let r = pair[1]
+        for mode in 8..11 {
+            let a = if mode == 8 { l } else if mode == 9 { l-r } else { (l+r) >> 1i64 }
+            let b = if mode == 9 { r } else { l-r }
+            let left: Vec<i64> = [a]
+            let right: Vec<i64> = [b]
+            undo_stereo(mut left,mut right,mode,8)?
+            assert left[0] == l && right[0] == r
+        }
+    }
+}
+
+test "side difference needs one more bit than a signed PCM sample" {
+    let a: Vec<i64> = [-1]
+    let b: Vec<i64> = [-4294967295]
+    undo_stereo(mut a,mut b,10,32)?
+    assert a[0] == -2147483648i64 && b[0] == 2147483647i64
+    let bad = try { undo_stereo(mut a,mut b,8,32)?; false } catch { Invalid { .. } => true }
+    assert bad
+}
+
+test "packet decoder consumes exactly the two coded channels" {
+    let v = test_track(false)
+    let report = metadata(v.view_of())?
+    let indexes = packets(v.view_of(),report)?
+    let plane = decode_packet(v.view_of(),report.info,indexes[1])?
+    assert plane.channels.len() == 2 && plane.channels[0].len() == 7
+    assert plane.channels[0][0] == -8i64 && plane.channels[1][6] == 0i64
+    assert plane.coding[0].kind == "constant" && plane.coding[1].length_bits == 24
+    let short = indexes[1]
+    short.length -= 1
+    let bad = try { decode_packet(v.view_of(),report.info,short)?; false } catch { Invalid { .. } => true }
+    assert bad
+}

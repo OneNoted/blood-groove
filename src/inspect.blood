@@ -1,0 +1,27 @@
+namespace groove
+
+struct Detail {
+    packet: Packet,
+    coding: Vec<Coding>,
+}
+
+fn inspect(data: [u8], report: Metadata, rows: Vec<Packet>) -> Vec<Detail> fails { Invalid } {
+    let details: Vec<Detail> = []
+    for row in rows {
+        let audio = decode_packet(data,report.info,row)?
+        details.push(Detail { packet: row, coding: audio.coding })
+    }
+    details
+}
+
+fn inspection_text(details: Vec<Detail>) -> str {
+    let text = std.text.to_bytes("Sample\tPlane\tCoding\tOrder\tDepth\tWasted\tParts\tBits\n")
+    for item in details {
+        for channel in 0..item.coding.len() {
+            let s = item.coding[channel]
+            let parts = if s.kind == "lpc" || s.kind == "fixed" { 1u64 << s.partition_order } else { 0u64 }
+            text.push_str("${item.packet.start}\t$channel\t${s.kind}\t${s.order}\t${s.width}\t${s.wasted}\t$parts\t${s.length_bits}\n")
+        }
+    }
+    std.text.from_utf8_slice(text.view_of()) ?? ""
+}

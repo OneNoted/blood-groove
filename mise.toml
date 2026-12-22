@@ -67,3 +67,6 @@ run = "python3 tools/check_art.py"
 
 [tasks.test-cues]
 run = "python3 tools/check_cues.py"
+
+[tasks.test-split]
+run = "python3 tools/check_split.py"

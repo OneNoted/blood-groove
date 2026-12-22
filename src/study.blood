@@ -11,6 +11,7 @@ struct Study {
     image: Option<StudyImage> = .None,
     chapters: Vec<Chapter> = [],
     editor: Option<EditorProject> = .None,
+    rehearsal: Option<Rehearsal> = .None,
     review: Option<MixReview> = .None,
 }
 
@@ -51,6 +52,8 @@ fn build_study(path: str, args: Vec<str>, mixing: bool) -> Study needs { std.sys
         let module = input_file("build/timeline.wasm")?
         editor = .Some(editor_project(source.format,options,initial,editor_code(module.view_of())?)?)
     }
+    let rehearsal = start_rehearsal(options,source.format.rate)?
+    tune_rehearsal_map(mut options,rehearsal)
     let image = study_cover(fd,source,options.art)?
     let chapters = study_chapters(fd,source,options)?
     let review = start_review(source,options,chapters)?
@@ -68,6 +71,7 @@ fn build_study(path: str, args: Vec<str>, mixing: bool) -> Study needs { std.sys
         let raw = next_audio(fd,mut reader)?
         review_audio(mut review,raw)?
         let audio = choose_audio(raw,options.pair)
+        rehearsal_audio(mut rehearsal,audio,w.bits)?
         study_map_audio(mut graph,audio,w.bits,options)?
         measure_audio(mut state,audio)?
         mark_audio(mut scan,audio)?
@@ -82,7 +86,7 @@ fn build_study(path: str, args: Vec<str>, mixing: bool) -> Study needs { std.sys
     if graph is .Some(g) { spectrum = .Some(finish_map(g)?) }
     Study {
         image: image, chapters: chapters,
-        editor: editor, review: end_review(review,source)?,
+        rehearsal: finish_rehearsal(rehearsal)?, editor: editor, review: end_review(review,source)?,
         spectrum: spectrum, options: public_study_options(options), format: codec, levels: measurement(state)?, marks: finish_marks(mut scan)?,
         packets: frames, preview: std.enc.base64_encode(pcm.view_of()),
     }

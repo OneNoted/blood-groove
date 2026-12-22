@@ -49,3 +49,19 @@ test "unrelated audio studies do not start a rehearsal scan" {
     assert finish_rehearsal(.None)? is .None
     assert !std.json.encode(public_study_options(test_guide_options())).contains("study.duet")
 }
+
+test "score-specific settings require an actual score and a monitored channel" {
+    let source = wave_recording(stream_format(16000,4,16,0,32000)?)?
+    let opts = study_options(["--score","cairn.duet","--pair","2","3","--take","2","--count-in","0:01","--tolerance","4"],source)?
+    assert opts.rehearsal.count_in == "0:01" && opts.rehearsal.tolerance == 4 && opts.rehearsal.take == "2"
+    assert !std.json.encode(public_study_options(opts)).contains("cairn.duet")
+    let cases: Vec<Vec<str>> = [
+        ["--score",""],["--take","1"],["--count-in","0"],["--tolerance","8"],
+        ["--score","cairn.duet","--take","2"],["--score","cairn.duet","--tolerance","0"],
+        ["--score","one","--score","two"],["--score","score","--count-in","-1"],
+    ]
+    for args in cases {
+        let bad = try { study_options(args,source)?; false } catch { Invalid { .. } => true }
+        assert bad
+    }
+}

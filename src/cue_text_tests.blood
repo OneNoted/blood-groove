@@ -1,0 +1,34 @@
+namespace groove
+
+test "single-image CD layout round-trips all index positions and flags" {
+    let source = test_sheet()
+    let text = cue_text(source)?
+    assert text.contains("INDEX 00 00:00:10") && text.contains("INDEX 01 00:00:12")
+    assert text.contains("FLAGS PRE") && text.contains("REM FLAC__lead-out 170 44100")
+    let sheet = cue_parse(text,test_disc()?)?
+    assert std.json.encode(sheet) == std.json.encode(source)
+}
+
+test "metaflac sample offsets convert to local track indices, keeping non-audio tracks" {
+    let text = "FILE \"ignored.flac\" FLAC\n  TRACK 01 AUDIO\n    INDEX 01 0\nTRACK 02 DATA\n INDEX 00 32000\n INDEX 01 35555\n REM FLAC__lead-in 0\n REM FLAC__lead-out 255 44100\n"
+    let sheet = cue_parse(text,test_disc()?)?
+    assert !sheet.cd && sheet.tracks[1].offset == 32000 && sheet.tracks[1].indices[1].offset == 3555
+    assert sheet.tracks[1].data && sheet.lead_in == 0
+    assert cue_text(sheet)?.contains("INDEX 01 35555")
+}
+
+test "sector arithmetic has no floating point drift" {
+    assert cue_stamp("03:07:74")? == (187*75+74)*588
+    assert cue_position(588*75*60*112,true) == "112:00:00"
+}
+
+test "unsupported cue instructions and incorrect sequence report source rows" {
+    for bad in ["PREGAP 00:01:00","INDEX 01 00:00:75","INDEX 00 12","FLAGS PRE DCP","FILE second.flac FLAC","TITLE Note","ISRC bad"] {
+        let why = try { cue_parse("FILE \"first\" FLAC\nTRACK 01 AUDIO\nINDEX 01 00:00:00\n$bad",test_disc()?)?; "" } catch { Invalid { why } => why }
+        assert why.contains("line 4")
+    }
+    for text in ["","INDEX 01 0","TRACK 01 AUDIO","TRACK 01 AUDIO\nINDEX 01 0\nREM FLAC__lead-out 255 42"] {
+        let bad = try { cue_parse(text,test_disc()?)?; false } catch { Invalid { .. } => true }
+        assert bad
+    }
+}

@@ -1,0 +1,44 @@
+namespace groove
+
+fn cue_digits(value: u64) -> str {
+    if value < 10 { "0$value" } else { "$value" }
+}
+
+fn cue_position(value: u64, cd: bool) -> str {
+    if !cd { return "$value" }
+    let sectors = value/588
+    "${cue_digits(sectors/4500)}:${cue_digits(sectors/75%60)}:${cue_digits(sectors%75)}"
+}
+
+fn cue_text(sheet: CueSheet) -> str fails { Invalid } {
+    cue_check(sheet)?
+    let text: Vec<u8> = []
+    if sheet.catalog != "" { text.push_str("CATALOG ${sheet.catalog}\n") }
+    text.push_str("FILE \"album.flac\" FLAC\n")
+    for i in 0..sheet.tracks.len()-1 {
+        let item = sheet.tracks[i]
+        let kind = if item.data { "DATA" } else { "AUDIO" }
+        text.push_str("  TRACK ${cue_digits(item.number)} $kind\n")
+        if item.pre { text.push_str("    FLAGS PRE\n") }
+        if item.isrc != "" { text.push_str("    ISRC ${item.isrc}\n") }
+        for point in item.indices {
+            if item.offset > 68719476735 || point.offset > 68719476735-item.offset { fail Invalid { why: "index outside FLAC sample range" } }
+            let stamp = cue_position(item.offset+point.offset,sheet.cd)
+            text.push_str("    INDEX ${cue_digits(point.number)} $stamp\n")
+        }
+    }
+    let lead = sheet.tracks[sheet.tracks.len()-1]
+    text.push_str("REM FLAC__lead-in ${sheet.lead_in}\n")
+    text.push_str("REM FLAC__lead-out ${lead.number} ${lead.offset}\n")
+    std.text.from_utf8_slice(text.view_of()) ?? ""
+}
+
+fn cue_stamp(value: str) -> u64 fails { Invalid } {
+    if !value.contains(":") { return time_field(value,68719476735)? }
+    let fields = value.split(":")
+    if fields.len() != 3 { fail Invalid { why: "expected MM:SS:FF or absolute samples" } }
+    let minutes = time_field(fields[0],25971)?
+    let seconds = time_field(fields[1],59)?
+    let frames = time_field(fields[2],74)?
+    ((minutes*60+seconds)*75+frames)*588
+}

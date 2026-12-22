@@ -12,7 +12,7 @@ test "rendered montage uses absolute source positions and reverses the requested
     let input: Vec<i16> = [10,20,30,40,50,60]
     let words: Vec<u64> = [100,104,0,1000,0,0,0,102,106,2,1000,0,0,1]
     let output: Vec<i16> = [0,0,0,0,0,0]
-    assert render_plane(words.view_of(),100,input.view_of(),mut output) == 6
+    assert render_interleaved(words.view_of(),100,1,input.view_of(),mut output) == 6
     let expected: Vec<i16> = [10,20,40,47,40,30]
     for i in 0..6 { assert output[i] == expected[i] }
 }
@@ -31,10 +31,10 @@ test "preview bounds are checked before reading sample storage" {
     let input: Vec<i16> = [-32768,32767,0,0]
     let output: Vec<i16> = [0,0]
     let words: Vec<u64> = [0,4,0,1000,0,0,0]
-    assert render_plane(words.view_of(),0,input.view_of(),mut output) == 0
+    assert render_interleaved(words.view_of(),0,1,input.view_of(),mut output) == 0
     words[1] = 2
-    assert render_plane(words.view_of(),0,input.view_of(),mut output) == 2
+    assert render_interleaved(words.view_of(),0,1,input.view_of(),mut output) == 2
     assert output[0] == -32768 && output[1] == 32767
     words[2] = 1
-    assert render_plane(words.view_of(),0,input.view_of(),mut output) == 0
+    assert render_interleaved(words.view_of(),0,1,input.view_of(),mut output) == 0
 }

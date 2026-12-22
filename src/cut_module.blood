@@ -24,19 +24,25 @@ fn arrange_edits(words: [u64], start: u64, end: u64, mut offsets: [u64]) -> u32 
 }
 
 @export("render")
-fn render_plane(words: [u64], start: u64, input: [i16], mut output: [i16]) -> u32 {
+fn render_interleaved(words: [u64], start: u64, channels: u32, input: [i16], mut output: [i16]) -> u32 {
+    let stride = channels.to_u64()
+    if stride == 0 || stride > 2 || input.len()%stride != 0 { return 0u32 }
     if words.len() == 0 || words.len()%7 != 0 || words.len() > 1792 || start > 68719476735 { return 0u32 }
-    let span = Window { start: start, end: start+input.len() }
+    let span = Window { start: start, end: start+input.len()/stride }
     let grid = CutGrid {}
     let previous = Cut { start: 0, end: 0 }
     for i in 0..words.len()/7 {
         let cut = unpack_cut(words,i)
-        if advance_cut(mut grid,cut,span) != 0 || grid.samples > output.len() { return 0u32 }
+        if advance_cut(mut grid,cut,span) != 0 || grid.samples*stride > output.len() { return 0u32 }
         for j in 0..cut.end-cut.start {
-            let current = input[cut_index(cut,j)-start].to_i64()
-            let old = 0i64
-            if j < cut.join { old = input[cut_index(previous,outgoing_local(previous,cut,j))-start].to_i64() }
-            output[grid.last+j] = montage_sample(previous,cut,j,old,current).to_i16()
+            let incoming = (cut_index(cut,j)-start)*stride
+            let outgoing = 0u64
+            if j < cut.join { outgoing = (cut_index(previous,outgoing_local(previous,cut,j))-start)*stride }
+            for c in 0..stride {
+                let current = input[incoming+c].to_i64()
+                let old = if j < cut.join { input[outgoing+c].to_i64() } else { 0i64 }
+                output[(grid.last+j)*stride+c] = montage_sample(previous,cut,j,old,current).to_i16()
+            }
         }
         previous = cut
     }

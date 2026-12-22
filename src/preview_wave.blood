@@ -1,0 +1,24 @@
+namespace groove
+
+@export("extrema")
+fn preview_extrema(pcm: [i16], channels: u32, mut bins: [i16]) -> u32 {
+    let stride = channels.to_u64()
+    if stride == 0 || stride > 2 || pcm.len() == 0 || pcm.len()%stride != 0 { return 0u32 }
+    if bins.len() < 2 || bins.len()%2 != 0 || bins.len() > 32768 { return 0u32 }
+    let frames = pcm.len()/stride
+    let columns = bins.len()/2
+    for i in 0..columns {
+        let start = i*frames/columns
+        let end = (i+1)*frames/columns
+        if start == end { end += 1 }
+        let low = pcm[start*stride]
+        let high = low
+        for pos in start*stride..end*stride {
+            if pcm[pos] < low { low = pcm[pos] }
+            if pcm[pos] > high { high = pcm[pos] }
+        }
+        bins[2*i] = low
+        bins[2*i+1] = high
+    }
+    columns.to_u32()
+}

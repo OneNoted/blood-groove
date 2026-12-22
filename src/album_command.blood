@@ -17,15 +17,18 @@ fn read_album(path: str) -> Album needs { std.sys.Fs } fails { Invalid, std.sys.
     album_manifest(std.text.from_utf8_slice(raw.view_of()) ?? fail Invalid { why: "expected UTF-8 album manifest" })?
 }
 
-fn album_command(path: str, args: Vec<str>) -> str needs { std.sys.Fs } fails { Invalid, std.sys.IoError } {
+fn album_command(path: str, args: Vec<str>, dest: str) -> str needs { std.sys.Fs } fails { Invalid, std.sys.IoError } {
     let album = read_album(path)?
     let formats: Vec<Wave> = []
+    let paths: Vec<str> = []
     let json = false
     for arg in args {
         if arg == "--json" && !json { json = true; continue }
         if arg == "" || arg.starts_with("--") { fail Invalid { why: "expected input path or --json" } }
+        paths.push(arg)
         formats.push(edit_source(arg)?.format)
     }
     let plan = plan_album(album,formats)?
+    if dest != "" { write_album(album,mut plan,dest,paths,formats[0])? }
     if json { "${std.json.encode(plan)}\n" } else { album_plan_text(plan) }
 }

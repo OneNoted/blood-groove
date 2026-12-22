@@ -1,0 +1,40 @@
+namespace groove
+
+fn album_prefix(album: Album, plan: AlbumPlan, track: Track) -> Vec<u8> fails { Invalid } {
+    if track.info.total != plan.samples { fail Invalid { why: "album duration differs from plan" } }
+    if track.index.mark != track.index.marks.len() { fail Invalid { why: "unfinished cue seek table" } }
+    let raw = track_prefix(track,album_comments(album))?
+    let meta = metadata(raw.view_of())?
+    let changes = cue_revision(meta,.Some(plan.sheet),"4096")?
+    changed_prefix(raw.view_of(),meta,changes)?
+}
+
+fn written_samples(session: Assembly) -> u64 {
+    let n = session.track.info.total
+    if session.pending.channels.len() != 0 { n += session.pending.channels[0].len() }
+    n
+}
+
+fn write_album(album: Album, mut plan: AlbumPlan, dest: str, paths: Vec<str>, format: Wave) needs { std.sys.Fs } fails { Invalid, std.sys.IoError } {
+    let stage = stage_path(dest)?
+    let body = "§{stage}.frames"
+    let output = std.sys.Fs.open(body,std.sys.OpenHow.CreateNew)?
+    defer { let _ = try std.sys.Fs.remove(body) }
+    defer { let _ = try std.sys.Fs.close(move output) }
+    let session = Assembly { track: new_track(format,format.rate*10) }
+    session.track.index.marks = cue_marks(plan.sheet)
+    for i in 0..plan.items.len() {
+        let item = plan.items[i]
+        if written_samples(session) != item.output { fail Invalid { why: "edit duration changed before clip §{i+1}" } }
+        if item.input == 0 {
+            write_gap(output,mut session,item.end)?
+        } else {
+            let job = Selection { path: paths[item.input-1], range: Window { start: item.start, end: item.end } }
+            copy_selection(job,i+1 == plan.items.len(),output,mut session)?
+        }
+    }
+    let prefix = album_prefix(album,plan,session.track)?
+    commit_track(stage,dest,body,session.track,prefix)?
+    plan.reused = session.track.reused
+    plan.rebuilt = session.track.rebuilt
+}

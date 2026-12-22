@@ -20,6 +20,7 @@ fn usage() -> str {
     }
     for command in ["frames","inspect"] { text.push_str("  groove $command FILE [--range START END] [--json]\n") }
     text.push_str("  groove album-plan MANIFEST INPUT... [--json]\n")
+    text.push_str("  groove album MANIFEST OUTPUT.flac INPUT... [--json]\n")
     text.push_str("  groove split INPUT.flac PREFIX [--plan] [--credits FILE.json] [--gaps next|previous|omit] [--json]\n")
     text.push_str("  groove cues INPUT.flac [--json | --text | --gaps next|previous|omit]\n")
     text.push_str("  groove cue INPUT.flac OUTPUT.flac (--load FILE.cue | --from-json FILE.json | --drop) [--pad auto|keep|N]\n")
@@ -55,7 +56,12 @@ fn run() needs { std.sys.Fs, std.sys.Stdio, std.sys.Env } fails { Invalid, Diffe
     if command == "--help" || command == "-h" { out(usage())?; return }
     let path = std.sys.Env.arg(1) ?? ""
     let mode = std.sys.Env.arg(2) ?? ""
-    if command == "album-plan" { out(album_command(path,arguments(2))?)?; return }
+    if command == "album-plan" { out(album_command(path,arguments(2),"")?)?; return }
+    if command == "album" {
+        if mode == "" || mode.starts_with("--") { fail Invalid { why: "expected album output file" } }
+        out(album_command(path,arguments(3),mode)?)?
+        return
+    }
     if command == "split" {
         out(split_command(path,arguments(2))?)?
         return

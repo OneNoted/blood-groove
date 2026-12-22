@@ -6,6 +6,7 @@ struct FrequencyOptions {
     channel: str = "0",
     reference: u64 = 440,
     top: u64 = 8,
+    controls: AnalysisControls = AnalysisControls {},
     json: bool = false,
 }
 
@@ -22,7 +23,25 @@ struct Spectrum {
 }
 
 fn frequency_options(args: Vec<str>, rate: u64) -> FrequencyOptions fails { Invalid } {
+    parse_frequency(args,rate,false)?
+}
+
+struct AnalysisControls {
+    low: u64 = 40,
+    high: u64 = 1600,
+    hop: Option<u64> = .None,
+    gate: u64 = 60,
+    clarity: u64 = 85,
+    minimum: u64 = 2,
+}
+
+fn parse_frequency(args: Vec<str>, rate: u64, pitch: bool) -> FrequencyOptions fails { Invalid } {
     let opts = FrequencyOptions {}
+    if pitch {
+        opts.size = 64
+        while opts.size*16 < rate && opts.size < 32768 { opts.size *= 2 }
+        if rate/4 < 1600 { opts.controls.high = rate/4 }
+    }
     let seen: Map<str,bool> = Map.new()
     let i = 0u64
     while i < args.len() {
@@ -40,7 +59,13 @@ fn frequency_options(args: Vec<str>, rate: u64) -> FrequencyOptions fails { Inva
         } else if key == "--channel" { opts.channel = value }
         else if key == "--size" { opts.size = time_field(value,32768)? }
         else if key == "--reference" { opts.reference = time_field(value,500)? }
-        else if key == "--top" { opts.top = time_field(value,32)? }
+        else if pitch && key == "--low" { opts.controls.low = time_field(value,rate/4)? }
+        else if pitch && key == "--high" { opts.controls.high = time_field(value,rate/4)? }
+        else if pitch && key == "--gate" { opts.controls.gate = time_field(value,160)? }
+        else if pitch && key == "--clarity" { opts.controls.clarity = time_field(value,100)? }
+        else if pitch && key == "--hop" { opts.controls.hop = .Some(time_field(value,32768)?) }
+        else if pitch && key == "--minimum" { opts.controls.minimum = time_field(value,65536)? }
+        else if !pitch && key == "--top" { opts.top = time_field(value,32)? }
         else { fail Invalid { why: "unknown or incomplete frequency option: $key" } }
     }
     if opts.size < 64 || !opts.size.is_power_of_two() { fail Invalid { why: "choose a power of two from 64 to 32768" } }

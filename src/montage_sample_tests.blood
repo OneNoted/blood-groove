@@ -38,3 +38,35 @@ test "preview bounds are checked before reading sample storage" {
     words[2] = 1
     assert render_interleaved(words.view_of(),0,1,input.view_of(),mut output) == 0
 }
+
+test "decimal gain ties round away from zero at either polarity" {
+    let c = Cut { start: 0, end: 100, gain: 18 }
+    assert montage_sample(c,c,0,0,750) == 14
+    assert montage_sample(c,c,0,0,-750) == -14
+    c.gain = 145
+    assert montage_sample(c,c,3,0,100) == 15
+    c.gain = 18
+    c.join = 3
+    assert montage_sample(c,c,1,740,760) == 14
+    assert montage_sample(c,c,1,-740,-760) == -14
+}
+
+test "extreme gain and fade products fit the full timeline" {
+    let a = Cut { start: 0, end: 4000000, fade_in: 4000000 }
+    let b = Cut { start: 300, end: 4000300, fade_in: 4000000, join: 4000000 }
+    for value in [-2147483648i64,2147483647i64] {
+        assert montage_sample(a,b,3999999,value,value) == value
+        assert montage_sample(a,b,0,value,value) == 0
+        assert montage_sample(a,a,3999999,value,value) == value
+    }
+}
+
+test "tiny fractional corrections distinguish two sides of a half" {
+    let c = Cut { start: 0, end: 4000000, gain: 500, fade_in: 4000000 }
+    assert montage_sample(c,c,3999998,0,1) == 0
+    assert montage_sample(c,c,3999999,0,1) == 1
+    c.join = 4000000
+    let a = Cut { start: 0, end: 4000000, gain: 500 }
+    assert montage_sample(a,c,3999998,1,1) == 0
+    assert montage_sample(a,c,3999998,-1,-1) == 0
+}

@@ -40,7 +40,11 @@ test "packed editor geometry keeps source positions above four gigasamples" {
 test "gain and reversal have precise per-sample endpoints" {
     let cut = Cut { start: 20, end: 28, reverse: true, fade_in: 3, fade_out: 2, gain: 800 }
     assert cut_index(cut,0) == 27 && cut_index(cut,7) == 20
-    assert cut_level(cut,0) == 0.0 && cut_level(cut,1) == 0.4 && cut_level(cut,2) == 0.8
-    assert cut_level(cut,6) == 0.8 && cut_level(cut,7) == 0.0
-    assert blend_weight(0,1) == 0.5 && blend_weight(2,3) == 0.75
+    assert montage_sample(cut,cut,0,0,1000) == 0
+    assert montage_sample(cut,cut,1,0,1000) == 400
+    assert montage_sample(cut,cut,2,0,1000) == 800
+    assert montage_sample(cut,cut,6,0,1000) == 800
+    assert montage_sample(cut,cut,7,0,1000) == 0
+    let next = Cut { start: 0, end: 8, join: 3 }
+    assert montage_sample(cut,next,2,0,1000) == 750
 }

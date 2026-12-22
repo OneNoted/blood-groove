@@ -22,3 +22,6 @@ run = "python3 tools/verify.py"
 
 [tasks.test-decode]
 run = "python3 tools/check_decode.py"
+
+[tasks.test-encode]
+run = "python3 tools/check_encode.py"

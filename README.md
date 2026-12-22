@@ -53,6 +53,8 @@ Preview a new field with `mise run run -- tag-plan build/citrus.flac --set ALBUM
 
 Use [artwork commands](docs/releases/v0.15.0.md) to add a PNG or JPEG sleeve and `study --art 0` to include the first embedded image.
 
+Use the [Foxglove cue sheet](examples/foxglove.cue) to [mark tracks](docs/releases/v0.16.0.md) in one recording and inspect pre-gaps and index points.
+
 ## Commands
 
 Use `mise run run -- --help` for the full syntax.
@@ -62,6 +64,7 @@ Use `mise run run -- --help` for the full syntax.
 | `info` | Read [FLAC metadata](https://www.rfc-editor.org/rfc/rfc9639.html#section-8) or PCM container fields. Block offsets are absolute, seek offsets relative to the first audio frame. |
 | `tags`, `tag-plan`, `tag` | Read, preview and save native FLAC comments in a new file. |
 | `pictures`, `extract-art`, `art` | Inspect, extract, replace and remove embedded artwork. |
+| `cues`, `cue` | Read and revise native cue sheets using CD frames or sample positions. |
 | `frames` | List packet sizes, byte positions, sample ranges and stereo assignments after CRC and sequence checks. |
 | `inspect`, `stats` | [Decode the predictors](docs/releases/v0.2.0.md) or account for all storage bits. |
 | `locate`, `reindex` | [Find a sample or rebuild the index](docs/releases/v0.5.0.md) without rewriting coded audio. A zero interval removes seek points. |
@@ -104,4 +107,5 @@ mise run test-map
 mise run test-practice
 mise run test-metadata
 mise run test-art
+mise run test-cues
 ```

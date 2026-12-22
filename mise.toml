@@ -37,3 +37,6 @@ run = "python3 tools/check_edits.py"
 
 [tasks.test-stream]
 run = "python3 tools/check_stream.py"
+
+[tasks.test-measure]
+run = "python3 tools/check_measure.py"

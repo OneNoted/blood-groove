@@ -1,0 +1,16 @@
+namespace groove
+
+fn outgoing_local(previous: Cut, cut: Cut, local: u64) -> u64 {
+    previous.end-previous.start-cut.join+local
+}
+
+fn montage_sample(previous: Cut, cut: Cut, local: u64, old: i64, current: i64) -> i64 {
+    let sample = current.to_f64()*cut_level(cut,local)
+    if local < cut.join {
+        let prior = old.to_f64()*cut_level(previous,outgoing_local(previous,cut,local))
+        let weight = blend_weight(local,cut.join)
+        sample = prior+(sample-prior)*weight
+    }
+    if sample < 0.0 { return -(0.5-sample).floor().to_i64() }
+    (0.5+sample).floor().to_i64()
+}

@@ -22,3 +22,23 @@ fn arrange_edits(words: [u64], start: u64, end: u64, mut offsets: [u64]) -> u32 
     offsets[grid.clips] = grid.samples
     0u32
 }
+
+@export("render")
+fn render_plane(words: [u64], start: u64, input: [i16], mut output: [i16]) -> u32 {
+    if words.len() == 0 || words.len()%7 != 0 || words.len() > 1792 || start > 68719476735 { return 0u32 }
+    let span = Window { start: start, end: start+input.len() }
+    let grid = CutGrid {}
+    let previous = Cut { start: 0, end: 0 }
+    for i in 0..words.len()/7 {
+        let cut = unpack_cut(words,i)
+        if advance_cut(mut grid,cut,span) != 0 || grid.samples > output.len() { return 0u32 }
+        for j in 0..cut.end-cut.start {
+            let current = input[cut_index(cut,j)-start].to_i64()
+            let old = 0i64
+            if j < cut.join { old = input[cut_index(previous,outgoing_local(previous,cut,j))-start].to_i64() }
+            output[grid.last+j] = montage_sample(previous,cut,j,old,current).to_i16()
+        }
+        previous = cut
+    }
+    grid.samples.to_u32()
+}

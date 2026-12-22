@@ -2,6 +2,7 @@ namespace groove
 
 fn encode_options(args: Vec<str>, rate: u64) -> EncodeOptions fails { Invalid } {
     let opts = EncodeOptions { interval: 10*rate }
+    let range_seen = false
     let lpc_seen = false
     let partition_seen = false
     let stereo_seen = false
@@ -10,6 +11,13 @@ fn encode_options(args: Vec<str>, rate: u64) -> EncodeOptions fails { Invalid } 
     let i = 0u64
     while i < args.len() {
         let option = args[i]
+        if option == "--range" && !range_seen {
+            range_seen = true
+            if i+2 >= args.len() { fail Invalid { why: "expected --range START END" } }
+            opts.range = selection_range(args[i+1],args[i+2],rate)?
+            i += 3
+            continue
+        }
         if option == "--direct" && opts.predict { opts.predict = false; i += 1; continue }
         if i+1 == args.len() { fail Invalid { why: "missing value for $option" } }
         let value = args[i+1]

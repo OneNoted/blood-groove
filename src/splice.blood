@@ -39,8 +39,7 @@ fn copy_selection(job: Selection, last: bool, output: std.os.Fd, mut session: As
     }
 }
 
-fn commit_track(stage: str, dest: str, body: str, track: Track, tags: Comments) needs { std.sys.Fs } fails { Invalid, std.sys.IoError } {
-    let prefix = track_prefix(track,tags)?
+fn commit_track(stage: str, dest: str, body: str, track: Track, prefix: Vec<u8>) needs { std.sys.Fs } fails { Invalid, std.sys.IoError } {
     let source = std.sys.Fs.open(body,std.sys.OpenHow.Read)?
     defer { let _ = try std.sys.Fs.close(move source) }
     let output = std.sys.Fs.open(stage,std.sys.OpenHow.CreateNew)?
@@ -64,6 +63,6 @@ fn assemble(dest: str, jobs: Vec<Selection>) -> Track needs { std.sys.Fs } fails
         copy_selection(jobs[i],i+1 == jobs.len(),output,mut session)?
     }
     if session.pending.channels.len() != 0 { fail Invalid { why: "unwritten final edit" } }
-    commit_track(stage,dest,body,session.track,edit_tags(first.comments))?
+    commit_track(stage,dest,body,session.track,track_prefix(session.track,edit_tags(first.comments))?)?
     session.track
 }

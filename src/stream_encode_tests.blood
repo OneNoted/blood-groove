@@ -1,0 +1,33 @@
+namespace groove
+
+test "range encoding numbers output from zero and finishes with a short block" {
+    let v = test_recording(1203)?
+    let opts = encode_options(["--range","0:00.01","603","--block","256","--seek","256"],8000)?
+    let output = encode_wave(v.view_of(),opts)?
+    let meta = metadata(output.view_of())?
+    assert meta.info.total == 523 && meta.info.min_block == 256 && meta.info.max_block == 256
+    assert meta.seek.points.len() == 3 && meta.seek.points[2].sample == 512
+    let decoded = decode_wave(output.view_of(),0,0)?
+    assert std.bytes.eq(decoded[44..decoded.len()],v[44+80*4..44+603*4])
+}
+
+test "range ending at the last sample may leave a single short frame" {
+    let v = test_recording(30)?
+    let options = encode_options(["--range","29","end"],8000)?
+    let output = encode_wave(v.view_of(),options)?
+    let meta = metadata(output.view_of())?
+    assert meta.info.total == 1 && meta.info.min_block == 4096
+    assert packets(output.view_of(),meta)?[0].count == 1
+}
+
+test "invalid range syntax and incompatible lengths do not produce a stream" {
+    let cases: Vec<Vec<str>> = [["--range","1"],["--range","x","2"],["--range","1","1"],["--range","0","end","--range","1","2"]]
+    for args in cases {
+        let bad = try { encode_options(args,48000)?; false } catch { Invalid { .. } => true }
+        assert bad
+    }
+    let opts = encode_options(["--range","0","201"],48000)?
+    let v = test_recording(200)?
+    let bad = try { encode_wave(v.view_of(),opts)?; false } catch { Invalid { .. } => true }
+    assert bad
+}

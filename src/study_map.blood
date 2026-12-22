@@ -1,0 +1,42 @@
+namespace groove
+
+struct MapOptions {
+    channel: str = "",
+    size: u64 = 1024,
+    columns: u64 = 256,
+    tune: bool = false,
+}
+
+fn map_channel(options: StudyOptions) -> str fails { Invalid } {
+    let name = options.map.channel
+    if name == "mid" || name == "side" {
+        if options.pair.len() != 2 { fail Invalid { why: "mid and side need two monitored channels" } }
+        return name
+    }
+    let channel = time_field(name,7)?
+    for i in 0..options.pair.len() {
+        if options.pair[i] == channel { return "$i" }
+    }
+    fail Invalid { why: "choose a map channel from the monitored pair" }
+}
+
+fn study_grid(options: StudyOptions) -> FrequencyGrid fails { Invalid } {
+    let grid = frequency_grid(options.range,options.map.size,options.map.columns)?
+    if options.map.tune && grid.span > (grid.columns-1)*grid.length {
+        fail Invalid { why: "pitch overlay needs continuous coverage, increase --columns or --size or shorten --range" }
+    }
+    grid
+}
+
+fn start_study_map(opts: StudyOptions, rate: u64) -> Option<Spectrograph> fails { Invalid } {
+    if opts.map.channel == "" { return .None }
+    .Some(spectrograph(study_grid(opts)?,rate,opts.map.tune)?)
+}
+
+fn study_map_audio(mut graph: Option<Spectrograph>, audio: Audio, bits: u64, opts: StudyOptions) fails { Invalid } {
+    if graph is .Some(scan) {
+        let data = project(audio,bits,map_channel(opts)?)?
+        feed_map(mut scan,data.view_of())?
+        graph = .Some(scan)
+    }
+}

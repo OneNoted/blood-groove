@@ -1,0 +1,33 @@
+namespace groove
+
+test "map source numbers refer to the original pair after reordering" {
+    let source = wave_recording(stream_format(48000,6,24,0,3200)?)?
+    let opts = study_options(["--map","4","--pair","2","4","--size","512","--columns","9","--tune"],source)?
+    assert map_channel(opts)? == "1"
+    assert opts.map.size == 512 && opts.map.tune && opts.map.columns == 9
+    let mid = study_options(["--pair","5","0","--map","mid"],source)?
+    assert map_channel(mid)? == "mid"
+    let plain = study_options([],source)?
+    assert start_study_map(plain,48000)? is .None
+}
+
+test "map flags must identify a monitored channel and sane resolution" {
+    let source = wave_recording(stream_format(44100,4,16,0,10000)?)?
+    for args in [["--size","256"],["--tune"],["--map","2"],["--map","side","--columns","1"],["--map","1","--size","4095"],["--map","mid","--tune","--columns","2"]] {
+        let bad = try { study_options(args,source)?; false } catch { Invalid { .. } => true }
+        assert bad
+    }
+    let mono = wave_recording(stream_format(44100,1,16,0,10000)?)?
+    let bad = try { study_options(["--map","side"],mono)?; false } catch { Invalid { .. } => true }
+    assert bad
+}
+
+test "mapping preserves information below the sixteen bit listening floor" {
+    let source = wave_recording(stream_format(8000,1,24,0,256)?)?
+    let opts = study_options(["--map","0","--size","256"],source)?
+    let graph = start_study_map(opts,8000)?
+    let data: Vec<i64> = []
+    for i in 0..256 { data.push(128) }
+    study_map_audio(mut graph,Audio { channels: [data] },24,opts)?
+    if graph is .Some(g) { assert g.pixels[0] == 47 } else { assert false }
+}

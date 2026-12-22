@@ -19,7 +19,7 @@ fn usage() -> str {
         text.push_str("  groove $command FILE [--json]\n")
     }
     text.push_str("  groove demo OUTPUT.wav [--bars N] [--stem mix|keys|lead|kit|bass]\n")
-    text.push_str("  groove study INPUT OUTPUT.html [--range START END] [--pair L R] [--title TEXT]\n")
+    text.push_str("  groove study INPUT OUTPUT.html [--range START END] [--pair L R] [--title TEXT] [--map N|mid|side] [--size N] [--columns N] [--tune]\n")
     text.push_str("  groove pitch INPUT [--range START END] [--channel N|mid|side] [--size N] [--hop N] [--low HZ] [--high HZ] [--reference HZ] [--gate DB] [--clarity PCT] [--minimum N] [--json]\n")
     text.push_str("  groove spectrum INPUT [--range START END] [--channel N|mid|side] [--size N] [--top N] [--reference HZ] [--json]\n")
     text.push_str("  groove measure INPUT [--range START END] [--bins N] [--json]\n")

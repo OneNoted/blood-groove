@@ -18,6 +18,7 @@ struct Spectrograph {
     grid: FrequencyGrid,
     plan: FourierPlan,
     step: f64,
+    reference: u64 = 440,
     tracker: Option<PitchTracker> = .None,
     position: u64,
     buffer: Vec<f64>,
@@ -26,13 +27,17 @@ struct Spectrograph {
 }
 
 fn spectrograph(grid: FrequencyGrid, rate: u64, tune: bool) -> Spectrograph fails { Invalid } {
+    calibrated_map(grid,rate,tune,440)?
+}
+
+fn calibrated_map(grid: FrequencyGrid, rate: u64, tune: bool, reference: u64) -> Spectrograph fails { Invalid } {
     let scan = Spectrograph {
-        grid: grid, plan: fft_plan(grid.size)?, position: grid.first,
+        grid: grid, reference: reference, plan: fft_plan(grid.size)?, position: grid.first,
         step: rate.to_f64()/grid.size.to_f64(), buffer: zeros(grid.length),
     }
     if tune {
         let high = if rate/4 < 1600 { rate/4 } else { 1600u64 }
-        let cfg = PitchConfig { size: grid.size, hop: grid.size/4, rate: rate, high: high }
+        let cfg = PitchConfig { size: grid.size, hop: grid.size/4, rate: rate, high: high, reference: reference }
         scan.tracker = .Some(pitch_tracker(cfg,grid.first)?)
     }
     scan
@@ -50,7 +55,7 @@ fn sample_column(mut scan: Spectrograph) fails { Invalid } {
     }
     let column = SliceReading {
         center: start+n/2,
-        peaks: find_peaks(amplitudes.view_of(),scan.step,3,440),
+        peaks: find_peaks(amplitudes.view_of(),scan.step,3,scan.reference),
     }
     if scan.tracker is .Some(tuner) {
         let samples: Vec<f64> = []

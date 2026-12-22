@@ -2,6 +2,7 @@ namespace groove
 
 struct MapOptions {
     channel: str = "",
+    reference: u64 = 440,
     size: u64 = 1024,
     columns: u64 = 256,
     tune: bool = false,
@@ -30,7 +31,7 @@ fn study_grid(options: StudyOptions) -> FrequencyGrid fails { Invalid } {
 
 fn start_study_map(opts: StudyOptions, rate: u64) -> Option<Spectrograph> fails { Invalid } {
     if opts.map.channel == "" { return .None }
-    .Some(spectrograph(study_grid(opts)?,rate,opts.map.tune)?)
+    .Some(calibrated_map(study_grid(opts)?,rate,opts.map.tune,opts.map.reference)?)
 }
 
 fn study_map_audio(mut graph: Option<Spectrograph>, audio: Audio, bits: u64, opts: StudyOptions) fails { Invalid } {
@@ -39,4 +40,8 @@ fn study_map_audio(mut graph: Option<Spectrograph>, audio: Audio, bits: u64, opt
         feed_map(mut scan,data.view_of())?
         graph = .Some(scan)
     }
+}
+
+fn tune_rehearsal_map(mut options: StudyOptions, session: Option<RehearsalScan>) {
+    if session is .Some(scan) { options.map.reference = scan.chart.reference }
 }

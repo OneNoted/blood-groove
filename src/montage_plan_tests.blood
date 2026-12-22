@@ -1,0 +1,52 @@
+namespace groove
+
+fn test_montage() -> Montage {
+    Montage {
+        title: "Back to front", version: 1, rate: 44100, samples: 200, region: Window { start: 17, end: 100 },
+        cuts: [Cut { start: 17, end: 30 },Cut { start: 41, end: 50, reverse: true, join: 2 }],
+    }
+}
+
+test "montage plans explain named decisions without assuming source paths" {
+    let source = test_album_w(200)?
+    let m = test_montage()
+    let plan = montage_plan(m,source)?
+    assert plan.offsets[0] == 0 && plan.offsets[1] == 11 && plan.total == 20
+    assert montage_text(plan).contains("reverse")
+    assert !std.json.encode(plan).contains("path")
+    let decoded = parse_montage(std.json.encode(m))?
+    assert decoded.cuts[1].join == 2 && decoded.cuts[0].gain == 1000
+}
+
+test "rate, duration, region and version are checked separately from audio precision" {
+    let w = stream_format(44100,6,24,0,200)?
+    let m = test_montage()
+    assert montage_plan(m,w)?.channels == 6
+    for i in 0..5 {
+        let changed = m
+        if i == 0 { changed.version = 2 }
+        if i == 1 { changed.samples = 199 }
+        if i == 2 { changed.rate = 48000 }
+        if i == 3 { changed.region.end = 201 }
+        if i == 4 { changed.cuts = [] }
+        let bad = try { montage_plan(changed,w)?; false } catch { Invalid { .. } => true }
+        assert bad
+    }
+}
+
+test "montage errors point to the exact invalid edit" {
+    let m = test_montage()
+    m.cuts[1].join = 10
+    let reason = try { montage_plan(m,test_album_w(200)?)?; "" } catch { Invalid { why } => why }
+    assert reason.contains("clip 2") && reason.contains("overlap")
+}
+
+test "full source edits reject unbounded intermediate allocations" {
+    let source = stream_format(48000,8,24,0,4000000)?
+    let m = test_montage()
+    m.samples = 4000000
+    m.rate = 48000
+    m.region = Window { start: 0, end: 4000000 }
+    let bad = try { montage_plan(m,source)?; false } catch { Invalid { .. } => true }
+    assert bad
+}

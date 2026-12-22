@@ -1,0 +1,76 @@
+namespace groove
+
+struct Montage {
+    version: u64,
+    title: str,
+    rate: u64,
+    samples: u64,
+    region: Window,
+    cuts: Vec<Cut>,
+}
+
+struct MontagePlan {
+    edit: Montage,
+    channels: u64,
+    bits: u64,
+    offsets: Vec<u64> = [],
+    total: u64 = 0,
+}
+
+fn cut_problem(code: u64) -> str {
+    if code == 1 { return "select a nonempty interval inside the source region" }
+    if code == 2 { return "use a gain from 0 to 1000" }
+    if code == 3 { return "shorten the fades to fit the clip" }
+    if code == 4 { return "reduce overlap to fit two adjacent clips" }
+    if code == 5 { return "use up to 256 clips and 4000000 output samples per channel" }
+    "invalid packed edit list"
+}
+
+fn parse_montage(text: str) -> Montage fails { Invalid } {
+    std.json.decode<Montage>(text) ?? fail Invalid { why: "expected a Groove montage with version, title, rate, samples, region and cuts" }
+}
+
+fn montage_plan(edit: Montage, source: Wave) -> MontagePlan fails { Invalid } {
+    if edit.version != 1 { fail Invalid { why: "expected montage version 1" } }
+    album_label(edit.title)?
+    if edit.title.len() > 240 { fail Invalid { why: "use a montage title up to 240 bytes" } }
+    if edit.rate != source.rate || edit.samples != source.total {
+        fail Invalid { why: "montage expects ${edit.samples} samples at ${edit.rate} Hz" }
+    }
+    let span = edit.region
+    if span.start >= span.end || span.end > source.total || span.end-span.start > 16000000/source.channels {
+        fail Invalid { why: "select a source region up to 16000000 interleaved samples" }
+    }
+    if edit.cuts.len() == 0 { fail Invalid { why: "add at least one clip to the montage" } }
+    let plan = MontagePlan { edit: edit, channels: source.channels, bits: source.bits }
+    let grid = CutGrid {}
+    for i in 0..edit.cuts.len() {
+        let issue = advance_cut(mut grid,edit.cuts[i],span)
+        if issue != 0 { fail Invalid { why: "clip ${i+1}: ${cut_problem(issue)}" } }
+        plan.offsets.push(grid.last)
+    }
+    plan.total = grid.samples
+    plan
+}
+
+fn montage_text(p: MontagePlan) -> str {
+    let text = std.text.to_bytes("Clip\tIn\tOut\tDirection\tGain / 1000\tFade in\tFade out\tOverlap\tOutput\n")
+    for i in 0..p.edit.cuts.len() {
+        let cut = p.edit.cuts[i]
+        let direction = if cut.reverse { "reverse" } else { "forward" }
+        text.push_str("${i+1}\t${cut.start}\t${cut.end}\t$direction\t${cut.gain}\t${cut.fade_in}\t${cut.fade_out}\t${cut.join}\t${p.offsets[i]}\n")
+    }
+    text.push_str("\n${p.edit.title} · ${p.total} samples · ${p.edit.rate} Hz · ${p.channels} channels · ${p.bits} bits\n")
+    std.text.from_utf8_slice(text.view_of()) ?? ""
+}
+
+fn montage_command(path: str, list: str, args: Vec<str>) -> str needs { std.sys.Fs } fails { Invalid, std.sys.IoError } {
+    if path == "" || list == "" || args.len() > 1 || (args.len() == 1 && args[0] != "--json") {
+        fail Invalid { why: "expected SOURCE EDIT.json and optional --json" }
+    }
+    if regular_size(list)? > 1048576 { fail Invalid { why: "edit list exceeds 1 MiB" } }
+    let bytes = std.sys.Fs.read(list)?
+    let edit = parse_montage(std.text.from_utf8_slice(bytes.view_of()) ?? "")?
+    let plan = montage_plan(edit,edit_source(path)?.format)?
+    if args.len() == 1 { "${std.json.encode(plan)}\n" } else { montage_text(plan) }
+}

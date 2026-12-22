@@ -52,6 +52,7 @@ fn usage() -> str {
     text.push_str("  groove reindex INPUT.flac OUTPUT.flac INTERVAL\n")
     text.push_str("  groove plan [--json] INPUT START END [INPUT START END]...\n")
     text.push_str("  groove cut INPUT OUTPUT.flac START END\n")
+    text.push_str("  groove montage-plan SOURCE EDIT.json [--json]\n")
     text.push_str("  groove assemble OUTPUT.flac INPUT START END [INPUT START END]...\n")
     text.push_str("  groove decode INPUT.flac OUTPUT.wav [START END]\n")
     text.push_str("  groove encode INPUT.wav OUTPUT.flac [--range START END] [--direct] [--stereo MODE] [--partitions N] [--lpc N] [--block N] [--seek N] [--tag NAME=VALUE]...\n")
@@ -146,6 +147,7 @@ fn run() needs { std.sys.Fs, std.sys.Stdio, std.sys.Env } fails { Invalid, Diffe
         if !result.equal { fail Different {} }
         return
     }
+    if command == "montage-plan" { out(montage_command(path,mode,arguments(3))?)?; return }
     if command == "plan" {
         let jobs: Vec<Selection> = []
         let args = arguments(if path == "--json" { 2u64 } else { 1u64 })

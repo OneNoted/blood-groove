@@ -1,0 +1,55 @@
+namespace groove
+
+struct MetadataBlock {
+    kind: u64,
+    offset: u64,
+    length: u64,
+}
+
+struct Metadata {
+    info: StreamInfo,
+    blocks: Vec<MetadataBlock>,
+    audio: u64,
+}
+
+fn block_name(kind: u64) -> str {
+    let names = ["STREAMINFO","PADDING","APPLICATION","SEEKTABLE","VORBIS_COMMENT","CUESHEET","PICTURE"]
+    if kind < names.len() { names[kind] } else { "RESERVED_$kind" }
+}
+
+fn metadata(data: [u8]) -> Metadata fails { Invalid } {
+    if data.len() < 4 || !std.bytes.eq(data[0..4],std.text.to_bytes("fLaC").view_of()) {
+        fail Invalid { why: "expected a native FLAC signature" }
+    }
+    let blocks: Vec<MetadataBlock> = []
+    let at = 4u64
+    while true {
+        if at+4 > data.len() { fail Invalid { why: "missing metadata header at byte $at" } }
+        if blocks.len() >= 65536 { fail Invalid { why: "too many metadata blocks" } }
+        let code = data[at].to_u64()
+        let kind = code&127
+        if kind == 127 { fail Invalid { why: "forbidden metadata type 127" } }
+        if (kind == 0) != (at == 4) { fail Invalid { why: "STREAMINFO must appear exactly once and first" } }
+        let length = be24(data,at+1)
+        if at+4+length > data.len() { fail Invalid { why: "truncated ${block_name(kind)} block at byte $at" } }
+        blocks.push(MetadataBlock { kind: kind, offset: at, length: length })
+        at += 4+length
+        if code >= 128 { break }
+    }
+    let info = streaminfo(data[8..8+blocks[0].length])?
+    Metadata { info: info, blocks: blocks, audio: at }
+}
+
+fn metadata_text(report: Metadata) -> str {
+    let info = report.info
+    let count = if info.total == 0 { "unknown" } else { "${info.total}" }
+    let rows = std.text.to_bytes("FLAC · ${info.rate} Hz · ${info.bits} bits · ${info.channels} channels\n")
+    rows.push_str("Samples per channel  $count\n")
+    rows.push_str("Block size           ${info.min_block}–${info.max_block}\n")
+    rows.push_str("PCM MD5              ${info.md5}\n")
+    rows.push_str("First audio byte     ${report.audio}\n\nOffset\tBytes\tBlock\n")
+    for block in report.blocks {
+        rows.push_str("${block.offset}\t${block.length}\t${block_name(block.kind)}\n")
+    }
+    std.text.from_utf8_slice(rows.view_of()) ?? ""
+}

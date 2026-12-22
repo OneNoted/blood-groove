@@ -1,0 +1,48 @@
+namespace groove
+
+struct Invalid { why: str }
+
+fn input_file(path: str) -> Vec<u8> needs { std.sys.Fs } fails { Invalid, std.sys.IoError } {
+    let stat = std.sys.Fs.stat(path)?
+    if !(stat.kind is .File) || stat.len > 268435456 { fail Invalid { why: "expected a regular file up to 256 MiB" } }
+    std.sys.Fs.read(path)?
+}
+
+fn out(text: str) needs { std.sys.Stdio } fails { std.sys.IoError } {
+    let bytes = std.text.to_bytes(text)
+    std.sys.Stdio.write_out(bytes.view_of())?
+}
+
+fn usage() -> str {
+    "Groove · lossless audio tools\n\n  groove info FILE [--json]\n"
+}
+
+fn run() needs { std.sys.Fs, std.sys.Stdio, std.sys.Env } fails { Invalid, std.sys.IoError } {
+    let command = std.sys.Env.arg(0) ?? "--help"
+    if command == "--help" || command == "-h" { out(usage())?; return }
+    let path = std.sys.Env.arg(1) ?? ""
+    let mode = std.sys.Env.arg(2) ?? ""
+    if command == "info" {
+        if path == "" || (mode != "" && mode != "--json") || (std.sys.Env.arg(3) ?? "") != "" {
+            fail Invalid { why: "usage: groove info FILE [--json]" }
+        }
+        let bytes = input_file(path)?
+        let report = metadata(bytes.view_of())?
+        if mode == "--json" { out("${std.json.encode(report)}\n")? }
+        else { out(metadata_text(report))? }
+        return
+    }
+    fail Invalid { why: "unknown command, try --help" }
+}
+
+pub fn main() -> u8 {
+    provide { std.sys.SystemFs, std.sys.SystemStdio, std.sys.SystemEnv } {
+        try {
+            run()?
+            0u8
+        } catch {
+            Invalid { why } => { std.sys.Stdio.eprintln("groove: $why"); 2u8 },
+            std.sys.IoError { path, kind } => { std.sys.Stdio.eprintln("groove: $path: $kind"); 2u8 },
+        }
+    }
+}

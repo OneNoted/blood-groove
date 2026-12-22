@@ -1,0 +1,59 @@
+namespace groove
+
+fn test_art_action(action: str, kind: u64) -> ArtAction {
+    ArtAction { action: action, kind: kind, image: "cover.png", description: "Test front" }
+}
+
+test "art replacement preserves secondary covers and unrelated pictures" {
+    let source = test_header()
+    source[4] = 0u8
+    for role in [4u64,3,3] {
+        let p = test_picture()
+        p.kind = role
+        let body = picture_body(p,std.text.to_bytes("previous").view_of())?
+        write_block(mut source,6,body.view_of(),false)?
+    }
+    write_block(mut source,1,std.text.to_bytes("").view_of(),true)?
+    let meta = metadata(source.view_of())?
+    let old = pictures(source.view_of(),meta)?
+    let image = test_png_header(8,2,false)
+    let edits = edit_art(old,test_art_action("--front",3),image.view_of())?
+    let changed = changed_prefix(source.view_of(),meta,edits)?
+    let output = pictures(changed.view_of(),metadata(changed.view_of())?)?
+    assert output.len() == 3 && output[0].kind == 4 && output[1].width == 32
+    assert output[1].description == "Test front" && output[2].description == old[2].description
+    assert output[0].length == 8 && output[2].length == 8
+}
+
+test "drop one picture or clear the set with no replacement image" {
+    let image = test_picture()
+    image.block = 1
+    let bytes: Vec<u8> = []
+    let edits = edit_art([image],art_options(["--drop","all"])?,bytes.view_of())?
+    assert edits.remove.contains(1)
+    let one = edit_art([image],art_options(["--drop","0","--pad","keep"])?,bytes.view_of())?
+    assert one.remove.contains(1) && one.padding == "keep"
+    let bad = try { edit_art([image],art_options(["--drop","1"])?,bytes.view_of())?; false } catch { Invalid { .. } => true }
+    assert bad
+}
+
+test "icon roles require unique, correctly sized data" {
+    let icon = test_picture()
+    icon.kind = 1
+    let data = test_png_header(8,2,false)
+    let edits = edit_art([],test_art_action("--add",1),data.view_of())?
+    assert edits.add.len() == 1
+    let duplicate = try { edit_art([icon],test_art_action("--add",1),data.view_of())?; false } catch { Invalid { .. } => true }
+    assert duplicate
+    let wrong = try { check_icon(1,icon,[])?; false } catch { Invalid { .. } => true }
+    assert wrong
+}
+
+test "art options require one explicit action" {
+    let a = art_options(["--add","4","back.jpg","--description","Leaf","--pad","200"])?
+    assert a.image == "back.jpg" && a.kind == 4 && a.description == "Leaf"
+    for args in [[],["--drop","1","--description","X"],["--add","21","art.png"],["--front"],["--front","a","--drop","0"]] {
+        let bad = try { art_options(args)?; false } catch { Invalid { .. } => true }
+        assert bad
+    }
+}

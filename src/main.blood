@@ -18,6 +18,9 @@ fn usage() -> str {
     for command in ["info","frames","inspect","stats"] {
         text.push_str("  groove $command FILE [--json]\n")
     }
+    text.push_str("  groove pictures INPUT.flac [--json]\n")
+    text.push_str("  groove extract-art INPUT.flac INDEX OUTPUT\n")
+    text.push_str("  groove art INPUT.flac OUTPUT.flac (--front FILE | --add TYPE FILE | --drop INDEX|all) [--description TEXT] [--pad auto|keep|N]\n")
     text.push_str("  groove tags INPUT.flac [--json]\n")
     text.push_str("  groove tag-plan INPUT.flac EDITS... [--json]\n")
     text.push_str("  groove tag INPUT.flac OUTPUT.flac EDITS... [--json]\n")
@@ -47,6 +50,10 @@ fn run() needs { std.sys.Fs, std.sys.Stdio, std.sys.Env } fails { Invalid, Diffe
     if command == "--help" || command == "-h" { out(usage())?; return }
     let path = std.sys.Env.arg(1) ?? ""
     let mode = std.sys.Env.arg(2) ?? ""
+    if command == "pictures" || command == "extract-art" || command == "art" {
+        out(art_command(command,path,arguments(2))?)?
+        return
+    }
     if command == "tags" || command == "tag" || command == "tag-plan" {
         let args = arguments(if command == "tag" { 3u64 } else { 2u64 })
         out(tag_command(command,path,mode,args)?)?

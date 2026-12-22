@@ -46,7 +46,7 @@ fn run() needs { std.sys.Fs, std.sys.Stdio, std.sys.Env } fails { Invalid, std.s
         let rows = packets(bytes.view_of(),report)?
         if command == "inspect" {
             let details = inspect(bytes.view_of(),report,rows)?
-            if mode == "--json" { out("${std.json.encode(details)}\\n")? }
+            if mode == "--json" { out("${std.json.encode(details)}\n")? }
             else { out(inspection_text(details))? }
             return
         }

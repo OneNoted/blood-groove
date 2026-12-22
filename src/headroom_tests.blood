@@ -1,0 +1,39 @@
+namespace groove
+
+test "level parsing accepts tenths and hundredths and rejects unbounded values" {
+    assert level_arg("-6.25",-60.0,0.0)? == -6.25
+    assert level_arg("+0.2",0.0,1.0)? == 0.2
+    for text in ["","-","++6","0.","-.3","-1.000","nan","2e-6","-60.01","--1","+1"] {
+        let bad = try { level_arg(text,-60.0,0.0)?; false } catch { Invalid { .. } => true }
+        assert bad
+    }
+    let opts = headroom_options(["--json","--ceiling","-2.5","--range","0:01","end"],16000)?
+    assert opts.range.start == 16000 && opts.ceiling == -2.5 && opts.json
+}
+
+test "sample peaks set the ceiling on isolated impulses" {
+    let w = stream_format(48000,1,16,0,1)?
+    let meter = headroom_meter(w,Window { start: 0, end: 1 },-2.0)?
+    headroom_audio(mut meter,Audio { channels: [[-32768i64]] })?
+    let report = headroom_result(meter)?
+    assert (report.max_gain_db ?? 0.0) == -2.0
+    assert (report.planes[0].interpolated_db ?? 0.0) < -0.1
+    assert report.planes[0].at_eighth == -1i64
+    assert headroom_text(report).contains("-0.125")
+}
+
+test "oversampled peak limits both channels even with a quiet left channel" {
+    let w = stream_format(44100,2,16,0,4)?
+    let meter = headroom_meter(w,Window { start: 0, end: 4 },-1.0)?
+    headroom_audio(mut meter,Audio { channels: [[0i64,0i64,0i64,0i64],[29000i64,29000i64,-29000i64,-29000i64]] })?
+    let r = headroom_result(meter)?
+    assert r.planes[0].sample_db is .None && r.planes[0].interpolated_db is .None
+    assert (r.max_gain_db ?? 0.0) < -2.0 && r.planes[1].above > 0
+}
+
+test "headroom estimates require the entire requested extent" {
+    let w = stream_format(44100,1,16,0,30)?
+    let meter = headroom_meter(w,Window { start: 0, end: 30 },0.0)?
+    let bad = try { headroom_result(meter)?; false } catch { Invalid { .. } => true }
+    assert bad
+}

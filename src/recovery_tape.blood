@@ -16,11 +16,15 @@ copy struct TapeSegment {
 }
 
 fn replaced_windows(tags: Comments, total: u64) -> Vec<Window> fails { Invalid } {
+    tagged_windows(tags,total,"groove_silence")?
+}
+
+fn tagged_windows(tags: Comments, total: u64, key: str) -> Vec<Window> fails { Invalid } {
     let ends: Map<u64,u64> = Map.new()
     let starts: Vec<u64> = []
     for field in tags.fields {
-        if field.name.to_ascii_lowercase() != "groove_silence" { continue }
-        let spans = std.json.decode<Vec<Window>>(field.value) ?? fail Invalid { why: "invalid GROOVE_SILENCE replacement list" }
+        if field.name.to_ascii_lowercase() != key { continue }
+        let spans = std.json.decode<Vec<Window>>(field.value) ?? fail Invalid { why: "invalid $key replacement list" }
         for r in spans {
             if r.end <= r.start || r.end > total { fail Invalid { why: "replacement outside declared duration" } }
             if !ends.contains(r.start) {

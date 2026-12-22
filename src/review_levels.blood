@@ -31,6 +31,7 @@ struct MixReview {
     bars: Vec<ReviewBar> = [],
     events: Vec<ReviewEvent> = [],
     proposals: Vec<GainPreview> = [],
+    cues: Vec<ChapterReading> = [],
 }
 
 fn surround_window(range: Window, start: u64, end: u64, extra: u64) -> Window {

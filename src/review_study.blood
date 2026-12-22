@@ -1,0 +1,56 @@
+namespace groove
+
+struct ChapterReading {
+    number: u64,
+    level: Option<f64>,
+    sample_peak: Option<f64>,
+}
+
+struct ReviewState {
+    meter: ProgrammeMeter,
+    format: Wave,
+    chapters: Vec<Chapter>,
+    current: Option<LoudMeter> = .None,
+    readings: Vec<ChapterReading> = [],
+}
+
+fn start_review(source: Recording, opts: StudyOptions, chapters: Vec<Chapter>) -> Option<ReviewState> fails { Invalid } {
+    if !opts.review { return .None }
+    let meter = begin_review(source.format,opts.range,opts.ceiling)?
+    .Some(ReviewState { meter: meter, format: source.format, chapters: chapters })
+}
+
+fn review_audio(mut state: Option<ReviewState>, audio: Audio) fails { Invalid } {
+    if state is .Some(r) {
+        let start = r.meter.loud.range.start+r.meter.loud.samples
+        let end = start+audio.channels[0].len()
+        feed_programme(mut r.meter,audio)?
+        while r.readings.len() < r.chapters.len() {
+            let item = r.chapters[r.readings.len()]
+            if item.start >= end { break }
+            let span = Window { start: item.start, end: item.end }
+            if r.current is .None { r.current = .Some(begin_loudness(r.format,span)?) }
+            let active = r.current ?? fail Invalid { why: "missing chapter meter" }
+            let a = if item.start < start { start } else { item.start }
+            let b = if item.end > end { end } else { item.end }
+            if a >= b { fail Invalid { why: "unexpected cue sequence in review" } }
+            loud_audio(mut active,audio_slice(audio,a-start,b-start)?)?
+            if b < item.end { r.current = .Some(active); break }
+            let levels = loud_result(active,false)?
+            r.readings.push(ChapterReading { number: item.number, level: levels.integrated.lufs, sample_peak: levels.sample_peak_db })
+            r.current = .None
+        }
+        state = .Some(r)
+    }
+}
+
+fn end_review(state: Option<ReviewState>, source: Recording) -> Option<MixReview> fails { Invalid } {
+    if state is .Some(r) {
+        if r.readings.len() != r.chapters.len() { fail Invalid { why: "missing chapter levels" } }
+        let result = finish_review(r.meter)?
+        result.cues = r.readings
+        for event in review_repairs(source,r.meter.loud.range)? { result.events.push(event) }
+        return .Some(result)
+    }
+    .None
+}

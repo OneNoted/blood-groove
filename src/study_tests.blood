@@ -1,0 +1,36 @@
+namespace groove
+
+test "study preview maps full signed precision and selected channels" {
+    let source = Audio { channels: [[1,2],[-2147483648,2147483647],[-65536,65536]] }
+    let pair = choose_audio(source,[2,1])
+    let preview = preview_samples(pair,32)
+    assert preview.channels.len() == 2 && preview.channels[0][0] == -1i64 && preview.channels[0][1] == 1i64
+    assert preview.channels[1][0] == -32768i64 && preview.channels[1][1] == 32767i64
+    let small = preview_samples(Audio { channels: [[-128,0,127]] },8)
+    assert small.channels[0][0] == -32768i64 && small.channels[0][2] == 32512i64
+}
+
+test "a study only exposes the title field and keeps script closers inert" {
+    let raw = test_track(false)
+    let meta = metadata(raw.view_of())?
+    meta.comments.fields = [tag_field("ARTIST=Hidden")?,tag_field("title=</script>&")?]
+    let source = native_recording(meta)?
+    let opts = study_options([],source)?
+    assert opts.title == "</script>&" && opts.pair[1] == 1
+    let escaped = inline_json(std.json.encode(opts))
+    assert !escaped.contains("<") && !escaped.contains("&") && !escaped.contains("Hidden")
+    assert escaped.contains("u003c")
+    assert std.enc.base64_encode(std.text.to_bytes("abc").view_of()) == "YWJj"
+}
+
+test "study window, channel and duration controls" {
+    let w = stream_format(48000,6,24,0,3000000)?
+    let source = wave_recording(w)?
+    let options = study_options(["--range","0:01","0:02","--pair","2","4","--title","Room"],source)?
+    assert options.range.start == 48000 && options.range.end == 96000 && options.pair[0] == 2
+    let cases: Vec<Vec<str>> = [[],["--range","0","30","--pair","1","1"],["--pair","6","1"],["--title",""]]
+    for args in cases {
+        let bad = try { study_options(args,source)?; false } catch { Invalid { .. } => true }
+        assert bad
+    }
+}

@@ -4,6 +4,7 @@ struct AudioReader {
     source: Recording,
     window: Window,
     position: u64,
+    packet: Option<Packet> = .None,
     scan: Cursor,
 }
 
@@ -28,8 +29,12 @@ fn next_audio(fd: std.os.Fd, mut reader: AudioReader) -> Audio needs { std.sys.F
             if reader.position == meta.info.total && reader.scan.base+reader.scan.consumed != reader.scan.size {
                 fail Invalid { why: "trailing audio after declared length" }
             }
+            row.offset += reader.scan.base
+            reader.packet = .Some(row)
             if local.start == 0 && local.end == row.count { return audio }
-            return audio_slice(audio,local.start,local.end)?
+            let part = audio_slice(audio,local.start,local.end)?
+            part.coding = audio.coding
+            return part
         }
         fail Invalid { why: "truncated audio range" }
     }

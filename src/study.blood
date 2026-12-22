@@ -1,0 +1,63 @@
+namespace groove
+
+struct Study {
+    options: StudyOptions,
+    format: str,
+    levels: Measurement,
+    marks: Marks,
+    packets: Vec<Detail>,
+    preview: str,
+}
+
+fn choose_audio(input: Audio, pair: Vec<u64>) -> Audio {
+    let result = Audio {}
+    for c in pair { result.channels.push(input.channels[c]) }
+    result
+}
+
+fn preview_samples(input: Audio, depth: u64) -> Audio {
+    if depth == 16 { return input }
+    let result = Audio {}
+    for plane in input.channels {
+        let scaled: Vec<i64> = []
+        for value in plane {
+            let x = if depth > 16 { value >> (depth-16).to_i64() } else { value << (16-depth).to_i64() }
+            scaled.push(x)
+        }
+        result.channels.push(scaled)
+    }
+    result
+}
+
+fn build_study(path: str, args: Vec<str>) -> Study needs { std.sys.Fs } fails { Invalid, std.sys.IoError } {
+    let size = regular_size(path)?
+    let fd = std.sys.Fs.open(path,std.sys.OpenHow.Read)?
+    defer { let _ = try std.sys.Fs.close(move fd) }
+    let source = recording(fd,size)?
+    let options = study_options(args,source)?
+    let reader = audio_reader(source,size,options.range)?
+    let total = options.range.end-options.range.start
+    let w = source.format
+    let selected = pcm_format(w.rate,options.pair.len(),w.bits,0,total)?
+    let playback = pcm_format(w.rate,options.pair.len(),16,0,total)?
+    let pcm = wave_header(playback)
+    let state = start_measurement(selected,reader.window,1440)
+    let scan = marker(reader.window.start,w.bits,selected.channels,MarkOptions { hold: (w.rate+9)/10 })
+    let frames: Vec<Detail> = []
+    while reader.position < reader.window.end {
+        let raw = next_audio(fd,mut reader)?
+        let audio = choose_audio(raw,options.pair)
+        measure_audio(mut state,audio)?
+        mark_audio(mut scan,audio)?
+        append_pcm(mut pcm,playback,preview_samples(audio,w.bits),0,audio.channels[0].len())?
+        if reader.packet is .Some(row) {
+            if frames.len() >= 8192 { fail Invalid { why: "use a shorter study range with up to 8192 frames" } }
+            frames.push(Detail { packet: row, coding: raw.coding })
+        }
+    }
+    let codec = if source.native is .Some { "FLAC" } else { "WAVE" }
+    Study {
+        options: options, format: codec, levels: measurement(state)?, marks: finish_marks(mut scan)?,
+        packets: frames, preview: std.enc.base64_encode(pcm.view_of()),
+    }
+}

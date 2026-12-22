@@ -1,0 +1,45 @@
+namespace groove
+
+@export("quiet")
+fn preview_quiet(pcm: [i16], channels: u32, target: u32, first: u32, last: u32, trailing: u32) -> u32 {
+    let stride = channels.to_u64()
+    let missing = 4294967295u32
+    if stride < 1 || stride > 2 || pcm.len()%stride != 0 || trailing > 1 { return missing }
+    if first < trailing || first > target || target > last || (last-trailing).to_u64() >= pcm.len()/stride { return missing }
+    let best = target.to_u64()
+    let cost = 2147483649i64
+    let distance = 0u64
+    for at in first.to_u64()..last.to_u64()+1 {
+        let start = (at-trailing.to_u64())*stride
+        let score = 0i64
+        for c in 0..stride {
+            let x = pcm[start+c].to_i64()
+            score += x*x
+        }
+        let offset = if at > target.to_u64() { at-target.to_u64() } else { target.to_u64()-at }
+        if score < cost || (score == cost && offset < distance) {
+            cost = score
+            distance = offset
+            best = at
+        }
+    }
+    best.to_u32()
+}
+
+@export("clip")
+fn preview_clip(offsets: [u64], sample: u32) -> u32 {
+    if offsets.len() < 2 || offsets.len() > 257 || sample.to_u64() >= offsets[offsets.len()-1] { return 256u32 }
+    let index = 0u64
+    while index+2 < offsets.len() && offsets[index+1] <= sample.to_u64() { index += 1 }
+    index.to_u32()
+}
+
+@export("origin")
+fn preview_origin(words: [u64], offsets: [u64], sample: u32) -> u64 {
+    let index = preview_clip(offsets,sample).to_u64()
+    if index == 256 || words.len() < (index+1)*7 || sample.to_u64() < offsets[index] { return 0 }
+    let cut = unpack_cut(words,index)
+    let local = sample.to_u64()-offsets[index]
+    if cut.start >= cut.end || local >= cut.end-cut.start { return 0 }
+    cut_index(cut,local)
+}

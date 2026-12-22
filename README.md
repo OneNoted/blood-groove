@@ -63,6 +63,10 @@ Use [verify](docs/releases/v0.18.0.md) to check complete recordings, then inspec
 
 Build [Herbarium](docs/albums.md) from three original reed studies. The [album commands](docs/releases/v0.19.0.md) place silence, reuse compressed audio and store named track boundaries inside one FLAC.
 
+## Measure loudness
+
+Run `mise run run -- loudness build/citrus.flac --timeline` to follow a mix in 100 ms steps. The [meter guide](docs/releases/v0.20.0.md) covers the gates, post-roll, speaker weighting and unavailable readings.
+
 ## Commands
 
 Use `mise run run -- --help` for the full syntax.
@@ -82,6 +86,7 @@ Use `mise run run -- --help` for the full syntax.
 | `encode` | [Compress integer PCM](docs/releases/v0.3.0.md) with repeated tags and optional [linear prediction and partition search](docs/releases/v0.4.0.md). |
 | `decode` | Export a WAVE file, optionally specifying a start and exclusive end in samples. |
 | `compare` | [Check exact PCM](docs/releases/v0.7.0.md). Exit 0 means equal, 1 means different and 2 means invalid input. |
+| `loudness` | Measure integrated, momentary and short-term levels, loudness range and sample peaks. |
 | `measure`, `marks` | [Check levels and find takes](docs/releases/v0.8.0.md). Add `--json` for machine-readable results. |
 | `spectrum` | Analyze a sample range or export linear amplitudes and interpolated peaks with `--json`. |
 | `pitch` | Measure tuning and steadiness of one voice or export the whole contour with `--json`. |
@@ -122,4 +127,5 @@ mise run test-cues
 mise run test-split
 mise run test-audit
 mise run test-album
+mise run test-loudness
 ```

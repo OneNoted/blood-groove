@@ -38,3 +38,23 @@ test "a bridge must be surrounded by accepted quiet positions" {
     assert result.quiet.len() == 1 && result.quiet[0].start == 18 && result.quiet[0].end == 20
     assert result.quiet[0].interruptions == 0
 }
+
+test "candidate takes omit empty leading and trailing windows" {
+    let source = Window { start: 10, end: 100 }
+    let gaps = [QuietInterval { start: 10, end: 17 },QuietInterval { start: 23, end: 81 },QuietInterval { start: 90, end: 100 }]
+    let takes = take_windows(source,gaps)
+    assert takes.len() == 2 && takes[0].start == 17 && takes[1].end == 90
+    assert take_windows(source,[]).len() == 1
+    assert take_windows(source,[QuietInterval { start: 10, end: 100 }]).len() == 0
+}
+
+test "mark settings use samples or clocks and strictly positive hold" {
+    let query = mark_query(["--range","0:01","end","--quiet","48","--hold","0:00.25","--bridge","2","--rails","4","--json"],8000)?
+    assert query.range.start == 8000 && query.options.hold == 2000 && query.options.bridge == 2
+    assert query.options.rails == 4 && query.options.attenuation == 48 && query.json
+    let cases: Vec<Vec<str>> = [["--hold","0"],["--rails","0"],["--quiet","-60"],["--bridge"],["--json","--json"],["--hold","1","--hold","2"]]
+    for args in cases {
+        let bad = try { mark_query(args,8000)?; false } catch { Invalid { .. } => true }
+        assert bad
+    }
+}

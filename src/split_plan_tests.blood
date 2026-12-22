@@ -1,0 +1,38 @@
+namespace groove
+
+fn test_split_metadata() -> Comments fails { Invalid } {
+    let source = Comments { vendor: "Original" }
+    for text in ["TITLE=Whole session","ARTIST=A","artist=B","TRACKNUMBER=99","ISRC=old","PRE_EMPHASIS=1","REPLAYGAIN_TRACK_GAIN=0.1 dB","GENRE=Chamber"] {
+        source.fields.push(tag_field(text)?)
+    }
+    source
+}
+
+test "split credits inherit album names and replace artist lists only when given" {
+    let base = test_split_metadata()?
+    let rows = cue_spans(test_sheet(),test_disc()?,"next")?
+    let ledger = split_credits("[{\"number\":2,\"title\":\"Dawn\",\"artists\":[\"Sol\",\"Ren\"]}]")?
+    let plan = plan_split(rows,base,ledger)?
+    assert plan[0].suffix == "-01.flac" && plan[1].suffix == "-02.flac"
+    let one = tag_text(plan[0].tags)
+    assert one.contains("ALBUM=Whole session") && one.contains("TRACKNUMBER=1") && one.contains("TRACKTOTAL=2")
+    assert one.contains("ISRC=SEABC2401234") && one.contains("PRE_EMPHASIS=1")
+    assert one.contains("ARTIST=A") && one.contains("artist=B") && !one.contains("REPLAYGAIN")
+    let two = tag_text(plan[1].tags)
+    assert two.contains("TITLE=Dawn") && two.contains("GENRE=Chamber") && !two.contains("ISRC")
+    assert two.contains("ARTIST=Sol\nARTIST=Ren") && !two.contains("ARTIST=A")
+}
+
+test "track identifiers may be nonsequential but credits must be unique and matched" {
+    let rows = cue_spans(test_sheet(),test_disc()?,"previous")?
+    rows[1].number = 123
+    let credits = split_credits("[{\"number\":123,\"title\":\"Blue\"}]")?
+    assert plan_split(rows,Comments {},credits)?[1].suffix == "-123.flac"
+    let unmatched = try { plan_split(rows,Comments {},[SplitCredit { number: 2, title: "Unknown" }])?; false } catch { Invalid { .. } => true }
+    assert unmatched
+    let duplicate = try { plan_split(rows,Comments {},[credits[0],credits[0]])?; false } catch { Invalid { .. } => true }
+    assert duplicate
+    rows[1].data = true
+    let bad = try { plan_split(rows,Comments {},[])?; false } catch { Invalid { .. } => true }
+    assert bad
+}

@@ -33,7 +33,7 @@ const STUDY_HTML: str = r###"<!doctype html>
 <main class="frame">
 <section class="hero">
 <canvas id="sleeve" width="400" height="400" aria-hidden="true"></canvas>
-<button id="coverButton" aria-label="View artwork" hidden><img id="thumbnail" alt=""></button>
+<button id="coverButton" aria-label="View artwork" hidden><img id="thumbnail" width="122" height="122" alt=""></button>
 <div class="identity">
 <div class="overline"><span class="dot"></span>Audio study</div>
 <h1 id="title"></h1>
@@ -105,7 +105,7 @@ const STUDY_HTML: str = r###"<!doctype html>
 <details id="events"><summary id="eventSummary">Markers</summary><div id="markerList"></div></details>
 <footer><span id="notice" role="status">Drag across the waveform to select a passage.</span><span>16-bit listening copy · Original sample positions</span></footer>
 </main>
-<dialog id="coverDialog"><form method="dialog"><button>Close</button></form><h2 id="imageSize"></h2><img id="fullArt" alt="Embedded recording artwork"></dialog>
+<dialog id="coverDialog"><form method="dialog"><button>Close</button></form><h2 id="imageSize"></h2><img id="fullArt" width="400" height="400" alt="Embedded recording artwork"></dialog>
 <dialog id="help"><form method="dialog"><button>Close</button></form>
 <h2>Keyboard shortcuts</h2>
 <dl><dt>Space</dt><dd>Play or pause</dd><dt>Home</dt><dd>Return to selection start</dd><dt>L</dt><dd>Loop the selected passage</dd>
@@ -232,10 +232,10 @@ dialog p{color:var(--muted);font-size:13px}
 @media(max-width:850px){#peaks span:nth-child(3){display:none}#mapSource{order:5;flex-basis:100%}#viewTools,#reading{padding:10px 13px}}
 @media(max-width:680px){#viewTools,#reading{gap:7px;justify-content:space-between}#viewTools .grow,.noteHeader .caption{display:none}#viewTools .monitor button{font-size:11px;padding-inline:5px}#mapSource,#floorValue,#peaks,#probe,#tone{font-size:10px}#mapSource{flex-basis:auto;order:3}#contrast{order:4;gap:3px;font-size:10px}#floor{width:48px}#floorValue{min-width:42px}#peaks{gap:10px}#notes{margin-top:12px;padding:10px 12px}#line{margin-top:8px}.noteHeader{gap:6px}#slice{height:25px}}
 #coverButton{height:auto;width:122px;padding:0;border:0;flex-shrink:0;cursor:zoom-in}
-#thumbnail{display:block;width:100%;aspect-ratio:1;object-fit:cover;border-radius:8px}
+#thumbnail{display:block;width:100%;height:auto;aspect-ratio:1;object-fit:cover;border-radius:8px}
 #coverDialog{width:fit-content;padding:20px;max-width:96vw}
 #coverDialog h2{line-height:36px;font-size:16px}
-#fullArt{display:block;max-width:min(83vw,1200px);max-height:72vh;margin:16px auto 0}
+#fullArt{display:block;width:auto;height:auto;max-width:min(83vw,1200px);max-height:72vh;margin:16px auto 0}
 @media(max-width:900px){#coverButton{width:100px}}
 @media(max-width:680px){#coverButton{width:79px}}
 @media(max-width:360px){#coverButton{width:67px}}

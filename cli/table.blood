@@ -29,7 +29,8 @@ fn decibels(value: Option<f64>) -> str { if value is .Some(db) { level.hundredth
 
 fn quantity(value: Option<f64>, unit: str) -> str { if value is .Some(number) { "${level.hundredths(number)} $unit" } else { "none" } }
 
+fn counted(count: u64, thing: str) -> str { if count == 1 { "1 $thing" } else { "$count ${thing}s" } }
+
 fn describe(format: sound.Format, samples: u64) -> str {
-    let channels = if format.channels == 1 { "1 channel" } else { "${format.channels} channels" }
-    "$samples samples, ${format.rate} Hz, ${format.bits} bits, $channels"
+    "$samples samples, ${format.rate} Hz, ${format.bits} bits, ${counted(format.channels, "channel")}"
 }

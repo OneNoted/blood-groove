@@ -93,7 +93,7 @@ fn flac_info(header: meta.Header, json: bool) needs { std.sys.Stdio } fails { st
     out.push_line(if stream.total is .Some(total) { "FLAC, ${describe(format, total)}" } else { "FLAC of unknown length, ${format.rate} Hz, ${format.bits} bits, ${format.channels} channels" })
     out.push_line("Blocks of ${stream.min_block} to ${stream.max_block} samples")
     out.push_line("MD5 of the audio: ${md5 ?? "not stored"}")
-    if !header.seek.points.is_empty() { out.push_line("${header.seek.points.len()} seek points") }
+    if !header.seek.points.is_empty() { out.push_line(counted(header.seek.points.len(), "seek point")) }
     let table = Table.of(["Byte", "Size", "Metadata"])
     for section in header.sections { table.row(["${section.at}", "${section.size}", section.kind.name()]) }
     table.row(["${header.audio}", "", "audio frames"])
@@ -103,7 +103,7 @@ fn flac_info(header: meta.Header, json: bool) needs { std.sys.Stdio } fails { st
 }
 
 fn verify(args: Look, source: tape.Source, data: [u8]) needs { std.sys.Stdio } fails { sound.Fault, std.sys.IoError } {
-    let audit = tape.audit(source, data)?
+    let audit = try { tape.audit(source, data)? } catch { fault => fail about(args.input, fault) }
     if args.json {
         say_json(audit)?
         return
@@ -115,14 +115,14 @@ fn verify(args: Look, source: tape.Source, data: [u8]) needs { std.sys.Stdio } f
     say("""
     Every frame is intact: ${describe(source.format, audit.samples)}
     ${audit.frames} frames of ${audit.shortest_block} to ${audit.longest_block} samples and ${audit.shortest_frame} to ${audit.longest_frame} bytes
-    ${audit.seek_points} seek points, ${audit.cue_tracks} cue tracks, ${audit.pictures} pictures
+    ${counted(audit.seek_points, "seek point")}, ${counted(audit.cue_tracks, "cue track")}, ${counted(audit.pictures, "picture")}
     $digest
 
     """)?
 }
 
 fn stats(args: Look, source: tape.Source, data: [u8]) needs { std.sys.Stdio } fails { sound.Fault, std.sys.IoError } {
-    let audit = tape.audit(source, data)?
+    let audit = try { tape.audit(source, data)? } catch { fault => fail about(args.input, fault) }
     let storage = audit.storage
     if args.json {
         say_json(storage)?

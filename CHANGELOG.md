@@ -21,7 +21,7 @@ Groove now builds with [Blood](https://blood-lang.org) itself.
 - `inspect` is `frames --models`, `exercise` is `duet`, `montage-slice` is `montage --slice`, `measure --bins` is `measure --columns`.
 - `tags` applies its options in a fixed order: clear, drop, set, add.
 - A message about a damaged file says which file it is.
-- Several fields have other names in JSON: those of `info`, `stats`, `verify`, `frames`, `locate`, `compare`, `join`, `art`, `split`, `album` and `normalize`. What is not there is `null` or left out, not 0 or an empty text. The reports of `measure`, `marks`, `loudness`, `headroom`, `pitch`, `spectrum`, `duet`, `coach`, `tags`, `salvage` and `reconcile` kept theirs.
+- Several fields have other names in JSON: those of `info`, `stats`, `verify`, `frames`, `locate`, `compare`, `join`, `montage`, `align`, `art`, `split`, `album` and `normalize`. What is not there is `null` or left out, not 0 or an empty text. The reports of `measure`, `marks`, `loudness`, `headroom`, `pitch`, `spectrum`, `duet`, `coach`, `tags`, `salvage` and `reconcile` kept theirs.
 
 **Gone**
 

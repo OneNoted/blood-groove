@@ -1,0 +1,126 @@
+namespace rescue
+
+const MOST_DAMAGE: u64 = 100_000
+
+@derive(std.Json)
+pub struct Damage {
+    pub start_byte: u64
+    pub end_byte: u64
+    pub start: u64
+    pub end: u64
+    pub reason: str
+}
+
+@derive(std.Json)
+pub struct Report {
+    pub rate: u64
+    pub total: u64
+    pub frames: u64 = 0
+    pub intact: u64 = 0
+    pub missing: u64 = 0
+    pub skipped: u64 = 0
+    pub stale_seek: u64 = 0
+    pub damage: Vec<Damage> = []
+}
+
+pub struct Scan {
+    pub report: Report
+    at: u64
+    good: u64
+    sample: u64 = 0
+    numbering: Option<codec.Numbering> = .None
+    reason: Option<str> = .None
+    seek: u64 = 0
+}
+
+pub fn Scan.new(header: meta.Header) -> Scan fails { sound.Fault } {
+    let total = header.info.total ?? fail .Refused("STREAMINFO does not say how long the recording should be, so gaps cannot be measured")
+    Scan { report: Report { rate: header.info.format.rate, total }, at: header.audio, good: header.audio }
+}
+
+fn next_sync(data: [u8], from: u64) -> u64 {
+    for at in from..data.len() { if data[at] == 0xff && (at + 1 == data.len() || data[at + 1] & 0xfe == 0xf8) { return at } }
+    data.len()
+}
+
+fn is_plausible(header: codec.Header, info: codec.StreamInfo, total: u64) -> bool {
+    let end = header.start(info) + header.count
+    end == total || (end < total && header.count >= info.min_block && (header.numbering == .Samples || header.count == info.max_block))
+}
+
+fn Scan.blame(mut scan: Scan, reason: str) { if scan.reason.is_none() { scan.reason = .Some(reason.clone()) } }
+
+fn Scan.note_gap(mut scan: Scan, at: u64, sample: u64) fails { sound.Fault } {
+    let reason = scan.reason.take() ?? "missing frames"
+    if at == scan.good && sample == scan.sample { return }
+    if scan.report.damage.len() >= MOST_DAMAGE { fail .Refused("more than $MOST_DAMAGE damaged passages") }
+    scan.report.damage.push(Damage { start_byte: scan.good, end_byte: at, start: scan.sample, end: sample, reason })
+    scan.report.skipped += at - scan.good
+    scan.report.missing += sample - scan.sample
+}
+
+fn Scan.note_frame(mut scan: Scan, frame: codec.Frame, header: meta.Header) fails { sound.Fault } {
+    scan.note_gap(frame.at, frame.start)?
+    while scan.seek < header.seek.points.len() && header.seek.points[scan.seek].sample <= frame.start {
+        let expected = meta.SeekPoint { sample: frame.start, offset: frame.at - header.audio, count: frame.header.count }
+        if header.seek.points[scan.seek] != expected { scan.report.stale_seek += 1 }
+        scan.seek += 1
+    }
+    scan.good = frame.end()
+    scan.sample = frame.span().end
+    scan.numbering = .Some(frame.header.numbering)
+    scan.report.intact += frame.header.count
+    scan.report.frames += 1
+}
+
+pub fn Scan.next(mut scan: Scan, data: [u8], header: meta.Header) -> Option<codec.Frame> fails { sound.Fault } {
+    let info = header.info
+    while scan.at < data.len() {
+        let at = next_sync(data, scan.at)
+        if at > scan.at { scan.blame("missing sync code") }
+        scan.at = at
+        if at == data.len() { break }
+        let landed = try codec.Header.read(data, at, info)
+        let found = if landed is .Ok(start) && !is_plausible(start, info, scan.report.total) {
+            Result<codec.Frame, codec.Flaw>.Err(.WrongPosition)
+        } else {
+            try codec.Frame.read(data, at, info)
+        }
+        match move found {
+            .Err(flaw) => {
+                scan.blame(flaw.message())
+                scan.at = scan.after(data, info, flaw)
+            },
+            .Ok(frame) => {
+                scan.at = frame.end()
+                if frame.start < scan.sample || (scan.numbering ?? frame.header.numbering) != frame.header.numbering {
+                    scan.blame("a frame that overlaps the one before")
+                    continue
+                }
+                scan.note_frame(frame, header)?
+                return .Some(frame)
+            },
+        }
+    }
+    .None
+}
+
+fn Scan.after(scan: Scan, data: [u8], info: codec.StreamInfo, flaw: codec.Flaw) -> u64 {
+    if flaw is .Checksum(end) {
+        let following = try codec.Header.read(data, end, info)
+        if end == data.len() || (following is .Ok(next) && is_plausible(next, info, scan.report.total)) { return end }
+    }
+    scan.at + 1
+}
+
+pub fn Scan.finish(mut scan: Scan, data: [u8], header: meta.Header) -> Report fails { sound.Fault } {
+    scan.note_gap(data.len(), scan.report.total)?
+    scan.report.stale_seek += header.seek.points.len() - scan.seek
+    scan.report.clone()
+}
+
+pub fn survey(data: [u8], header: meta.Header) -> Report fails { sound.Fault } {
+    let scan = Scan.new(header)?
+    while scan.next(data, header)? is .Some(_) {}
+    scan.finish(data, header)?
+}

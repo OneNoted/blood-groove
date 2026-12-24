@@ -1,0 +1,99 @@
+namespace album
+
+pub const LONGEST_MANIFEST: u64 = 1_048_576
+const TRACKS_TAG: str = "GROOVE_TRACKS"
+
+@derive(std.Json)
+pub struct Clip {
+    pub input: u64
+    pub start: str = "0"
+    pub end: str = "end"
+}
+
+@derive(std.Json)
+pub struct Track {
+    pub title: str
+    pub artists: Vec<str> = []
+    pub clips: Vec<Clip>
+    pub silence: str = "0"
+    pub pickup: str = "0"
+    pub indices: Vec<str> = []
+    pub isrc: Option<str> = .None
+    pub pre: bool = false
+}
+
+@derive(std.Json)
+pub struct Album {
+    pub title: str
+    pub artists: Vec<str> = []
+    pub tracks: Vec<Track>
+    pub catalog: Option<str> = .None
+    pub cd: bool = false
+}
+
+@derive(std.Json)
+pub struct Credit {
+    pub number: u64
+    pub title: str
+    pub artists: Vec<str> = []
+}
+
+@derive(std.Json)
+struct TrackList {
+    cues: cue.Sheet
+    credits: Vec<Credit>
+}
+
+fn check_label(text: str) fails { sound.Fault } {
+    if text.trim().is_empty() || meta.printable(text) != text { fail .Refused("'${meta.printable(text)}' is not a title or name of one line") }
+}
+
+fn check_credit(title: str, artists: [str]) fails { sound.Fault } {
+    check_label(title)?
+    for artist in artists { check_label(artist)? }
+}
+
+pub fn Album.parse(text: str) -> Album fails { sound.Fault } {
+    let album = sound.decode<Album>(text, "the album manifest")?
+    album.check()?
+    album
+}
+
+fn Album.check(album: Album) fails { sound.Fault } {
+    check_credit(album.title, album.artists)?
+    if album.catalog is .Some(catalog) { cue.check_catalog(catalog, album.cd)? }
+    let most: u64 = if album.cd { 99 } else { 254 }
+    if album.tracks.is_empty() || album.tracks.len() > most { fail .Refused("an album has 1 to $most tracks, not ${album.tracks.len()}") }
+    for i in 0..album.tracks.len() {
+        let track = album.tracks[i]
+        check_credit(track.title, track.artists)?
+        if track.isrc is .Some(isrc) { cue.check_isrc(isrc)? }
+        if track.clips.is_empty() { fail .Refused("track ${i + 1} has no clips") }
+    }
+}
+
+pub fn Album.credits(album: Album) -> Vec<Credit> {
+    [Credit { number: i + 1, title: album.tracks[i].title.clone(), artists: album.tracks[i].artists.clone() } for i in 0..album.tracks.len()]
+}
+
+fn Album.tags(album: Album, sheet: cue.Sheet) -> meta.Tags {
+    let tags = meta.Tags {}
+    tags.add("TITLE", album.title)
+    tags.add("ALBUM", album.title)
+    for artist in album.artists { tags.add("ARTIST", artist) }
+    tags.add(TRACKS_TAG, std.json.encode(TrackList { cues: sheet.clone(), credits: album.credits() }))
+    tags
+}
+
+pub fn parse_credits(text: str) -> Vec<Credit> fails { sound.Fault } {
+    if text.trim_view().starts_with("{") { return Album.parse(text)?.credits() }
+    let credits = sound.decode<Vec<Credit>>(text, "the track credits")?
+    for credit in credits { check_credit(credit.title, credit.artists)? }
+    credits
+}
+
+pub fn stored_credits(tags: meta.Tags, sheet: cue.Sheet) -> Vec<Credit> fails { sound.Fault } {
+    let text = tags.only(TRACKS_TAG)? ?? return []
+    let list = std.json.decode<TrackList>(text) ?? fail .Refused("the $TRACKS_TAG tag is damaged, name the tracks with --credits")
+    if list.cues == sheet { list.credits } else { [] }
+}

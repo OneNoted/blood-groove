@@ -1,0 +1,23 @@
+namespace edit
+
+const LEVEL_TAGS: [str; 2] = ["REPLAYGAIN_", "R128_"]
+
+pub struct Kept {
+    pub tags: meta.Tags
+    pub parts: Vec<meta.Part> = []
+    pub marks: Vec<u64> = []
+}
+
+pub fn Kept.of(source: tape.Source, data: [u8]) -> Kept fails { sound.Fault } {
+    let kept = Kept { tags: source.tags().without(LEVEL_TAGS) }
+    let .Flac(header) = source.kind else { return kept }
+    for section in header.sections {
+        if section.kind == .Cues {
+            let sheet = cue.Sheet.read(section.body(data))?
+            let _ = sheet.pieces(source.format, source.total, .Next)?
+            kept.marks = sheet.marks()
+        }
+        if section.kind is .Cues | .Picture { kept.parts.push(meta.Part { kind: section.kind, body: std.bytes.Bytes.from_vec(section.body(data).to_vec()) }) }
+    }
+    kept
+}

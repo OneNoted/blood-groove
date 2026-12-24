@@ -1,0 +1,39 @@
+namespace edit
+
+fn sources(data: Vec<[u8]>) -> Vec<tape.Source> fails { sound.Fault } { [tape.Source.open(bytes)? for bytes in data] }
+
+test "pieces of a WAVE and a FLAC file join sample by sample" {
+    provide { std.sys.MemFs } {
+        let block = tape.ramp(3000)
+        let format = tape.stereo()?
+        let tags = meta.Tags { fields: [meta.Tag { name: "ARTIST", value: "A" }, meta.Tag { name: "REPLAYGAIN_TRACK_GAIN", value: "1" }] }
+        let flac = tape.flac_file(block, tape.Recipe { format, total: 3000, block: .Some(256), interval: .Some(256), tags })?
+        let wave = wav.file(block, format)?
+        let data: Vec<[u8]> = [flac, wave]
+        let opened = sources(data)?
+        check_alike(opened)?
+        let plan = Plan {}
+        let expected = sound.Block { planes: [] }
+        for (input, start, end) in [(0u64, 256u64, 1024u64), (1, 7, 9), (0, 100, 900), (1, 2990, 3000), (0, 2999, 3000)] {
+            plan.push(input, sound.Span { start, end })?
+            expected.append(block.part(sound.Span { start, end }))
+        }
+        assert plan.samples == expected.len() && plan.pieces[2].output == 770
+        let outcome = tape.create("out.flac") { file => render(opened, data, plan, file)? }?
+        let file = tape.map("out.flac")?
+        defer tape.unmap(move file)
+        let joined = tape.Source.open(file.view_of())?
+        assert outcome.reused == 5 && tape.read_all(file.view_of(), .None)?.planes == expected.planes
+        assert joined.tags().fields == [meta.Tag { name: "ARTIST", value: "A" }]
+    }
+}
+
+test "recordings with another format do not join" {
+    let block = tape.ramp(20)
+    let a = wav.file(block, tape.stereo()?)?
+    let b = wav.file(block, sound.Format.new(8001, 2, 16, .None)?)?
+    assert (try check_alike(sources([a, b])?)) is .Err(.Refused(_))
+    let plan = Plan {}
+    plan.push(0, sound.Span { start: 0, end: sound.MAX_SAMPLES })?
+    assert (try plan.push(0, sound.Span { start: 0, end: 1 })) is .Err(.Refused(_))
+}

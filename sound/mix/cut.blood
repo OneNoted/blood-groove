@@ -1,0 +1,82 @@
+namespace mix
+
+pub const UNITY: u64 = 1000
+pub const MOST_CUTS: u64 = 256
+pub const MOST_OUTPUT: u64 = 4_000_000
+
+@repr(C)
+@derive(Copy, Eq, std.Json)
+pub struct Cut {
+    pub start: u64
+    pub end: u64
+    pub join: u64 = 0
+    pub gain: u64 = UNITY
+    pub fade_in: u64 = 0
+    pub fade_out: u64 = 0
+    pub reverse: bool = false
+}
+
+@derive(Copy, Eq, std.Enum)
+pub enum Issue { Outside, Gain, Fades, Overlap, TooLong, InsideFade }
+
+pub fn Issue.message(issue: Issue) -> str {
+    match issue {
+        .Outside => "Choose a range inside the source.",
+        .Gain => "Use a gain from 0 to $UNITY.",
+        .Fades => "Shorten the fades to fit the clip.",
+        .Overlap => "Shorten the overlap to fit both clips, the first clip has none.",
+        .TooLong => "Use up to $MOST_CUTS clips and $MOST_OUTPUT samples.",
+        .InsideFade => "Choose a point outside fades and overlaps.",
+    }
+}
+
+@derive(Copy)
+pub struct Misfit {
+    pub clip: u64
+    pub issue: Issue
+}
+
+pub fn Cut.len(cut: Cut) -> u64 { cut.end - cut.start }
+
+pub fn Cut.source(cut: Cut, at: u64) -> u64 { if cut.reverse { cut.end - 1 - at } else { cut.start + at } }
+
+fn Cut.check(cut: Cut, source: sound.Span, free: u64) fails { Issue } {
+    if cut.start < source.start || cut.end > source.end || cut.start >= cut.end { fail .Outside }
+    if cut.gain > UNITY { fail .Gain }
+    if cut.fade_in > cut.len() || cut.fade_out > cut.len() - cut.fade_in { fail .Fades }
+    if cut.join > cut.len() || cut.join > free { fail .Overlap }
+}
+
+pub fn place(cuts: [Cut], source: sound.Span, mut offsets: [u64]) -> u64 fails { Misfit } requires offsets.len() > cuts.len() {
+    let total: u64 = 0
+    let free: u64 = 0
+    for clip in 0..cuts.len() {
+        let cut = cuts[clip]
+        try { cut.check(source, free)? } catch { issue => fail Misfit { clip, issue } }
+        free = cut.len() - cut.join
+        if clip >= MOST_CUTS || free > MOST_OUTPUT - total { fail Misfit { clip, issue: .TooLong } }
+        offsets[clip] = total - cut.join
+        total += free
+    }
+    offsets[cuts.len()] = total
+    total
+}
+
+pub fn Cut.part(cut: Cut, offset: u64, span: sound.Span) -> Option<Cut> fails { Issue } {
+    let kept = sound.Span { start: offset, end: offset + cut.len() }.meet(span) ?? return .None
+    let before = kept.start - offset
+    let after = offset + cut.len() - kept.end
+    let part = cut
+    if before > 0 {
+        if before < std.num.max(cut.join, cut.fade_in) || cut.len() - before < cut.fade_out { fail .InsideFade }
+        part.join = 0
+        part.fade_in = 0
+    }
+    if after > 0 {
+        if after < cut.fade_out || cut.len() - after < std.num.max(cut.join, cut.fade_in) { fail .InsideFade }
+        part.fade_out = 0
+    }
+    part.start += if cut.reverse { after } else { before }
+    part.end -= if cut.reverse { before } else { after }
+    .Some(part)
+}

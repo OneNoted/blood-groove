@@ -1,0 +1,131 @@
+namespace rescue
+
+@derive(std.Json)
+pub struct Conflict {
+    pub at: u64
+    pub channel: u64
+    pub primary: i64
+    pub backup: i64
+}
+
+@derive(std.Json)
+pub struct PairReport {
+    pub total: u64
+    pub rate: u64
+    pub shared: u64 = 0
+    pub primary_only: u64 = 0
+    pub borrowed: u64 = 0
+    pub missing: u64 = 0
+    pub conflicting: u64 = 0
+    pub first: Option<Conflict> = .None
+    pub repairs: Vec<sound.Span> = []
+    pub holes: Vec<sound.Span> = []
+    pub ready: bool = false
+}
+
+struct Copy {
+    header: meta.Header
+    scan: Scan
+    frame: Option<codec.Frame> = .None
+    masks: Vec<sound.Span>
+    mask: u64 = 0
+}
+
+fn Copy.new(source: tape.Source) -> Copy fails { sound.Fault } {
+    let header = source.header()?
+    Copy { scan: Scan.new(header)?, masks: tagged_spans(header.tags, SILENCE_TAG, source.total)?, header }
+}
+
+fn Copy.reach(mut copy: Copy, data: [u8], at: u64) -> (bool, u64) fails { sound.Fault } {
+    let spent = copy.frame is .Some(frame) && frame.span().end <= at
+    if spent || copy.frame.is_none() { copy.frame = copy.scan.next(data, copy.header)? }
+    while copy.mask < copy.masks.len() && copy.masks[copy.mask].end <= at { copy.mask += 1 }
+    let span = if copy.frame is .Some(frame) { frame.span() } else { return (false, copy.scan.report.total) }
+    if at < span.start { return (false, span.start) }
+    if copy.mask < copy.masks.len() {
+        let mask = copy.masks[copy.mask]
+        if mask.start <= at { return (false, std.num.min(mask.end, span.end)) }
+        return (true, std.num.min(mask.start, span.end))
+    }
+    (true, span.end)
+}
+
+struct Pair {
+    primary: Copy
+    backup: Copy
+    at: u64 = 0
+    report: PairReport
+}
+
+fn compare(a: codec.Frame, b: codec.Frame, span: sound.Span, mut report: PairReport) {
+    for at in span.start..span.end {
+        let differs = false
+        for channel in 0..a.block.planes.len() {
+            let left = a.block.planes[channel][at - a.start]
+            let right = b.block.planes[channel][at - b.start]
+            if left == right { continue }
+            differs = true
+            if report.first.is_none() { report.first = .Some(Conflict { at, channel, primary: left, backup: right }) }
+        }
+        if differs { report.conflicting += 1 }
+    }
+}
+
+fn Pair.new(primary: tape.Source, backup: tape.Source) -> Pair fails { sound.Fault } {
+    primary.check_like(backup)?
+    if primary.total != backup.total { fail .Refused("the copies have different lengths, ${primary.total} and ${backup.total} samples") }
+    Pair { primary: Copy.new(primary)?, backup: Copy.new(backup)?, report: PairReport { total: primary.total, rate: primary.format.rate } }
+}
+
+fn Pair.step(mut pair: Pair, primary: [u8], backup: [u8]) -> Option<(bool, sound.Span)> fails { sound.Fault } {
+    let start = pair.at
+    if start == pair.report.total { return .None }
+    let (first, first_stop) = pair.primary.reach(primary, start)?
+    let (second, second_stop) = pair.backup.reach(backup, start)?
+    let span = sound.Span { start, end: std.num.min(first_stop, second_stop) }
+    pair.at = span.end
+    if first && second {
+        pair.report.shared += span.len()
+        if pair.primary.frame is .Some(a) && pair.backup.frame is .Some(b) { compare(a, b, span, mut pair.report) }
+    } else if first {
+        pair.report.primary_only += span.len()
+    } else if second {
+        pair.report.borrowed += span.len()
+        sound.push_span(mut pair.report.repairs, span)
+    } else {
+        pair.report.missing += span.len()
+        sound.push_span(mut pair.report.holes, span)
+    }
+    .Some((first, span))
+}
+
+pub fn compare_copies(primary: tape.Source, first: [u8], backup: tape.Source, second: [u8]) -> PairReport fails { sound.Fault } {
+    let pair = Pair.new(primary, backup)?
+    while pair.step(first, second)? is .Some(_) {}
+    let report = pair.report.clone()
+    report.ready = report.shared > 0 && report.missing == 0 && report.conflicting == 0
+    report
+}
+
+pub fn PairReport.check(report: PairReport) fails { sound.Fault } {
+    if report.first is .Some(conflict) { fail .Refused("the copies disagree at sample ${conflict.at}, channel ${conflict.channel}") }
+    if !report.holes.is_empty() { fail .Refused("both copies miss the samples from ${report.holes[0].start} to ${report.holes[0].end}") }
+    if !report.ready { fail .Refused("the copies share no intact audio, so nothing shows that they belong together") }
+}
+
+pub fn reconcile(primary: tape.Source, first: [u8], backup: tape.Source, second: [u8], report: PairReport, file: std.os.Fd) needs { std.sys.Fs } fails { sound.Fault, std.sys.IoError } {
+    let kept = edit.Kept.of(primary, first)?
+    kept.tags = kept.tags.without([SILENCE_TAG])
+    if !report.repairs.is_empty() { kept.tags.add(RESTORED_TAG, std.json.encode(report.repairs)) }
+    let track = tape.Track.new(tape.Recipe { format: primary.format, total: primary.total, tags: kept.tags, extra: kept.parts, marks: kept.marks, padding: 4096 })?
+    let pair = Pair.new(primary, backup)?
+    while pair.step(first, second)? is .Some((intact, span)) {
+        if intact {
+            if pair.primary.frame is .Some(frame) { track.keep(first, frame, span)? }
+        } else {
+            if pair.backup.frame is .Some(frame) { track.keep(second, frame, span)? }
+        }
+        track.flush(file)?
+    }
+    track.close(file)?
+}

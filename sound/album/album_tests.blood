@@ -1,0 +1,172 @@
+namespace album
+
+const RECORD: str = r#"{"title":"Sunroom","artists":["Bea","Jo"],"tracks":[{"title":"I","clips":[{"input":1}]},{"title":"II","artists":["Kim"],"clips":[{"input":2,"start":"1","end":"77"}]}]}"#
+
+fn record() -> Album fails { sound.Fault } { Album.parse(RECORD)? }
+
+fn source(total: u64, speakers: u64) -> tape.Source fails { sound.Fault } {
+    let format = sound.Format.new(44100, 2, 16, .Some(speakers))?
+    tape.Source { format, total, kind: .Wave(wav.Wave { format, container: 2, at: 44, total }) }
+}
+
+fn plan(album: Album, lengths: Vec<u64>) -> Plan fails { sound.Fault } {
+    let sources = [source(length, 3)? for length in lengths]
+    album.plan(sources)?
+}
+
+test "clips, gaps and pickups keep their exact places" {
+    let album = record()?
+    album.tracks[0].clips.push(Clip { input: 2, start: "90" })
+    album.tracks[1].silence = "0:00.01"
+    album.tracks[1].pickup = "12"
+    album.tracks[1].indices = ["1", "63"]
+    let found = plan(album, [63, 100])?
+    assert found.samples == 590 && found.pieces.len() == 4 && found.pieces[1].output == 63 && found.pieces[2].input.is_none()
+    assert found.pieces[3].output == 514 && found.pieces[3].start == 1
+    let cues = found.sheet.tracks[1].clone()
+    assert cues.offset == 73 && [index.offset for index in cues.indices] == [0, 453, 454, 516] && found.sheet.tracks[2].offset == 590
+}
+
+test "a manifest needs titles, clips and valid codes" {
+    let cases: Vec<(str, str)> = [
+        ("Sunroom", "  "), ("Sunroom", r"a\nb"), ("Kim", ""), (r#"[{"input":1}]"#, "[]"), (r#""title":"I""#, r#""isrc":"oops","title":"I""#), (r#""artists""#, r#""catalog":"","artists""#),
+        (r#""title":"I","#, ""), (r#""input":1"#, r#""input":"1""#),
+    ]
+    for (from, to) in cases {
+        let text = RECORD.replace(from, to)
+        assert text != RECORD && (try Album.parse(text)) is .Err(.Refused(_))
+    }
+    assert (try Album.parse(r#"{"title":"Empty","tracks":[]}"#)) is .Err(.Refused(_))
+}
+
+test "a missing field is named with its place" {
+    assert (try Album.parse(r#"{"title":3,"tracks":[]}"#)) is .Err(.Refused(why)) && why.contains("'title'")
+}
+
+test "CDs hold 99 tracks, other albums 254" {
+    let album = record()?
+    let extra = album.tracks[0].clone()
+    for _ in 2..100 { album.tracks.push(extra.clone()) }
+    album.cd = true
+    assert (try album.check()) is .Err(_)
+    album.cd = false
+    album.check()?
+    for _ in 100..255 { album.tracks.push(extra.clone()) }
+    assert (try album.check()) is .Err(_)
+}
+
+test "every recording has to exist, match and be used" {
+    let album = record()?
+    let same = source(100, 3)?
+    let cases: Vec<Vec<tape.Source>> = [[same.clone()], [same.clone(), source(100, 12)?], [same.clone(), same.clone(), same.clone()], [same.clone(), source(76, 3)?], []]
+    for sources in cases { assert (try album.plan(sources)) is .Err(.Refused(_)) }
+    album.tracks[0].clips[0].input = 0
+    assert (try plan(album, [100, 100])) is .Err(.Refused(_))
+}
+
+test "markers lie inside the recorded sound and in order" {
+    let album = record()?
+    for indices in [["0", "5"], ["77", "78"], ["10", "9"], ["10", "10"], ["x", "9"]] {
+        album.tracks[0].indices = indices.to_vec()
+        album.tracks[0].pickup = "23"
+        assert (try plan(album, [100, 100])) is .Err(.Refused(_))
+    }
+    album.tracks[0].indices = []
+    album.tracks[0].pickup = "100"
+    assert (try plan(album, [100, 100])) is .Err(.Refused(_))
+    album.tracks[0].pickup = "0"
+    album.tracks[1].silence = "68719476735"
+    assert (try plan(album, [100, 100])) is .Err(.Refused(_))
+}
+
+test "a CD plan keeps to whole sectors" {
+    let album = record()?
+    album.cd = true
+    album.tracks[1].clips = [Clip { input: 2 }]
+    assert plan(album, [1176, 1176])?.sheet.tracks[2].number == 170
+    album.tracks[0].pickup = "587"
+    assert (try plan(album, [1176, 1176])) is .Err(.Refused(_))
+    album.tracks[0].pickup = "588"
+    assert plan(album, [1176, 1176])?.sheet.tracks[0].indices[1].offset == 588
+}
+
+test "stored credits follow their cue sheet and name no files" {
+    let album = record()?
+    let found = plan(album, [128, 128])?
+    let tags = album.tags(found.sheet)
+    assert tags.fields.len() == 5 && tags.first("album") == .Some("Sunroom") && tags.first("artist") == .Some("Bea")
+    assert tags.first(TRACKS_TAG) is .Some(text) && text.contains("Kim") && !text.contains("input")
+    let credits = stored_credits(tags, found.sheet)?
+    assert credits.len() == 2 && credits[1].title == "II" && credits[1].artists == ["Kim"]
+    found.sheet.tracks[0].indices.push(cue.Index { number: 2, offset: 64 })
+    assert stored_credits(tags, found.sheet)?.is_empty() && stored_credits(meta.Tags {}, found.sheet)?.is_empty()
+    tags.add(TRACKS_TAG, "{}")
+    assert (try stored_credits(tags, found.sheet)) is .Err(_)
+    assert (try stored_credits(meta.Tags { fields: [meta.Tag { name: "groove_tracks", value: "{}" }] }, found.sheet)) is .Err(_)
+}
+
+fn session() -> meta.Tags {
+    let tags = meta.Tags {}
+    for (name, value) in [
+        ("TITLE", "Whole session"), ("ARTIST", "A"), ("artist", "B"), ("TRACKNUMBER", "99"), ("ISRC", "old"),
+        ("PRE_EMPHASIS", "1"), ("REPLAYGAIN_TRACK_GAIN", "0.1 dB"), ("GENRE", "Chamber"),
+    ] {
+        tags.add(name, value)
+    }
+    tags
+}
+
+fn pieces(gaps: cue.Gaps) -> Vec<cue.Piece> fails { sound.Fault } { cue.sample_sheet().pieces(sound.Format.new(44100, 2, 16, .None)?, 44100, gaps)? }
+
+fn listed(cutting: Cutting) -> str {
+    let text = ""
+    for tag in cutting.tags { text.push("${tag.name}=${tag.value};") }
+    text
+}
+
+test "split files inherit album tags and take their own credits" {
+    let credits = parse_credits(r#"[{"number":2,"title":"Dawn","artists":["Sol","Ren"]}]"#)?
+    let found = cuttings(pieces(.Next)?, session(), credits)?
+    assert found[0].suffix == "-01.flac" && listed(found[0]) == "ARTIST=A;artist=B;GENRE=Chamber;ALBUM=Whole session;TITLE=Track 01;TRACKNUMBER=1;TRACKTOTAL=2;ISRC=SEABC2401234;PRE_EMPHASIS=1;"
+    assert listed(found[1]) == "GENRE=Chamber;ALBUM=Whole session;TITLE=Dawn;ARTIST=Sol;ARTIST=Ren;TRACKNUMBER=2;TRACKTOTAL=2;"
+    assert parse_credits(RECORD)?[1].artists == ["Kim"]
+}
+
+test "credits must match a track once, data tracks cannot be split" {
+    let found = pieces(.Previous)?
+    found[1].number = 123
+    let blue = Credit { number: 123, title: "Blue" }
+    assert cuttings(found, meta.Tags {}, [blue.clone()])?[1].suffix == "-123.flac"
+    assert (try cuttings(found, meta.Tags {}, [Credit { number: 2, title: "Unknown" }])) is .Err(_)
+    assert (try cuttings(found, meta.Tags {}, [blue.clone(), blue])) is .Err(_)
+    found[1].data = true
+    assert (try cuttings(found, meta.Tags {}, [])) is .Err(_)
+}
+
+test "an album splits back into the recordings it was made of" {
+    provide { std.sys.MemFs } {
+        let format = tape.stereo()?
+        let first = tape.flac_file(tape.ramp(9000), tape.Recipe { format, total: 9000 })?
+        let second = wav.file(tape.ramp(5000), format)?
+        let data: Vec<[u8]> = [first, second]
+        let sources = [tape.Source.open(bytes)? for bytes in data]
+        let album = record()?
+        album.tracks[1].silence = "700"
+        album.tracks[1].clips = [Clip { input: 2 }]
+        let planned = album.plan(sources)?
+        tape.create("album.flac") { file => render(album, planned, sources, data, file)? }?
+        let master = tape.map("album.flac")?
+        defer tape.unmap(move master)
+        let source = tape.Source.open(master.view_of())?
+        let header = source.header()?
+        assert header.sections[header.sections.len() - 1].kind == .Padding && header.seek.points[header.seek.points.len() - 1].sample <= 9700
+        let sheet = cue.Sheet.find(header, master.view_of())?
+        let cut = cuttings(sheet.pieces(format, source.total, .Omit)?, header.tags, stored_credits(header.tags, sheet)?)?
+        assert cut[1].range == sound.Span { start: 9700, end: 14700 } && cut[1].tags.contains(meta.Tag { name: "TITLE", value: "II" })
+        tape.create("two.flac") { file => render_cutting(source, master.view_of(), cut[1], file)? }?
+        let two = tape.map("two.flac")?
+        defer tape.unmap(move two)
+        assert tape.read_all(two.view_of(), .None)?.planes == tape.ramp(5000).planes
+        assert tape.read_all(master.view_of(), .Some(sound.Span { start: 9000, end: 9700 }))?.planes[0].all { value => value == 0 }
+    }
+}

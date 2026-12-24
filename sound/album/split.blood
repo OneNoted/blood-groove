@@ -1,0 +1,51 @@
+namespace album
+
+@derive(std.Json)
+pub struct Cutting {
+    pub number: u64
+    pub suffix: str
+    pub range: sound.Span
+    pub program: u64
+    pub tags: Vec<meta.Tag>
+}
+
+fn split_tags(source: meta.Tags, piece: cue.Piece, credit: Credit, count: u64) -> meta.Tags {
+    let tags = source.without(["TITLE", "TRACKNUMBER", "TRACKTOTAL", "TOTALTRACKS", "ISRC", "PRE_EMPHASIS"])
+    if !credit.artists.is_empty() { tags = tags.without(["ARTIST"]) }
+    if tags.first("ALBUM").is_none() && source.first("TITLE") is .Some(title) { tags.add("ALBUM", title) }
+    tags.add("TITLE", credit.title)
+    for artist in credit.artists { tags.add("ARTIST", artist) }
+    tags.add("TRACKNUMBER", "${piece.number}")
+    tags.add("TRACKTOTAL", "$count")
+    if piece.isrc is .Some(isrc) { tags.add("ISRC", isrc) }
+    if piece.pre { tags.add("PRE_EMPHASIS", "1") }
+    tags
+}
+
+pub fn cuttings(pieces: [cue.Piece], source: meta.Tags, credits: [Credit]) -> Vec<Cutting> fails { sound.Fault } {
+    for i in 0..credits.len() {
+        let credit = credits[i]
+        let known = pieces.any { piece => piece.number == credit.number }
+        if !known || credits.find_index({ other => other.number == credit.number }) != .Some(i) {
+            fail .Refused("the credits name track ${credit.number}, which is missing or already named")
+        }
+    }
+    let base = source.without(edit.STALE_TAGS)
+    let found: Vec<Cutting> = []
+    for piece in pieces {
+        if piece.data { fail .Refused("track ${piece.number} holds data, not audio") }
+        let label = cue.two_digits(piece.number)
+        let credit = Credit { number: piece.number, title: "Track $label" }
+        if credits.find_index({ named => named.number == piece.number }) is .Some(i) { credit = credits[i].clone() }
+        let tags = split_tags(base, piece, credit, pieces.len()).fields
+        found.push(Cutting { number: piece.number, suffix: "-$label.flac", range: piece.range, program: piece.program, tags })
+    }
+    found
+}
+
+pub fn render_cutting(source: tape.Source, data: [u8], cutting: Cutting, file: std.os.Fd) -> edit.Outcome needs { std.sys.Fs } fails { sound.Fault, std.sys.IoError } {
+    let track = tape.Track.new(tape.Recipe { format: source.format, total: cutting.range.len(), tags: meta.Tags { fields: cutting.tags.clone() } })?
+    edit.copy_span(source, data, cutting.range, mut track, file)?
+    track.close(file)?
+    edit.Outcome { reused: track.reused, rebuilt: track.rebuilt }
+}

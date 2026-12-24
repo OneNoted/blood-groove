@@ -1,0 +1,87 @@
+namespace mixer
+
+fn mixed(cuts: [mix.Cut], first: u64, pcm: Vec<i16>, channels: u32) -> Vec<i16> {
+    let offsets = Vec.filled(cuts.len() + 1, 0u64)
+    let status = place(cuts, first, pcm.len() / channels.to_u64(), mut offsets)
+    let out = Vec.filled(offsets[cuts.len()] * channels.to_u64(), 0i16)
+    if status != 0 || !render(cuts, offsets, first, pcm, channels, mut out) { return [] }
+    out
+}
+
+test "positions are absolute and reversed clips play backwards" {
+    let cuts: Vec<mix.Cut> = [mix.Cut { start: 100, end: 104 }, mix.Cut { start: 102, end: 106, join: 2, reverse: true }]
+    assert mixed(cuts, 100, [10, 20, 30, 40, 50, 60], 1) == [10, 20, 40, 47, 40, 30]
+}
+
+test "left and right keep their places" {
+    let cuts: Vec<mix.Cut> = [mix.Cut { start: 0, end: 4, reverse: true }, mix.Cut { start: 1, end: 3, join: 2 }]
+    assert mixed(cuts, 0, [-1, 1, -2, 2, -3, 3, -4, 4], 2) == [-4, 4, -3, 3, -2, 2, -2, 2]
+}
+
+test "the editor mixes what the engine renders" {
+    let samples = [((i * 7919) % 65536).to_i64() - 32768 for i in 0..183u64]
+    let montage = mix.sample_montage()
+    montage.cuts = [mix.Cut { start: 17, end: 90, gain: 730, fade_in: 9 }, mix.Cut { start: 30, end: 99, join: 20, reverse: true, fade_out: 31, gain: 990 }]
+    let plan = montage.plan(sound.Format.new(44100, 1, 16, .None)?, 200)?
+    let native = plan.block(sound.Block { planes: [samples.clone()] }, sound.Span { start: 0, end: plan.total })
+    let browser = mixed(montage.cuts, 17, [value.to_i16() for value in samples], 1)
+    assert [value.to_i64() for value in browser] == native.planes[0]
+}
+
+test "wrong layouts and short buffers are refused before any sample is read" {
+    let pcm: Vec<i16> = [-32768, 32767, 0, 0]
+    let cut: Vec<mix.Cut> = [mix.Cut { start: 0, end: 4 }]
+    assert mixed(cut, 0, pcm, 1) == pcm && mixed(cut, 0, pcm, 2).is_empty() && mixed([], 0, pcm, 1).is_empty()
+    let short: Vec<i16> = [0, 0]
+    assert !render(cut, [0, 4], 0, pcm, 1, mut short) && !render(cut, [0, 4], 0, pcm, 3, mut short)
+    let offsets: Vec<u64> = [0]
+    assert place(cut, 0, 4, mut offsets) == NONE
+}
+
+test "problems come back as a clip number and a sentence" {
+    let cuts: Vec<mix.Cut> = [mix.Cut { start: 5000000000, end: 5000000020 }, mix.Cut { start: 5000000000, end: 5000000032, join: 5, gain: 800, fade_out: 6, reverse: true }]
+    let offsets = Vec.filled(3, 0u64)
+    assert place(cuts, 5000000000, 100, mut offsets) == 0 && offsets == [0, 15, 47]
+    cuts[1].join = 26
+    let found = place(cuts, 5000000000, 100, mut offsets)
+    let text = Vec.filled(80, 0u8)
+    let size = explain(found, mut text)
+    assert found / 256 == 1 && std.text.from_utf8_slice(text[..size])? == mix.Issue.Overlap.message()
+    assert explain(NONE, mut text) == 0 && explain(0, mut text) == 0
+}
+
+test "a slice returns clips and refuses points inside a fade" {
+    let cuts: Vec<mix.Cut> = [mix.Cut { start: 17, end: 30, gain: 815, fade_in: 3, fade_out: 2, reverse: true }]
+    let out: Vec<mix.Cut> = [mix.Cut { start: 0, end: 0 }]
+    assert slice(cuts, [0, 13], 4, 10, mut out) == 1 && out[0].start == 20 && out[0].end == 26 && out[0].fade_in == 0
+    assert slice(cuts, [0, 13], 2, 13, mut out) == NONE
+    let none: Vec<mix.Cut> = []
+    assert slice(cuts, [0, 13], 0, 13, mut none) == NONE
+}
+
+test "the playhead belongs to the incoming clip" {
+    let offsets: Vec<u64> = [0, 6, 15]
+    assert [clip_at(offsets, at) for at in [0u64, 5, 6, 14]] == [0, 0, 1, 1] && clip_at(offsets, 15) == NONE
+}
+
+test "quiet edges keep the first sample and exclude the last" {
+    let pcm: Vec<i16> = [-32768, 100, 12, 0, -12, 100, 32767]
+    assert quiet(pcm, 1, 1, sound.Span { start: 1, end: 6 }, false) == 3
+    assert quiet(pcm, 1, 5, sound.Span { start: 1, end: 6 }, true) == 4
+    assert quiet(pcm, 1, 4, sound.Span { start: 0, end: 7 }, false) == NONE && quiet(pcm, 1, 4, sound.Span { start: 0, end: 7 }, true) == NONE
+}
+
+test "a quiet pair beats a zero beside a loud sample" {
+    let pcm: Vec<i16> = [0, 32767, 10, 11, 0, 100, 11, -10, -32768, -32768]
+    assert quiet(pcm, 2, 3, sound.Span { start: 0, end: 4 }, false) == 3
+    assert quiet(pcm, 2, 2, sound.Span { start: 0, end: 4 }, false) == 1
+    assert quiet(pcm, 2, 1, sound.Span { start: 1, end: 5 }, true) == 2
+}
+
+test "the waveform keeps one-sample peaks and repeats short sources" {
+    let out = Vec.filled(6, 0i16)
+    assert extremes([0, 0, 0, 0, 0, -32768, 0, 0, 0, 0, 1, 0, 0, 32767], 2, mut out) && out == [0, 0, -32768, 0, 0, 32767]
+    let wide = Vec.filled(8, 0i16)
+    assert extremes([9, -2], 1, mut wide) && wide == [9, 9, 9, 9, -2, -2, -2, -2]
+    assert !extremes([], 1, mut wide) && !extremes([1, 2, 3], 2, mut wide)
+}

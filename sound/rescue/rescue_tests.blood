@@ -1,0 +1,158 @@
+namespace rescue
+
+const LENGTH: u64 = 1200
+
+fn recording(tags: meta.Tags) -> std.bytes.Bytes fails { sound.Fault } {
+    tape.flac_file(tape.ramp(LENGTH), tape.Recipe { format: tape.stereo()?, total: LENGTH, block: .Some(256), interval: .Some(256), tags: tags.clone() })?
+}
+
+fn frames(data: [u8]) -> Vec<codec.Frame> fails { sound.Fault } {
+    let header = meta.Header.read(data)?
+    let found: Vec<codec.Frame> = []
+    let cursor = tape.Frames.first(header)
+    while cursor.next(data, header)? is .Some(frame) { found.push(frame) }
+    found
+}
+
+fn hurt(data: std.bytes.Bytes, index: u64) -> std.bytes.Bytes fails { sound.Fault } {
+    let frame = frames(data)?[index].clone()
+    let copy = data.clone()
+    let middle = frame.at + frame.size / 2
+    copy.set(middle, data.byte(middle) ^ 4)
+    copy
+}
+
+fn surveyed(data: [u8]) -> Report fails { sound.Fault } { survey(data, meta.Header.read(data)?)? }
+
+test "an intact recording has no damage" {
+    let report = surveyed(recording(meta.Tags {})?)?
+    assert report.frames == 5 && report.intact == LENGTH && report.missing == 0 && report.damage.is_empty() && report.stale_seek == 0
+}
+
+test "a wrong checksum, a lost header and a missing tail are placed exactly" {
+    let data = recording(meta.Tags {})?
+    let list = frames(data)?
+    let bad = surveyed(hurt(data, 1)?)?
+    assert bad.missing == 256 && bad.frames == 4 && bad.damage.len() == 1 && bad.damage[0].start == 256 && bad.damage[0].end == 512
+    assert bad.damage[0].start_byte == list[1].at && bad.damage[0].end_byte == list[2].at && bad.skipped == list[1].size && bad.stale_seek == 1
+    let headless = data.clone()
+    headless.set(list[2].at, 0)
+    assert surveyed(headless)?.damage[0].reason == "missing sync code"
+    let short = surveyed(data.view_of()[..list[4].at + 5])?
+    assert short.missing == LENGTH - 1024 && short.damage[0].end == LENGTH && short.skipped == 5
+}
+
+test "junk and repeated frames between the good ones lose nothing" {
+    let data = recording(meta.Tags {})?
+    let list = frames(data)?
+    let mixed = std.bytes.Bytes.new()
+    mixed.push_bytes(data.view_of()[..list[1].at])
+    mixed.push_bytes(data.view_of()[list[0].at..list[1].at])
+    mixed.push_byte(99)
+    mixed.push_bytes(data.view_of()[list[1].at..])
+    mixed.push_byte(255)
+    let report = surveyed(mixed)?
+    assert report.intact == LENGTH && report.missing == 0 && report.skipped == list[0].size + 2 && report.damage.len() == 2
+    assert report.damage[0].reason == "a frame that overlaps the one before" && report.gaps().is_empty()
+}
+
+test "a whole frame inside a damaged one is not mistaken for sound" {
+    let form = sound.Format.new(8000, 1, 16, .None)?
+    let settings = codec.Settings { predict: false }
+    let inner = codec.encode(sound.Block { planes: [[7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7]] }, form, .Frames, 1, settings)?
+    if inner.len() % 2 == 1 { inner.push_byte(0) }
+    let samples: Vec<i64> = [std.bytes.load_i16_be(inner, i * 2).to_i64() for i in 0..inner.len() / 2]
+    while samples.len() < 32 { samples.push(samples.len().to_i64()) }
+    let data = tape.flac_file(sound.Block { planes: [samples] }, tape.Recipe { format: form, total: 32, block: .Some(16), settings })?
+    let list = frames(data)?
+    assert list.len() == 2 && surveyed(data)?.damage.is_empty()
+    data.set(list[0].end() - 1, data.byte(list[0].end() - 1) ^ 1)
+    let report = surveyed(data)?
+    assert report.missing == 16 && report.skipped == list[0].size && report.frames == 1
+}
+
+test "a frame beyond the promised length is not trusted" {
+    let data = recording(meta.Tags {})?
+    data.set(24, 0)
+    data.set(25, 100)
+    assert (try surveyed(data)) is .Ok(report) && report.frames == 0
+    for at in [21u64, 22, 23, 24, 25] { data.set(at, if at == 21 { data.byte(21) & 0xf0 } else { 0 }) }
+    assert (try surveyed(data)) is .Err(.Refused(_))
+}
+
+test "tagged spans form a sorted union" {
+    let tags = meta.Tags {}
+    for value in [r#"[{"start":9,"end":15},{"start":2,"end":5}]"#, r#"[{"start":5,"end":8},{"start":13,"end":16}]"#, r#"[{"start":9,"end":10}]"#] { tags.add("groove_silence", value) }
+    assert tagged_spans(tags, SILENCE_TAG, 20)? == [sound.Span { start: 2, end: 8 }, sound.Span { start: 9, end: 16 }]
+    for value in [r#"[{"start":2,"end":1}]"#, r#"[{"start":0,"end":30}]"#, r#"[{"start":1,"end":1}]"#, "x"] {
+        assert (try tagged_spans(meta.Tags { fields: [meta.Tag { name: SILENCE_TAG, value: value.clone() }] }, SILENCE_TAG, 20)) is .Err(_)
+    }
+}
+
+test "silence needs a budget and at least one good frame" {
+    let report = surveyed(hurt(recording(meta.Tags {})?, 0)?)?
+    report.check_budget(256)?
+    assert (try report.check_budget(255)) is .Err(.Refused(_))
+    report.frames = 0
+    assert (try report.check_budget(9999)) is .Err(.Refused(_))
+}
+
+fn open(data: [u8]) -> tape.Source fails { sound.Fault } { tape.Source.open(data)? }
+
+test "a salvaged file plays silence where frames were lost and says so" {
+    provide { std.sys.MemFs } {
+        let data = hurt(hurt(recording(meta.Tags { fields: [meta.Tag { name: "ARTIST", value: "Rain" }] })?, 0)?, 3)?
+        let report = surveyed(data)?
+        let source = open(data)?
+        tape.create("fixed.flac") { file => salvage(source, data, report, file)? }?
+        let file = tape.map("fixed.flac")?
+        defer tape.unmap(move file)
+        let expected = tape.ramp(LENGTH)
+        for plane in mut expected.planes { for at in 0..LENGTH { if at < 256 || (at >= 768 && at < 1024) { plane[at] = 0 } } }
+        assert tape.read_all(file.view_of(), .None)?.planes == expected.planes
+        let tags = open(file.view_of())?.tags()
+        assert tags.first("ARTIST") == .Some("Rain") && tagged_spans(tags, SILENCE_TAG, LENGTH)?.len() == 2
+    }
+}
+
+test "two damaged copies make one whole recording" {
+    provide { std.sys.MemFs } {
+        let good = recording(meta.Tags { fields: [meta.Tag { name: "ARTIST", value: "Rain" }] })?
+        let first = hurt(good, 1)?
+        let second = hurt(good, 3)?
+        let report = compare_copies(open(first)?, first, open(second)?, second)?
+        assert report.ready && report.borrowed == 256 && report.primary_only == 256 && report.shared == LENGTH - 512
+        assert report.repairs == [sound.Span { start: 256, end: 512 }]
+        report.check()?
+        let primary = open(first)?
+        let backup = open(second)?
+        tape.create("whole.flac") { file => reconcile(primary, first, backup, second, report, file)? }?
+        let file = tape.map("whole.flac")?
+        defer tape.unmap(move file)
+        assert tape.read_all(file.view_of(), .None)?.planes == tape.ramp(LENGTH).planes
+        assert open(file.view_of())?.tags().first(RESTORED_TAG) == .Some(r#"[{"start":256,"end":512}]"#)
+    }
+}
+
+test "silence a copy was given before does not count as sound" {
+    let good = recording(meta.Tags {})?
+    let masked = recording(meta.Tags { fields: [meta.Tag { name: SILENCE_TAG, value: r#"[{"start":300,"end":310}]"# }] })?
+    let report = compare_copies(open(masked)?, masked, open(good)?, good)?
+    assert report.ready && report.borrowed == 10 && report.repairs == [sound.Span { start: 300, end: 310 }]
+}
+
+test "copies that disagree, miss the same part or share nothing are refused" {
+    let good = recording(meta.Tags {})?
+    let other = tape.ramp(LENGTH)
+    other.planes[1][700] += 1
+    let changed = tape.flac_file(other, tape.Recipe { format: tape.stereo()?, total: LENGTH })?
+    let conflict = compare_copies(open(good)?, good, open(changed)?, changed)?
+    assert conflict.conflicting == 1 && conflict.first is .Some(found) && found.at == 700 && found.channel == 1 && found.backup == found.primary + 1
+    assert (try conflict.check()) is .Err(.Refused(_))
+    let hole = hurt(good, 2)?
+    let both = compare_copies(open(hole)?, hole, open(hole)?, hole)?
+    assert !both.ready && both.holes == [sound.Span { start: 512, end: 768 }] && (try both.check()) is .Err(_)
+    assert (try PairReport { total: 5, rate: 1, primary_only: 5 }.check()) is .Err(_)
+    let short = tape.flac_file(tape.ramp(LENGTH - 1), tape.Recipe { format: tape.stereo()?, total: LENGTH - 1 })?
+    assert (try compare_copies(open(good)?, good, open(short)?, short)) is .Err(.Refused(_))
+}

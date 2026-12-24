@@ -1,0 +1,189 @@
+namespace mix
+
+const SOURCE: sound.Span = sound.Span { start: 17, end: 100 }
+
+pub fn sample_montage() -> Montage {
+    Montage {
+        title: "Back to front",
+        rate: 44100,
+        samples: 200,
+        r#region: SOURCE,
+        cuts: [Cut { start: 17, end: 30 }, Cut { start: 41, end: 50, reverse: true, join: 2 }],
+    }
+}
+
+fn format(channels: u64, bits: u64) -> sound.Format fails { sound.Fault } { sound.Format.new(44100, channels, bits, .None)? }
+
+fn cache() -> sound.Block { sound.Block { planes: [[i.to_i64() * 1000 for i in 17..100u64], [i.to_i64() * -1000 for i in 17..100u64]] } }
+
+fn alone(cut: Cut, at: u64, sample: i64) -> i64 { blend(cut, cut, at, 0, sample) }
+
+test "crossfades shorten the output exactly once" {
+    let cuts: Vec<Cut> = [Cut { start: 18, end: 98 }, Cut { start: 29, end: 61, join: 12, reverse: true }, Cut { start: 40, end: 81, join: 20 }]
+    let offsets = Vec.filled(4, 0u64)
+    assert place(cuts, SOURCE, mut offsets)? == 121 && offsets == [0, 68, 80, 121]
+}
+
+test "a misfit names its clip and its reason" {
+    let whole = Cut { start: 17, end: 25 }
+    let cases: Vec<(Vec<Cut>, u64, Issue)> = [
+        ([Cut { start: 17, end: 20, join: 1 }], 0, .Overlap),
+        ([whole, Cut { start: 16, end: 90 }], 1, .Outside),
+        ([whole, Cut { start: 18, end: 101 }], 1, .Outside),
+        ([whole, Cut { start: 20, end: 20 }], 1, .Outside),
+        ([Cut { start: 17, end: 20, gain: 1001 }], 0, .Gain),
+        ([Cut { start: 17, end: 20, fade_in: 3, fade_out: 2 }], 0, .Fades),
+        ([whole, Cut { start: 18, end: 24, join: 4 }, Cut { start: 18, end: 24, join: 3 }], 2, .Overlap),
+        (Vec.filled(257, whole), 256, .TooLong),
+    ]
+    for (cuts, clip, issue) in cases {
+        let offsets = Vec.filled(cuts.len() + 1, 0u64)
+        assert (try place(cuts, SOURCE, mut offsets)) is .Err(found) && found.clip == clip && found.issue == issue
+    }
+}
+
+test "gain, fades and reversal have exact endpoints" {
+    let cut = Cut { start: 20, end: 28, reverse: true, fade_in: 3, fade_out: 2, gain: 800 }
+    assert cut.source(0) == 27 && cut.source(7) == 20
+    assert [alone(cut, at, 1000) for at in [0u64, 1, 2, 6, 7]] == [0, 400, 800, 800, 0]
+    assert blend(cut, Cut { start: 0, end: 8, join: 3 }, 2, 0, 1000) == 750
+}
+
+test "ties round away from zero on both sides" {
+    let cut = Cut { start: 0, end: 100, gain: 18 }
+    assert alone(cut, 0, 750) == 14 && alone(cut, 0, -750) == -14 && alone(Cut { gain: 145, ..cut }, 3, 100) == 15
+    let joined = Cut { join: 3, ..cut }
+    assert blend(joined, joined, 1, 740, 760) == 14 && blend(joined, joined, 1, -740, -760) == -14
+}
+
+test "a scaled overlap is rounded once" {
+    let a = Cut { start: 5, end: 9, gain: 500 }
+    let b = Cut { start: 20, end: 22, gain: 500, join: 1 }
+    assert blend(a, b, 0, 1, 3) == 1 && blend(a, b, 0, -1, -3) == -1 && blend(a, b, 1, 0, -3) == -2
+}
+
+test "an overlap of a clip with itself changes no bit" {
+    let a = Cut { start: 0, end: 1024 }
+    let b = Cut { start: 0, end: 1024, join: 1024 }
+    for at in 0..1024u64 { for value in [-2147483648i64, -1, 0, 1, 2147483647] { assert blend(a, b, at, value, value) == value } }
+}
+
+test "the longest fades and loudest samples do not overflow" {
+    let a = Cut { start: 0, end: 4000000, fade_in: 4000000 }
+    let b = Cut { start: 300, end: 4000300, fade_in: 4000000, join: 4000000 }
+    for value in [-2147483648i64, 2147483647] {
+        assert blend(a, b, 3999999, value, value) == value && blend(a, b, 0, value, value) == 0 && alone(a, 3999999, value) == value
+    }
+    let half = Cut { start: 0, end: 4000000, gain: 500, fade_in: 4000000 }
+    assert alone(half, 3999998, 1) == 0 && alone(half, 3999999, 1) == 1
+    let joined = Cut { join: 4000000, ..half }
+    let flat = Cut { fade_in: 0, ..half }
+    assert blend(flat, joined, 3999998, 1, 1) == 0 && blend(flat, joined, 3999998, -1, -1) == 0
+}
+
+test "mixing agrees with exact rational arithmetic" (seed: u64) {
+    let state = seed * 48271 + 11
+    let cuts: Vec<Cut> = []
+    for _ in 0..2 {
+        state = state * 16807 % 2147483647
+        cuts.push(Cut { start: 0, end: 40, gain: state % 1001, fade_in: state / 7 % 20, fade_out: state / 11 % 20, join: 1 + state / 13 % 30 })
+    }
+    let a = cuts[0]
+    let b = cuts[1]
+    for at in 0..b.join {
+        state = state * 16807 % 2147483647
+        let old = (state % 2000).to_i64() - 1000
+        let new = (state / 3 % 2000).to_i64() - 1000
+        let (al, ascale) = a.level(a.len() - b.join + at)
+        let (bl, bscale) = b.level(at)
+        let top = old * (a.gain * al * (b.join - at) * bscale).to_i64() + new * (b.gain * bl * (at + 1) * ascale).to_i64()
+        let bottom = (ascale * bscale * (b.join + 1) * UNITY).to_i64()
+        let exact = (2 * top.abs() + bottom) / (2 * bottom) * (if top < 0 { -1 } else { 1 })
+        assert blend(a, b, at, old, new) == exact
+    }
+}
+
+test "a plan knows where every clip starts" {
+    let montage = sample_montage()
+    let plan = montage.plan(format(2, 16)?, 200)?
+    assert plan.offsets == [0, 11] && plan.total == 20
+    let again = Montage.parse(std.json.encode(montage))?
+    assert again.cuts == montage.cuts && std.json.encode(montage).contains("\"region\":{\"start\":17")
+    let bare = Montage.parse(r#"{"version":1,"title":"x","rate":1,"samples":9,"region":{"start":0,"end":9},"cuts":[{"start":0,"end":3}]}"#)?
+    assert bare.cuts[0].gain == 1000 && !bare.cuts[0].reverse
+}
+
+test "an edit list has to match its recording" {
+    let form = format(6, 24)?
+    assert sample_montage().plan(form, 200)?.total == 20
+    for case in 0..9u64 {
+        let montage = sample_montage()
+        match case {
+            0 => montage.version = 2,
+            1 => montage.samples = 199,
+            2 => montage.rate = 48000,
+            3 => montage.r#region.end = 201,
+            4 => montage.cuts = [],
+            5 => montage.title = "An escape\n",
+            6 => montage.title = " ",
+            7 => montage.r#region = sound.Span { start: 0, end: 4000000 },
+            _ => montage.cuts[1].join = 10,
+        }
+        let samples: u64 = if case == 7 { 4000000 } else { 200 }
+        if case == 7 { montage.samples = samples }
+        assert (try montage.plan(form, samples)) is .Err(.Refused(why)) && (case != 8 || why.contains("clip 2"))
+    }
+}
+
+test "blocks agree at both edges of an overlap" {
+    let plan = sample_montage().plan(format(2, 24)?, 200)?
+    let all = plan.block(cache(), sound.Span { start: 0, end: 20 })
+    let parts = plan.block(cache(), sound.Span { start: 0, end: 12 })
+    parts.append(plan.block(cache(), sound.Span { start: 12, end: 20 }))
+    assert parts.planes == all.planes
+    assert all.planes[0][0] == 17000 && all.planes[0][11] == 35000 && all.planes[0][12] == 41667 && all.planes[0][19] == 41000 && all.planes[1][12] == -41667
+}
+
+test "a slice plays exactly the samples it was cut from" {
+    let montage = sample_montage()
+    montage.cuts[0].fade_in = 3
+    montage.cuts[1].fade_out = 4
+    montage.cuts[1].gain = 725
+    let form = format(2, 16)?
+    let plan = montage.plan(form, 200)?
+    let whole = plan.block(cache(), sound.Span { start: 0, end: 20 })
+    for start in 0..20u64 {
+        for end in start + 1..21 {
+            let span = sound.Span { start, end }
+            let allowed = (start == 0 || start >= 3) && start != 12 && start <= 16 && end >= 3 && end != 12 && (end <= 16 || end == 20)
+            let sliced = try plan.slice(span)
+            match sliced {
+                .Err(_) => { assert !allowed },
+                .Ok(part) => {
+                    let again = part.plan(form, 200)?
+                    assert allowed && again.total == end - start && again.block(cache(), sound.Span { start: 0, end: again.total }).planes == whole.part(span).planes
+                },
+            }
+        }
+    }
+}
+
+test "a rendered mix carries its edit list" {
+    provide { std.sys.MemFs } {
+        let form = format(2, 24)?
+        let samples = sound.Block { planes: [[i.to_i64() * 1000 for i in 0..200u64], [i.to_i64() * -1000 for i in 0..200u64]] }
+        let tags = meta.Tags { fields: [meta.Tag { name: "ARTIST", value: "One" }, meta.Tag { name: "title", value: "Source" }, meta.Tag { name: "ISRC", value: "ABC" }] }
+        let data = tape.flac_file(samples, tape.Recipe { format: form, total: 200, tags })?
+        let source = tape.Source.open(data)?
+        let plan = sample_montage().plan(form, 200)?
+        tape.create("mix.flac") { file => render(source, data, plan, file)? }?
+        let file = tape.map("mix.flac")?
+        defer tape.unmap(move file)
+        let mixed = tape.Source.open(file.view_of())?
+        assert mixed.tags().first("artist") == .Some("One") && mixed.tags().first("title") == .Some("Back to front") && mixed.tags().first("isrc").is_none()
+        assert tape.read_all(file.view_of(), .None)?.planes == plan.block(cache(), sound.Span { start: 0, end: 20 }).planes
+        assert Montage.of(mixed)?.cuts == plan.montage.cuts && (try Montage.of(source)) is .Err(_)
+        mixed.total = 21
+        assert (try Montage.of(mixed)) is .Err(_)
+    }
+}

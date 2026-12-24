@@ -1,0 +1,124 @@
+namespace level
+
+const TAPS: u64 = 12
+const UNITY: u64 = 8192
+const EARLY: [i64; 12] = [14, 90, -161, 272, -487, 1125, 7964, -838, 390, -218, 122, -68]
+const MIDDLE: [i64; 12] = [-239, 240, -424, 730, -1364, 3810, 6388, -1641, 832, -477, 271, -155]
+pub const LOWEST_CEILING: f64 = -60.0
+
+struct PeakChannel {
+    at: u64
+    threshold: u64
+    history: Vec<i64>
+    sample_peak: u64 = 0
+    sample_at: u64
+    peak: u64 = 0
+    eighth: i64
+    first: Option<i64> = .None
+    above: u64 = 0
+    run: u64 = 0
+    longest: u64 = 0
+}
+
+@derive(std.Json)
+pub struct PeakReading {
+    pub sample_db: Option<f64>
+    pub sample_at: u64
+    pub interpolated_db: Option<f64>
+    pub at_eighth: i64
+    pub above: u64
+    pub first_eighth: Option<i64>
+    pub longest: u64
+}
+
+@derive(std.Json)
+pub struct Headroom {
+    pub range: sound.Span
+    pub rate: u64
+    pub ceiling: f64
+    pub planes: Vec<PeakReading> = []
+    pub max_gain_db: Option<f64> = .None
+}
+
+pub struct PeakMeter {
+    format: sound.Format
+    span: sound.Span
+    ceiling: f64
+    channels: Vec<PeakChannel>
+}
+
+pub fn PeakMeter.new(format: sound.Format, span: sound.Span, ceiling: f64) -> PeakMeter fails { sound.Fault } {
+    if !(ceiling >= LOWEST_CEILING && ceiling <= 0.0) { fail .Refused("a ceiling lies between $LOWEST_CEILING and 0 dBFS") }
+    let threshold = (full_scale(format.bits) * UNITY.to_f64() * 10.0f64.pow(ceiling / 20.0)).floor().to_u64()
+    let channel = PeakChannel { at: span.start, threshold, history: Vec.filled(TAPS - 1, 0), sample_at: span.start, eighth: span.start.to_i64() * 8 }
+    PeakMeter { format, span, ceiling, channels: Vec.filled(format.channels, channel) }
+}
+
+fn PeakChannel.observe(mut channel: PeakChannel, value: i64, eighth: i64) {
+    let loud = value.unsigned_abs()
+    if loud > channel.peak {
+        channel.peak = loud
+        channel.eighth = eighth
+    }
+    if loud <= channel.threshold {
+        channel.run = 0
+        return
+    }
+    if channel.first.is_none() { channel.first = .Some(eighth) }
+    channel.above += 1
+    channel.run += 1
+    channel.longest = std.num.max(channel.longest, channel.run)
+}
+
+fn PeakChannel.add(mut channel: PeakChannel, samples: [i64]) {
+    let window = std.mem.take(mut channel.history)
+    for sample in samples { window.push(sample) }
+    for i in 0..samples.len() {
+        let loud = samples[i].unsigned_abs()
+        if loud > channel.sample_peak {
+            channel.sample_peak = loud
+            channel.sample_at = channel.at + i
+        }
+        let sums: [i64; 4] = [0; 4]
+        for tap in 0..TAPS {
+            let recent = window[i + TAPS - 1 - tap]
+            let earlier = window[i + tap]
+            sums[0] += EARLY[tap] * recent
+            sums[1] += MIDDLE[tap] * recent
+            sums[2] += MIDDLE[tap] * earlier
+            sums[3] += EARLY[tap] * earlier
+        }
+        let eighth = (channel.at + i).to_i64() * 8 - 47
+        for phase in 0..4u64 { channel.observe(sums[phase], eighth + phase.to_i64() * 2) }
+    }
+    channel.at += samples.len()
+    window.drop_front(samples.len())
+    channel.history = window
+}
+
+pub fn PeakMeter.add(mut meter: PeakMeter, block: sound.Block) {
+    for channel in 0..block.planes.len() { meter.channels[channel].add(block.planes[channel]) }
+}
+
+pub fn PeakMeter.finish(meter: PeakMeter) -> Headroom {
+    let report = Headroom { range: meter.span, rate: meter.format.rate, ceiling: meter.ceiling }
+    let full = full_scale(meter.format.bits) * UNITY.to_f64()
+    let largest: u64 = 0
+    let tail = Vec.filled(TAPS - 1, 0i64)
+    for measured in meter.channels {
+        let channel = measured.clone()
+        channel.add(tail)
+        largest = std.num.max(largest, std.num.max(channel.peak, channel.sample_peak * UNITY))
+        report.planes.push(PeakReading {
+            sample_db: decibels(channel.sample_peak.to_f64() * UNITY.to_f64() / full),
+            sample_at: channel.sample_at,
+            interpolated_db: decibels(channel.peak.to_f64() / full),
+            at_eighth: channel.eighth,
+            above: channel.above,
+            first_eighth: channel.first,
+            longest: channel.longest,
+        })
+    }
+    if decibels(largest.to_f64() / full) is .Some(peak) { report.max_gain_db = .Some(meter.ceiling - peak) }
+    report
+}

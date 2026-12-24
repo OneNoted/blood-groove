@@ -1,0 +1,260 @@
+namespace level
+
+fn format(rate: u64, channels: u64, bits: u64) -> sound.Format fails { sound.Fault } { sound.Format.new(rate, channels, bits, .None)? }
+
+pub fn tone(count: u64, step: f64) -> Vec<i64> { [((i.to_f64() * step).sin() * 28000.0).round().to_i64() for i in 0..count] }
+
+fn mono(samples: Vec<i64>) -> sound.Block { sound.Block { planes: [samples.clone()] } }
+
+fn near(a: Option<f64>, b: f64, tolerance: f64) -> bool { a is .Some(value) && (value - b).abs() < tolerance }
+
+fn measured(samples: Vec<i64>, start: u64, bits: u64, columns: u64) -> Measurement fails { sound.Fault } {
+    let meter = Meter.new(format(8000, 1, bits)?, sound.Span { start, end: start + samples.len() }, columns)
+    let half = samples.len() / 2
+    meter.add(mono(samples).part(sound.Span { start: 0, end: half }))
+    meter.add(mono(samples).part(sound.Span { start: half, end: samples.len() }))
+    meter.finish()
+}
+
+test "extremes, runs and steps cross block edges" {
+    let found = measured([0, -128, -128, 0, 0, 0, 127, 127, 127, -128], 200, 8, 0)?.channels[0].clone()
+    assert found.minimum == -128 && found.maximum == 127 && found.peak == 128 && found.peak_at == 201 && found.peak_db == .Some(0.0)
+    assert found.endpoint_count == 6 && found.longest_endpoint == 3 && found.endpoint_at == 206
+    assert found.zeros == 4 && found.longest_zero == 3 && found.zero_at == 203
+    assert found.crossings == 2 && found.largest_step == 255 && found.step_at == 209 && (found.dc + 0.3).abs() < 0.00001
+}
+
+test "silence has no level in decibels" {
+    let found = measured([0, 0, 0], 17, 24, 0)?.channels[0].clone()
+    assert found.peak_db.is_none() && found.rms_db.is_none() && found.crest_db.is_none()
+    assert found.peak_at == 17 && found.longest_zero == 3 && found.zero_at == 17
+}
+
+test "a small signal survives a large offset" {
+    let found = measured([2147483645, 2147483647, 2147483645, 2147483647], 0, 32, 0)?.channels[0].clone()
+    assert (found.ac_rms - 1.0).abs() < 0.000001 && found.dc == 2147483646.0
+    let square = measured([-16384, 16384, -16384, 16384], 0, 16, 0)?.channels[0].clone()
+    assert square.rms == 16384.0 && near(square.rms_db, -6.0206, 0.0001) && square.crest_db == .Some(0.0)
+}
+
+fn stereo_levels(left: Vec<i64>, right: Vec<i64>) -> StereoLevels fails { sound.Fault } {
+    let meter = Meter.new(format(8000, 2, 16)?, sound.Span { start: 0, end: left.len() }, 0)
+    meter.add(sound.Block { planes: [left.clone(), right.clone()] })
+    meter.finish().stereo.get() ?? fail .Refused("no stereo")
+}
+
+test "correlation ignores offsets and is undefined for a constant" {
+    let same = stereo_levels([2000, -2000, 1100, -1100], [2000, -2000, 1100, -1100])?
+    assert near(same.correlation, 1.0, 0.00001) && same.side_db.is_none()
+    let opposite = stereo_levels([2000, -2000, 1100, -1100], [-2000, 2000, -1100, 1100])?
+    assert near(opposite.correlation, -1.0, 0.00001) && opposite.mid_db.is_none()
+    assert near(stereo_levels([11, 21, 31, 41], [-21, -11, -1, 9])?.correlation, 1.0, 0.00001)
+    assert stereo_levels([11, 21, 31, 41], [7, 7, 7, 7])?.correlation.is_none()
+}
+
+test "waveform columns do not depend on the blocks" {
+    let columns = measured([6, 4, -1, 1, 2, 2, 1, -1, 6, 9], 5, 16, 3)?.waveform[0].clone()
+    assert columns.len() == 3 && columns[1].start == 8 && columns[2].end == 15 && columns[0].minimum == -1 && columns[2].maximum == 9
+    assert (columns[1].rms - 3.0f64.sqrt()).abs() < 0.00001
+    assert measured([-7, 3], 100, 16, 1000)?.waveform[0].len() == 2 && measured([-7, 3], 100, 16, 0)?.waveform.is_empty()
+}
+
+fn marks(planes: Vec<Vec<i64>>, start: u64, bits: u64, options: MarkOptions) -> Marks fails { sound.Fault } {
+    let marker = Marker.new(format(8000, planes.len(), bits)?, start, options)
+    let block = sound.Block { planes: planes.clone() }
+    for i in 0..block.len() { marker.add(block.part(sound.Span { start: i, end: i + 1 }))? }
+    marker.finish()?
+}
+
+test "quiet passages bridge short noises and end with the last quiet sample" {
+    let found = marks([[0, 12, 100, 0, 1, 2, 0, 500, 500], [1, 8, 2, 0, 2, 4, 0, 1, 1]], 100, 16, MarkOptions { hold: 4, bridge: 1 })?
+    assert found.quiet.len() == 1 && found.quiet[0].start == 100 && found.quiet[0].end == 107 && found.quiet[0].interruptions == 1
+    let edge = marks([[2, 0, 0, 10, 10]], 17, 8, MarkOptions { hold: 1, bridge: 2, rails: 2 })?
+    assert edge.quiet.len() == 1 && edge.quiet[0].start == 18 && edge.quiet[0].end == 20 && edge.quiet[0].interruptions == 0
+}
+
+test "one loud channel ends the quiet of all" {
+    let found = marks([[1, 1, 1, 1, 1], [32, 32, 33, 1, 0]], 0, 16, MarkOptions { hold: 2 })?
+    assert found.threshold == 32 && found.quiet.len() == 2 && found.quiet[0].end == 2 && found.quiet[1].start == 3 && found.quiet[1].end == 5
+}
+
+test "runs at full scale split when the sign changes" {
+    let found = marks([[127, 127, 127, -128, -128, -128], [0, -128, -128, 0, 0, 0]], 5, 8, MarkOptions { hold: 5 })?
+    assert found.endpoints.len() == 2 && found.quiet.is_empty()
+    assert found.endpoints[0].start == 5 && found.endpoints[0].end == 8 && found.endpoints[0].value == 127
+    assert found.endpoints[1].channel == 0 && found.endpoints[1].end == 11 && found.endpoints[1].value == -128
+}
+
+test "takes lie between the gaps" {
+    let span = sound.Span { start: 10, end: 100 }
+    let takes = takes_between(span, [Quiet { start: 10, end: 17 }, Quiet { start: 23, end: 81 }, Quiet { start: 90, end: 100 }])
+    assert takes == [sound.Span { start: 17, end: 23 }, sound.Span { start: 81, end: 90 }]
+    assert takes_between(span, []) == [span] && takes_between(span, [Quiet { start: 10, end: 100 }]).is_empty()
+}
+
+test "the K-weighting filters move with the sample rate" {
+    let shelf = SHELF.at_rate(44100)
+    assert (shelf.b0 - 1.53084123005).abs() < 0.000000001 && (shelf.a1 + 1.66365511325).abs() < 0.000000001
+    assert (HIGHPASS.at_rate(44100).a2 - 0.98919903578).abs() < 0.000000001 && SHELF.at_rate(48000).b0 == SHELF.b0
+}
+
+test "a constant offset has no loudness" {
+    let channel = weightings(format(48000, 1, 16)?)?[0]
+    let block = Vec.filled(4000, -32768i64)
+    let split = channel.clone()
+    let whole = channel.energy(block)
+    assert (split.energy(block[..37]) + split.energy(block[37..]) - whole).abs() < 0.00000001 && split.peak == 32768
+    assert channel.energy(block) < 0.000000001
+}
+
+test "surround speakers count more and the bass effect channel not at all" {
+    let channels = weightings(format(48000, 6, 24)?)?
+    let click: Vec<i64> = [-8388608, 0, 0]
+    let center = channels[2].energy(click)
+    assert (channels[4].energy(click) / center - 1.41).abs() < 0.00000001 && channels[3].energy(click) == 0.0 && channels[3].peak == 8388608
+    assert (try weightings(sound.Format.new(48000, 1, 16, .Some(8192))?)) is .Err(.Refused(_))
+}
+
+test "gates drop the noise floor and keep quiet phrases" {
+    let found = integrate([0.0, 0.0000000001, 0.001, 0.01, 0.1])
+    assert found.blocks == 5 && found.audible == 3 && found.retained == 2
+    assert near(found.lufs, -0.691 + 10.0 * 0.055f64.log10(), 0.00000001) && near(found.gate, -10.691 + 10.0 * 0.037f64.log10(), 0.00000001)
+    assert integrate([0.0, 0.0]).lufs.is_none() && integrate([]).gate.is_none() && loudness_range([0.00000000001]).is_none()
+    let floor = integrate([power_of(-72.0), power_of(-68.0)])
+    assert floor.retained == 1 && floor.gate == .Some(-70.0) && near(floor.lufs, -68.0, 0.000001)
+}
+
+test "the loudness range uses percentiles of what passes its own gate" {
+    let powers: Vec<f64> = [0.0, power_of(-68.0)]
+    for i in 0..21u64 { powers.push(power_of(-20.0 - i.to_f64())) }
+    let found = loudness_range(powers).get()?
+    assert found.retained == 21 && found.blocks == 23 && (found.low + 38.0).abs() < 0.000001 && (found.lu - 17.0).abs() < 0.000001
+    assert loudness_range([1.0]).get()?.lu == 0.0
+}
+
+fn loudness(samples: Vec<i64>, rate: u64, pieces: Vec<u64>, timeline: bool) -> Loudness fails { sound.Fault } {
+    let span = sound.Span { start: 17, end: 17 + samples.len() }
+    let meter = LoudnessMeter.new(format(rate, 1, 16)?, span)?
+    let start: u64 = 0
+    for size in pieces {
+        meter.add(mono(samples).part(sound.Span { start, end: start + size }))
+        start += size
+    }
+    meter.add(mono(samples).part(sound.Span { start, end: samples.len() }))
+    meter.finish(timeline)
+}
+
+test "tenths of a second never drift" {
+    assert tick(11025, 1) == 1103 && tick(11025, 2) == 2205 && tick(11025, 1000000) == 1102500000
+}
+
+test "an unfinished block counts for the peak only" {
+    let samples = tone(3998, 0.3)
+    samples.push(-32768)
+    let found = loudness(samples, 8000, [], true)?
+    assert found.integrated.blocks == 1 && found.timeline.len() == 1 && found.timeline[0].end == 3217 && found.timeline[0].short_term.is_none()
+    assert found.sample_peak == 32768 && found.range_lu.is_none()
+}
+
+test "loudness does not depend on the blocks" {
+    let samples = tone(5513, 0.56)
+    let whole = loudness(samples, 11025, [], true)?
+    let parts = loudness(samples, 11025, [1102, 4399], false)?
+    assert whole.integrated.blocks == 2 && whole.timeline[1].end == 5530 && parts.timeline.is_empty()
+    assert near(whole.integrated.lufs, parts.integrated.lufs ?? 0.0, 0.0000001)
+}
+
+test "three seconds give a short-term level and a range" {
+    let found = loudness(tone(24000, 0.9), 8000, [], true)?
+    assert found.integrated.blocks == 27 && found.timeline.len() == 27 && found.timeline[26].short_term.is_some() && found.timeline[25].short_term.is_none()
+    let span = found.range_lu.get()?
+    assert span.blocks == 16 && span.lu > 2.0 && span.lu < 3.2 && found.short_term_max.is_some()
+}
+
+test "loudness refuses rates it cannot divide" {
+    for rate in [7995u64, 8001, 192005] { assert (try LoudnessMeter.new(format(rate, 1, 16)?, sound.Span { start: 0, end: 1 })) is .Err(.Refused(_)) }
+}
+
+fn headroom(planes: Vec<Vec<i64>>, start: u64, bits: u64, ceiling: f64, step: u64) -> Headroom fails { sound.Fault } {
+    let block = sound.Block { planes: planes.clone() }
+    let span = sound.Span { start, end: start + block.len() }
+    let meter = PeakMeter.new(format(48000, planes.len(), bits)?, span, ceiling)?
+    for i in 0..(block.len() + step - 1) / step {
+        meter.add(block.part(sound.Span { start: i * step, end: std.num.min((i + 1) * step, block.len()) }))
+    }
+    meter.finish()
+}
+
+test "a single click shows the filter's delay and gain" {
+    let click = headroom([[-32768]], 0, 16, 0.0, 1)?.planes[0].clone()
+    assert near(click.interpolated_db, 20.0 * (7964.0f64 / 8192.0).log10(), 0.0000001) && click.at_eighth == -1 && click.above == 0
+    let loud = headroom([[-2147483648]], 100, 32, -1.0, 1)?.planes[0].clone()
+    assert loud.at_eighth == 799 && loud.above == 2 && loud.longest == 2 && loud.first_eighth == .Some(799)
+}
+
+test "a tone can be over full scale between its samples" {
+    let samples = [(if i % 4 < 2 { 28000i64 } else { -28000 }) for i in 0..128u64]
+    let whole = headroom([samples.clone()], 10, 16, 0.0, 128)?
+    let parts = headroom([samples], 10, 16, 0.0, 1)?
+    let found = whole.planes[0].clone()
+    assert (found.interpolated_db ?? -1.0) > 0.0 && found.above > 50 && found.sample_at == 10
+    assert std.json.encode(whole) == std.json.encode(parts)
+}
+
+test "the louder of samples and curve decides the gain" {
+    assert headroom([[-32768]], 0, 16, -2.0, 1)?.max_gain_db == .Some(-2.0)
+    let two = headroom([[0, 0, 0, 0], [29000, 29000, -29000, -29000]], 0, 16, -1.0, 4)?
+    assert two.planes[0].interpolated_db.is_none() && (two.max_gain_db ?? 0.0) < -2.0 && two.planes[1].above > 0
+    for ceiling in [0.1f64, -60.1, std.f64.NAN] { assert (try headroom([[1]], 0, 16, ceiling, 1)) is .Err(.Refused(_)) }
+}
+
+fn programme(lufs: f64, peak: f64, bits: u64) -> Programme fails { sound.Fault } {
+    let found = Programme { levels: loudness(tone(4000, 0.81), 8000, [], false)?, peaks: headroom([[1000]], 0, 16, -1.0, 1)? }
+    found.levels.bits = bits
+    found.levels.integrated.lufs = .Some(lufs)
+    found.peaks.max_gain_db = .Some(-1.0 - peak)
+    found
+}
+
+test "a gain stops below the ceiling and says so" {
+    let limited = programme(-22.0, -2.0, 16)?.gain_to(-10.0)?
+    assert limited.limited && limited.requested_db == 12.0 && limited.applied_db < 1.0 && limited.applied_db > 0.99 && limited.estimated_lufs < -21.0
+    let free = programme(-10.0, -3.0, 24)?.gain_to(-30.0)?
+    assert !free.limited && free.applied_db == -20.0 && (free.multiplier - 0.1).abs() < 0.00000001
+}
+
+test "silence and impossible ceilings have no gain" {
+    let low = programme(-20.0, -6.0, 8)?
+    low.peaks.ceiling = -60.0
+    assert (try low.gain_to(-15.0)) is .Err(.Refused(_))
+    let silent = programme(-20.0, -6.0, 16)?
+    silent.levels.integrated.lufs = .None
+    assert (try silent.gain_to(-15.0)) is .Err(.Refused(_)) && (try check_result(silent)) is .Err(_)
+    silent.peaks.max_gain_db = .Some(-0.02)
+    assert (try check_result(silent)) is .Err(_)
+}
+
+test "scaling rounds away from zero and refuses to clip" {
+    let block = sound.Block { planes: [[32767, -32768, 3, -3], [0, 1234, -1234, 22]] }
+    assert scale(block, 0.5, 16)?.planes == [[16384, -16384, 2, -2], [0, 617, -617, 11]]
+    assert scale(mono([-16384]), 2.0, 16)?.planes[0] == [-32768]
+    for loud in [16384i64, -16385] { assert (try scale(mono([loud]), 2.0, 16)) is .Err(.Refused(_)) }
+}
+
+test "a normalized file hits its target and keeps cue sheet and tags" {
+    provide { std.sys.MemFs } {
+        let form = format(8000, 1, 16)?
+        let sheet = cue.Sheet { tracks: [cue.Track { number: 1, offset: 5000, indices: [cue.Index { number: 1, offset: 0 }] }, cue.Track.lead_out(false, 16000)] }
+        let tags = meta.Tags { fields: [meta.Tag { name: "TITLE", value: "Tone" }, meta.Tag { name: "r128_album_gain", value: "42" }] }
+        let data = tape.flac_file(mono(tone(16000, 0.3)), tape.Recipe { format: form, total: 16000, tags, extra: [sheet.write()?] })?
+        let source = tape.Source.open(data)?
+        let gain = measure(source, data, -1.0)?.gain_to(-20.0)?
+        let after = tape.create("quiet.flac") { file => render(source, data, gain, -1.0, file)? }?
+        assert near(after.levels.integrated.lufs, -20.0, 0.01)
+        let file = tape.map("quiet.flac")?
+        defer tape.unmap(move file)
+        let header = meta.Header.read(file.view_of())?
+        assert header.tags.fields.len() == 1 && cue.Sheet.find(header, file.view_of())? == sheet
+        assert header.seek.points.len() == 2 && header.seek.points[1].sample == 4096
+    }
+}

@@ -1,0 +1,106 @@
+namespace mixer
+
+const NONE: u32 = 0xffff_ffff
+
+fn source_span(first: u64, count: u64) -> sound.Span { sound.Span { start: first, end: first + count } }
+
+fn code(misfit: mix.Misfit) -> u32 { (misfit.clip * 256 + misfit.issue.index() + 1).to_u32() }
+
+fn is_layout(pcm: [i16], channels: u32) -> bool { (channels == 1 || channels == 2) && pcm.len() > 0 && pcm.len() % channels.to_u64() == 0 }
+
+pub fn place(cuts: [mix.Cut], first: u64, count: u64, mut offsets: [u64]) -> u32 {
+    if offsets.len() <= cuts.len() || first > sound.MAX_SAMPLES || count > sound.MAX_SAMPLES { return NONE }
+    try {
+        let _ = mix.place(cuts, source_span(first, count), mut offsets)?
+        0
+    } catch { misfit => code(misfit) }
+}
+
+pub fn render(cuts: [mix.Cut], offsets: [u64], first: u64, pcm: [i16], channels: u32, mut out: [i16]) -> bool {
+    if !is_layout(pcm, channels) || cuts.is_empty() || offsets.len() <= cuts.len() { return false }
+    let stride = channels.to_u64()
+    if out.len() < offsets[cuts.len()] * stride { return false }
+    let previous = cuts[0]
+    for clip in 0..cuts.len() {
+        let cut = cuts[clip]
+        for at in 0..cut.len() {
+            let new = (cut.source(at) - first) * stride
+            let old = if at < cut.join { (previous.source(previous.len() - cut.join + at) - first) * stride } else { new }
+            for channel in 0..stride {
+                let value = mix.blend(previous, cut, at, pcm[old + channel].to_i64(), pcm[new + channel].to_i64())
+                out[(offsets[clip] + at) * stride + channel] = value.to_i16()
+            }
+        }
+        previous = cut
+    }
+    true
+}
+
+pub fn slice(cuts: [mix.Cut], offsets: [u64], from: u64, to: u64, mut out: [mix.Cut]) -> u32 {
+    let count: u64 = 0
+    for clip in 0..cuts.len() {
+        let part = try { cuts[clip].part(offsets[clip], sound.Span { start: from, end: to })? } catch { _ => return NONE }
+        if part is .Some(cut) {
+            if count >= out.len() { return NONE }
+            out[count] = cut
+            count += 1
+        }
+    }
+    count.to_u32()
+}
+
+pub fn clip_at(offsets: [u64], sample: u64) -> u32 {
+    if offsets.len() < 2 || sample >= offsets[offsets.len() - 1] { return NONE }
+    let clip: u64 = 0
+    while clip + 2 < offsets.len() && offsets[clip + 1] <= sample { clip += 1 }
+    clip.to_u32()
+}
+
+pub fn quiet(pcm: [i16], channels: u32, target: u64, nearby: sound.Span, before: bool) -> u32 {
+    if !is_layout(pcm, channels) { return NONE }
+    let stride = channels.to_u64()
+    let back: u64 = if before { 1 } else { 0 }
+    if nearby.start < back || nearby.start > target || target > nearby.end || nearby.end - back >= pcm.len() / stride { return NONE }
+    let best = target
+    let least = std.i64.MAX
+    for at in nearby.start..=nearby.end {
+        let power: i64 = 0
+        for value in pcm[(at - back) * stride..(at - back + 1) * stride] { power += value.to_i64() * value.to_i64() }
+        if power < least || (power == least && distance(at, target) < distance(best, target)) {
+            least = power
+            best = at
+        }
+    }
+    best.to_u32()
+}
+
+fn distance(a: u64, b: u64) -> u64 { std.num.max(a, b) - std.num.min(a, b) }
+
+pub fn extremes(pcm: [i16], channels: u32, mut out: [i16]) -> bool {
+    if !is_layout(pcm, channels) || out.len() < 2 || out.len() % 2 != 0 { return false }
+    let stride = channels.to_u64()
+    let frames = pcm.len() / stride
+    let columns = out.len() / 2
+    for column in 0..columns {
+        let start = column * frames / columns
+        let end = std.num.max((column + 1) * frames / columns, start + 1)
+        let low = pcm[start * stride]
+        let high = low
+        for value in pcm[start * stride..end * stride] {
+            low = std.num.min(low, value)
+            high = std.num.max(high, value)
+        }
+        out[2 * column] = low
+        out[2 * column + 1] = high
+    }
+    true
+}
+
+pub fn explain(code: u32, mut out: [u8]) -> u32 {
+    if code % 256 == 0 { return 0 }
+    let issue = mix.Issue.at((code % 256 - 1).to_u64()) ?? return 0
+    let text = std.bytes.of_str(issue.message())
+    let size = std.num.min(text.len(), out.len())
+    for i in 0..size { out[i] = text[i] }
+    size.to_u32()
+}

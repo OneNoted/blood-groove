@@ -117,7 +117,7 @@ pub fn Track.add(mut track: Track, move block: sound.Block) fails { sound.Fault 
     }
 }
 
-pub fn Track.keep(mut track: Track, data: [u8], move frame: codec.Frame, part: sound.Span) fails { sound.Fault } {
+pub fn Track.keep(mut track: Track, data: [u8], frame: codec.Frame, part: sound.Span) fails { sound.Fault } {
     let whole = part == frame.span() && track.edge.len() == 0 && part.len() >= codec.MIN_BLOCK && track.recipe.block.is_none()
     if !whole {
         track.add(frame.block.part(part.from(frame.start)))?

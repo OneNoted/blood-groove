@@ -1,0 +1,5 @@
+Package {
+    name: "mixer"
+    deps: [Dep { name: "sound" }]
+    ffi: Ffi { symbols: ["mixer_*"] }
+}

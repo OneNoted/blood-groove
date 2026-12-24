@@ -1,0 +1,116 @@
+namespace level
+
+const MOST_MARKS: u64 = 65536
+
+@derive(Copy)
+pub struct MarkOptions {
+    pub quiet: u64 = 60
+    pub hold: u64
+    pub bridge: u64 = 0
+    pub rails: u64 = 3
+}
+
+@derive(Copy, std.Json)
+pub struct Quiet {
+    pub start: u64
+    pub end: u64
+    pub interruptions: u64 = 0
+}
+
+@derive(Copy, std.Json)
+pub struct Rail {
+    pub channel: u64
+    pub start: u64
+    pub end: u64
+    pub value: i64
+}
+
+@derive(std.Json)
+pub struct Marks {
+    pub threshold: u64
+    pub quiet: Vec<Quiet> = []
+    pub endpoints: Vec<Rail> = []
+}
+
+pub struct Marker {
+    options: MarkOptions
+    limit: i64
+    at: u64
+    quiet: Option<Quiet> = .None
+    rails: Vec<Option<Rail>>
+    found: Marks
+}
+
+pub fn Marker.new(format: sound.Format, start: u64, options: MarkOptions) -> Marker {
+    let full = full_scale(format.bits)
+    Marker {
+        options,
+        limit: full.to_i64(),
+        at: start,
+        rails: Vec.filled(format.channels, Option<Rail>.None),
+        found: Marks { threshold: (full * 10.0f64.pow(- options.quiet.to_f64() / 20.0)).floor().to_u64() },
+    }
+}
+
+fn Marker.end_quiet(mut marker: Marker) fails { sound.Fault } {
+    if marker.quiet.take() is .Some(quiet) && quiet.end - quiet.start >= marker.options.hold {
+        if marker.found.quiet.len() >= MOST_MARKS { fail .Refused("more than $MOST_MARKS quiet passages, use a longer --hold") }
+        marker.found.quiet.push(quiet)
+    }
+}
+
+fn Marker.end_rail(mut marker: Marker, channel: u64) fails { sound.Fault } {
+    if marker.rails[channel].take() is .Some(rail) && rail.end - rail.start >= marker.options.rails {
+        if marker.found.endpoints.len() >= MOST_MARKS { fail .Refused("more than $MOST_MARKS runs at full scale, use a longer --rails") }
+        marker.found.endpoints.push(rail)
+    }
+}
+
+fn Marker.rail(mut marker: Marker, channel: u64, value: i64) fails { sound.Fault } {
+    if marker.rails[channel] is .Some(rail) {
+        if rail.value == value {
+            marker.rails[channel] = .Some(Rail { end: marker.at + 1, ..rail })
+            return
+        }
+        marker.end_rail(channel)?
+    }
+    if value == -marker.limit || value == marker.limit - 1 {
+        marker.rails[channel] = .Some(Rail { channel, start: marker.at, end: marker.at + 1, value })
+    }
+}
+
+pub fn Marker.add(mut marker: Marker, block: sound.Block) fails { sound.Fault } {
+    for i in 0..block.len() {
+        let quiet = true
+        for channel in 0..block.planes.len() {
+            let value = block.planes[channel][i]
+            if value.unsigned_abs() > marker.found.threshold { quiet = false }
+            marker.rail(channel, value)?
+        }
+        let end = marker.at + 1
+        if quiet {
+            let current = marker.quiet ?? Quiet { start: marker.at, end: marker.at }
+            marker.quiet = .Some(Quiet { start: current.start, end, interruptions: current.interruptions + marker.at - current.end })
+        } else if marker.quiet is .Some(current) && end - current.end > marker.options.bridge {
+            marker.end_quiet()?
+        }
+        marker.at = end
+    }
+}
+
+pub fn Marker.finish(mut marker: Marker) -> Marks fails { sound.Fault } {
+    marker.end_quiet()?
+    for channel in 0..marker.rails.len() { marker.end_rail(channel)? }
+    marker.found.clone()
+}
+
+pub fn takes_between(span: sound.Span, gaps: [Quiet]) -> Vec<sound.Span> {
+    let takes: Vec<sound.Span> = []
+    let start = span.start
+    for gap in gaps {
+        if start < gap.start { takes.push(sound.Span { start, end: gap.start }) }
+        start = gap.end
+    }
+    if start < span.end { takes.push(sound.Span { start, end: span.end }) }
+    takes
+}

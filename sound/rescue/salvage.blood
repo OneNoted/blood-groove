@@ -1,0 +1,54 @@
+namespace rescue
+
+pub const SILENCE_TAG: str = "GROOVE_SILENCE"
+pub const RESTORED_TAG: str = "GROOVE_RESTORED"
+const MOST_SPANS: u64 = 100_000
+
+pub fn tagged_spans(tags: meta.Tags, name: str, total: u64) -> Vec<sound.Span> fails { sound.Fault } {
+    let spans: Vec<sound.Span> = []
+    for tag in tags.fields {
+        if !tag.is(name) { continue }
+        for span in sound.decode<Vec<sound.Span>>(tag.value, "the $name tag")? {
+            if span.start >= span.end || span.end > total { fail .Refused("the $name tag names samples outside the recording") }
+            spans.push(span)
+        }
+    }
+    if spans.len() > MOST_SPANS { fail .Refused("the $name tag has more than $MOST_SPANS entries") }
+    spans.sort_by { a, b => a.start.cmp(b.start) }
+    let merged: Vec<sound.Span> = []
+    for span in spans {
+        let last = merged.len()
+        if last > 0 && span.start <= merged[last - 1].end {
+            merged[last - 1].end = std.num.max(merged[last - 1].end, span.end)
+        } else {
+            merged.push(span)
+        }
+    }
+    merged
+}
+
+pub fn Report.gaps(report: Report) -> Vec<sound.Span> {
+    [sound.Span { start: damage.start, end: damage.end } for damage in report.damage if damage.start < damage.end]
+}
+
+pub fn Report.check_budget(report: Report, silence: u64) fails { sound.Fault } {
+    if report.frames == 0 { fail .Refused("no frame of the recording is intact") }
+    if report.missing > silence {
+        fail .Refused("${report.missing} samples are missing, which is more silence than the $silence allowed. Look at the plan, then choose --silence")
+    }
+}
+
+pub fn salvage(source: tape.Source, data: [u8], report: Report, file: std.os.Fd) needs { std.sys.Fs } fails { sound.Fault, std.sys.IoError } {
+    let header = source.header()?
+    let kept = edit.Kept.of(source, data)?
+    if report.missing > 0 { kept.tags.add(SILENCE_TAG, std.json.encode(report.gaps())) }
+    let track = tape.Track.new(tape.Recipe { format: source.format, total: report.total, tags: kept.tags, extra: kept.parts, marks: kept.marks, padding: 4096 })?
+    let scan = Scan.new(header)?
+    while scan.next(data, header)? is .Some(frame) {
+        track.add_silence(frame.start - track.written())?
+        track.keep(data, frame, frame.span())?
+        track.flush(file)?
+    }
+    track.add_silence(report.total - track.written())?
+    track.close(file)?
+}

@@ -1,0 +1,39 @@
+namespace mix
+
+struct Term {
+    whole: i64
+    part: i64
+    scale: i64
+}
+
+fn Cut.level(cut: Cut, at: u64) -> (u64, u64) {
+    let left = cut.len() - 1 - at
+    if at < cut.fade_in { return (at, std.num.max(cut.fade_in - 1, 1)) }
+    if left < cut.fade_out { return (left, std.num.max(cut.fade_out - 1, 1)) }
+    (1, 1)
+}
+
+fn Cut.term(cut: Cut, at: u64, sample: i64, weight: u64) -> Term {
+    let (level, scale) = cut.level(at)
+    let loud = sample.unsigned_abs() * cut.gain * level
+    let rest = loud % scale * weight
+    let sign: i64 = if sample < 0 { -1 } else { 1 }
+    Term { whole: sign * (loud / scale * weight + rest / scale).to_i64(), part: sign * (rest % scale).to_i64(), scale: scale.to_i64() }
+}
+
+fn nearest(a: Term, b: Term, divisor: i64) -> i64 {
+    let whole = a.whole + b.whole
+    let sign: i64 = if whole < 0 { -1 } else { 1 }
+    let carry = (sign * (a.part * b.scale + b.part * a.scale)).div_floor(a.scale * b.scale)
+    sign * ((whole.abs() + carry + divisor / 2) / divisor)
+}
+
+pub fn Cut.is_plain(cut: Cut, at: u64) -> bool { at >= cut.join && cut.gain == UNITY && at >= cut.fade_in && cut.len() - at > cut.fade_out }
+
+pub fn blend(previous: Cut, cut: Cut, at: u64, old: i64, new: i64) -> i64 {
+    if cut.is_plain(at) { return new }
+    let unity = UNITY.to_i64()
+    if at >= cut.join { return nearest(cut.term(at, new, 1), Term { whole: 0, part: 0, scale: 1 }, unity) }
+    let leaving = previous.term(previous.len() - cut.join + at, old, cut.join - at)
+    nearest(leaving, cut.term(at, new, at + 1), (cut.join + 1).to_i64() * unity)
+}

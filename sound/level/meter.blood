@@ -1,0 +1,227 @@
+namespace level
+
+pub fn full_scale(bits: u64) -> f64 { (1u64 << (bits - 1)).to_f64() }
+
+pub fn decibels(ratio: f64) -> Option<f64> { if ratio > 0.0 { .Some(20.0 * ratio.log10()) } else { .None } }
+
+@derive(std.Json)
+pub struct Levels {
+    pub minimum: i64 = std.i64.MAX
+    pub maximum: i64 = std.i64.MIN
+    pub peak: u64 = 0
+    pub peak_at: u64 = 0
+    pub peak_db: Option<f64> = .None
+    pub rms: f64 = 0.0
+    pub rms_db: Option<f64> = .None
+    pub ac_rms: f64 = 0.0
+    pub crest_db: Option<f64> = .None
+    pub dc: f64 = 0.0
+    pub crossings: u64 = 0
+    pub endpoint_count: u64 = 0
+    pub longest_endpoint: u64 = 0
+    pub endpoint_at: u64 = 0
+    pub zeros: u64 = 0
+    pub longest_zero: u64 = 0
+    pub zero_at: u64 = 0
+    pub largest_step: u64 = 0
+    pub step_at: u64 = 0
+}
+
+struct ChannelMeter {
+    start: u64
+    count: u64 = 0
+    last: i64 = 0
+    sign: i64 = 0
+    endpoints: u64 = 0
+    zeros: u64 = 0
+    spread: f64 = 0.0
+    levels: Levels = Levels {}
+}
+
+fn ChannelMeter.add(mut meter: ChannelMeter, samples: [i64], bits: u64) {
+    let limit = 1i64 << (bits - 1).to_i64()
+    if meter.count == 0 { meter.levels.peak_at = meter.start }
+    for value in samples {
+        let at = meter.start + meter.count
+        let step = (value - meter.last).unsigned_abs()
+        if meter.count > 0 && step > meter.levels.largest_step {
+            meter.levels.largest_step = step
+            meter.levels.step_at = at
+        }
+        meter.levels.minimum = std.num.min(meter.levels.minimum, value)
+        meter.levels.maximum = std.num.max(meter.levels.maximum, value)
+        if value.unsigned_abs() > meter.levels.peak {
+            meter.levels.peak = value.unsigned_abs()
+            meter.levels.peak_at = at
+        }
+        let endpoint = value == -limit || value == limit - 1
+        meter.endpoints = if !endpoint { 0 } else if value == meter.last { meter.endpoints + 1 } else { 1 }
+        if endpoint { meter.levels.endpoint_count += 1 }
+        if meter.endpoints > meter.levels.longest_endpoint {
+            meter.levels.longest_endpoint = meter.endpoints
+            meter.levels.endpoint_at = at + 1 - meter.endpoints
+        }
+        meter.zeros = if value == 0 { meter.zeros + 1 } else { 0 }
+        if value == 0 { meter.levels.zeros += 1 }
+        if meter.zeros > meter.levels.longest_zero {
+            meter.levels.longest_zero = meter.zeros
+            meter.levels.zero_at = at + 1 - meter.zeros
+        }
+        if value != 0 {
+            let sign: i64 = if value < 0 { -1 } else { 1 }
+            if sign == -meter.sign { meter.levels.crossings += 1 }
+            meter.sign = sign
+        }
+        meter.count += 1
+        meter.last = value
+        let delta = value.to_f64() - meter.levels.dc
+        meter.levels.dc += delta / meter.count.to_f64()
+        meter.spread += delta * (value.to_f64() - meter.levels.dc)
+    }
+}
+
+fn ChannelMeter.finish(meter: ChannelMeter, bits: u64) -> Levels {
+    let levels = meter.levels.clone()
+    let full = full_scale(bits)
+    let variance = meter.spread / meter.count.to_f64()
+    levels.ac_rms = variance.sqrt()
+    levels.rms = (variance + levels.dc * levels.dc).sqrt()
+    levels.peak_db = decibels(levels.peak.to_f64() / full)
+    levels.rms_db = decibels(levels.rms / full)
+    if levels.rms > 0.0 { levels.crest_db = decibels(levels.peak.to_f64() / levels.rms) }
+    levels
+}
+
+@derive(std.Json)
+pub struct StereoLevels {
+    pub correlation: Option<f64>
+    pub mid_db: Option<f64>
+    pub side_db: Option<f64>
+}
+
+struct StereoMeter {
+    count: f64 = 0.0
+    left: f64 = 0.0
+    right: f64 = 0.0
+    left_power: f64 = 0.0
+    right_power: f64 = 0.0
+    shared: f64 = 0.0
+    mid: f64 = 0.0
+    side: f64 = 0.0
+}
+
+fn StereoMeter.add(mut meter: StereoMeter, left: [i64], right: [i64]) {
+    for i in 0..left.len() {
+        let l = left[i].to_f64()
+        let r = right[i].to_f64()
+        let a = l - meter.left
+        let b = r - meter.right
+        meter.count += 1.0
+        meter.left += a / meter.count
+        meter.right += b / meter.count
+        meter.left_power += a * (l - meter.left)
+        meter.right_power += b * (r - meter.right)
+        meter.shared += a * (r - meter.right)
+        meter.mid += (l + r) * (l + r) * 0.25
+        meter.side += (l - r) * (l - r) * 0.25
+    }
+}
+
+fn StereoMeter.finish(meter: StereoMeter, bits: u64) -> StereoLevels {
+    let full = full_scale(bits)
+    let power = (meter.left_power * meter.right_power).sqrt()
+    StereoLevels {
+        correlation: if power > 0.0 { .Some((meter.shared / power).clamp(-1.0, 1.0)) } else { .None },
+        mid_db: decibels((meter.mid / meter.count).sqrt() / full),
+        side_db: decibels((meter.side / meter.count).sqrt() / full),
+    }
+}
+
+@derive(std.Json)
+pub struct Column {
+    pub start: u64
+    pub end: u64
+    pub minimum: i64
+    pub maximum: i64
+    pub rms: f64
+}
+
+struct Columns {
+    span: sound.Span
+    count: u64
+    at: u64
+    minimum: i64 = std.i64.MAX
+    maximum: i64 = std.i64.MIN
+    power: f64 = 0.0
+    done: Vec<Column> = []
+}
+
+fn Columns.new(span: sound.Span, count: u64) -> Columns { Columns { span, count: std.num.min(count, span.len()), at: span.start } }
+
+fn Columns.edge(columns: Columns, index: u64) -> u64 { columns.span.start + columns.span.len() * index / columns.count }
+
+fn Columns.add(mut columns: Columns, samples: [i64]) {
+    if columns.count == 0 { return }
+    let end = columns.edge(columns.done.len() + 1)
+    for value in samples {
+        columns.minimum = std.num.min(columns.minimum, value)
+        columns.maximum = std.num.max(columns.maximum, value)
+        columns.power += value.to_f64() * value.to_f64()
+        columns.at += 1
+        if columns.at == end {
+            let start = columns.edge(columns.done.len())
+            let rms = (columns.power / (end - start).to_f64()).sqrt()
+            columns.done.push(Column { start, end, minimum: columns.minimum, maximum: columns.maximum, rms })
+            columns.minimum = std.i64.MAX
+            columns.maximum = std.i64.MIN
+            columns.power = 0.0
+            end = columns.edge(columns.done.len() + 1)
+        }
+    }
+}
+
+pub struct Meter {
+    format: sound.Format
+    span: sound.Span
+    channels: Vec<ChannelMeter>
+    columns: Vec<Columns>
+    stereo: StereoMeter = StereoMeter {}
+}
+
+@derive(std.Json)
+pub struct Measurement {
+    pub rate: u64
+    pub bits: u64
+    pub range: sound.Span
+    pub channels: Vec<Levels>
+    pub waveform: Vec<Vec<Column>>
+    pub stereo: Option<StereoLevels>
+}
+
+pub fn Meter.new(format: sound.Format, span: sound.Span, columns: u64) -> Meter {
+    Meter {
+        format,
+        span,
+        channels: [ChannelMeter { start: span.start } for _ in 0..format.channels],
+        columns: [Columns.new(span, columns) for _ in 0..(if columns > 0 { format.channels } else { 0 })],
+    }
+}
+
+pub fn Meter.add(mut meter: Meter, block: sound.Block) {
+    for channel in 0..block.planes.len() {
+        meter.channels[channel].add(block.planes[channel], meter.format.bits)
+        if channel < meter.columns.len() { meter.columns[channel].add(block.planes[channel]) }
+    }
+    if block.planes.len() == 2 { meter.stereo.add(block.planes[0], block.planes[1]) }
+}
+
+pub fn Meter.finish(meter: Meter) -> Measurement {
+    Measurement {
+        rate: meter.format.rate,
+        bits: meter.format.bits,
+        range: meter.span,
+        channels: [channel.finish(meter.format.bits) for channel in meter.channels],
+        waveform: [columns.done.clone() for columns in meter.columns],
+        stereo: if meter.format.channels == 2 { .Some(meter.stereo.finish(meter.format.bits)) } else { .None },
+    }
+}

@@ -1,0 +1,249 @@
+namespace level
+
+const ABSOLUTE_GATE: f64 = -70.0
+const LONGEST_DAY: u64 = 86400
+const MOMENTARY: u64 = 4
+const SHORT_TERM: u64 = 30
+const POST_ROLL: u64 = 15
+const SHELF: Biquad = Biquad { b0: 1.53512485958697, b1: -2.69169618940638, b2: 1.19839281085285, a1: -1.69065929318241, a2: 0.73248077421585 }
+const HIGHPASS: Biquad = Biquad { b0: 1.0, b1: -2.0, b2: 1.0, a1: -1.99004745483398, a2: 0.99007225036621 }
+
+@derive(Copy)
+struct Biquad {
+    b0: f64
+    b1: f64
+    b2: f64
+    a1: f64
+    a2: f64
+}
+
+fn warp(x: f64, y: f64, z: f64, scale: f64) -> (f64, f64, f64) {
+    let low = (x + y + z) * scale * scale
+    let high = x - y + z
+    let slope = 2.0 * (x - z) * scale
+    (low + high + slope, 2.0 * (low - high), low + high - slope)
+}
+
+fn Biquad.at_rate(filter: Biquad, rate: u64) -> Biquad {
+    if rate == 48000 { return filter }
+    let corner = ((1.0 + filter.a1 + filter.a2) / (1.0 - filter.a1 + filter.a2)).sqrt()
+    let scale = (corner.atan() * 48000.0 / rate.to_f64()).tan() / corner
+    let (a0, a1, a2) = warp(1.0, filter.a1, filter.a2, scale)
+    let (b0, b1, b2) = warp(filter.b0, filter.b1, filter.b2, scale)
+    Biquad { b0: b0 / a0, b1: b1 / a0, b2: b2 / a0, a1: a1 / a0, a2: a2 / a0 }
+}
+
+struct Weighting {
+    shelf: Biquad
+    highpass: Biquad
+    weight: f64
+    scale: f64
+    peak: u64 = 0
+    s1: f64 = 0.0
+    s2: f64 = 0.0
+    t1: f64 = 0.0
+    t2: f64 = 0.0
+}
+
+fn speaker_weight(speaker: u64) -> Option<f64> {
+    match speaker {
+        0x1 | 0x2 | 0x4 => .Some(1.0),
+        0x8 => .Some(0.0),
+        0x10 | 0x20 | 0x200 | 0x400 => .Some(1.41),
+        _ => .None,
+    }
+}
+
+fn weightings(format: sound.Format) -> Vec<Weighting> fails { sound.Fault } {
+    let shelf = SHELF.at_rate(format.rate)
+    let highpass = Biquad { b0: 1.0, b1: -2.0, b2: 1.0, ..HIGHPASS.at_rate(format.rate) }
+    let found: Vec<Weighting> = []
+    for bit in 0..32u64 {
+        let speaker = 1u64 << bit
+        if format.speakers & speaker == 0 { continue }
+        let weight = speaker_weight(speaker) ?? fail .Refused("loudness is not defined for the speaker at bit $bit of the layout")
+        found.push(Weighting { shelf, highpass, weight, scale: 1.0 / full_scale(format.bits) })
+    }
+    found
+}
+
+fn Weighting.energy(mut state: Weighting, samples: [i64]) -> f64 {
+    let sum = 0.0
+    let shelf = state.shelf
+    let highpass = state.highpass
+    for sample in samples {
+        state.peak = std.num.max(state.peak, sample.unsigned_abs())
+        if state.weight == 0.0 { continue }
+        let x = sample.to_f64() * state.scale
+        let y = shelf.b0 * x + state.s1
+        state.s1 = shelf.b1 * x - shelf.a1 * y + state.s2
+        state.s2 = shelf.b2 * x - shelf.a2 * y
+        let z = y + state.t1
+        state.t1 = state.t2 - 2.0 * y - highpass.a1 * z
+        state.t2 = y - highpass.a2 * z
+        sum += z * z
+    }
+    sum * state.weight
+}
+
+pub struct LoudnessMeter {
+    format: sound.Format
+    span: sound.Span
+    channels: Vec<Weighting>
+    at: u64 = 0
+    partial: f64 = 0.0
+    energy: Vec<f64> = []
+}
+
+@derive(std.Json)
+pub struct Integrated {
+    pub blocks: u64
+    pub audible: u64 = 0
+    pub retained: u64 = 0
+    pub gate: Option<f64> = .None
+    pub lufs: Option<f64> = .None
+}
+
+@derive(std.Json)
+pub struct LoudnessRange {
+    pub blocks: u64
+    pub retained: u64
+    pub gate: f64
+    pub low: f64
+    pub high: f64
+    pub lu: f64
+}
+
+@derive(std.Json)
+pub struct Moment {
+    pub end: u64
+    pub momentary: Option<f64>
+    pub short_term: Option<f64>
+}
+
+@derive(std.Json)
+pub struct Loudness {
+    pub rate: u64
+    pub bits: u64
+    pub range: sound.Span
+    pub channels: u64
+    pub integrated: Integrated
+    pub momentary_max: Option<f64>
+    pub short_term_max: Option<f64>
+    pub range_lu: Option<LoudnessRange>
+    pub sample_peak: u64
+    pub sample_peak_db: Option<f64>
+    pub timeline: Vec<Moment>
+}
+
+fn tick(rate: u64, index: u64) -> u64 { (rate * index + 5) / 10 }
+
+fn power_of(lufs: f64) -> f64 { 10.0f64.pow((lufs + 0.691) / 10.0) }
+
+fn lufs_of(power: f64) -> f64 { -0.691 + 10.0 * power.log10() }
+
+fn audible(power: f64) -> Option<f64> { if power > 0.0 { .Some(lufs_of(power)) } else { .None } }
+
+pub fn LoudnessMeter.new(format: sound.Format, span: sound.Span) -> LoudnessMeter fails { sound.Fault } {
+    if format.rate < 8000 || format.rate > 192000 || format.rate % 5 != 0 {
+        fail .Refused("loudness needs a sample rate from 8000 to 192000 Hz that five divides, not ${format.rate}")
+    }
+    if span.len() > format.rate * LONGEST_DAY { fail .Refused("loudness is measured over up to 24 hours") }
+    LoudnessMeter { format, span, channels: weightings(format)? }
+}
+
+pub fn LoudnessMeter.add(mut meter: LoudnessMeter, block: sound.Block) {
+    let from: u64 = 0
+    while from < block.len() {
+        let due = tick(meter.format.rate, meter.energy.len() + 1) - meter.at
+        let to = std.num.min(from + due, block.len())
+        for channel in 0..block.planes.len() { meter.partial += meter.channels[channel].energy(block.planes[channel][from..to]) }
+        meter.at += to - from
+        if to - from == due {
+            meter.energy.push(meter.partial)
+            meter.partial = 0.0
+        }
+        from = to
+    }
+}
+
+fn LoudnessMeter.power(meter: LoudnessMeter, end: u64, ticks: u64) -> f64 {
+    let sum = 0.0
+    for energy in meter.energy[end - ticks..end] { sum += energy }
+    sum / (tick(meter.format.rate, end) - tick(meter.format.rate, end - ticks)).to_f64()
+}
+
+fn mean(powers: [f64]) -> f64 {
+    let sum = 0.0
+    for power in powers { sum += power }
+    sum / powers.len().to_f64()
+}
+
+fn integrate(powers: [f64]) -> Integrated {
+    let report = Integrated { blocks: powers.len() }
+    let floor = power_of(ABSOLUTE_GATE)
+    let heard = [power for power in powers if power > floor]
+    report.audible = heard.len()
+    if heard.is_empty() { return report }
+    let gate = std.f64.max(mean(heard) / 10.0, floor)
+    let kept = [power for power in powers if power > gate]
+    report.gate = .Some(lufs_of(gate))
+    report.retained = kept.len()
+    if !kept.is_empty() { report.lufs = .Some(lufs_of(mean(kept))) }
+    report
+}
+
+fn loudness_range(powers: [f64]) -> Option<LoudnessRange> {
+    let floor = power_of(ABSOLUTE_GATE)
+    let heard = [power for power in powers if power >= floor]
+    if heard.is_empty() { return .None }
+    let gate = std.f64.max(mean(heard) / 100.0, floor)
+    let kept = [power for power in powers if power >= gate]
+    kept.sort_by { a, b => if a < b { .Less } else if a > b { .Greater } else { .Equal } }
+    let last = kept.len() - 1
+    let low = lufs_of(kept[(10 * last + 50) / 100])
+    let high = lufs_of(kept[(95 * last + 50) / 100])
+    .Some(LoudnessRange { blocks: powers.len(), retained: kept.len(), gate: lufs_of(gate), low, high, lu: high - low })
+}
+
+pub fn LoudnessMeter.finish(meter: LoudnessMeter, timeline: bool) -> Loudness {
+    let steps = meter.energy.len()
+    let rolled = meter.clone()
+    if steps >= SHORT_TERM {
+        let rest = tick(meter.format.rate, steps + POST_ROLL) - meter.at
+        rolled.add(sound.Block.silence(meter.format.channels, rest))
+    }
+    let momentary = [rolled.power(end, MOMENTARY) for end in MOMENTARY..steps + 1]
+    let short = [rolled.power(end, SHORT_TERM) for end in SHORT_TERM..rolled.energy.len() + 1]
+    let report = Loudness {
+        rate: meter.format.rate,
+        bits: meter.format.bits,
+        range: meter.span,
+        channels: meter.channels.len(),
+        integrated: integrate(momentary),
+        momentary_max: audible(loudest(momentary)),
+        short_term_max: audible(loudest(short.view_of()[..std.u64.saturating_sub(steps + 1, SHORT_TERM)])),
+        range_lu: loudness_range(short),
+        sample_peak: 0,
+        sample_peak_db: .None,
+        timeline: [],
+    }
+    for channel in meter.channels { report.sample_peak = std.num.max(report.sample_peak, channel.peak) }
+    report.sample_peak_db = decibels(report.sample_peak.to_f64() / full_scale(meter.format.bits))
+    if !timeline { return report }
+    for i in 0..momentary.len() {
+        let end = i + MOMENTARY
+        report.timeline.push(Moment {
+            end: meter.span.start + tick(meter.format.rate, end),
+            momentary: audible(momentary[i]),
+            short_term: if end >= SHORT_TERM { audible(short[end - SHORT_TERM]) } else { .None },
+        })
+    }
+    report
+}
+
+fn loudest(powers: [f64]) -> f64 {
+    let most = 0.0
+    for power in powers { most = std.f64.max(most, power) }
+    most
+}

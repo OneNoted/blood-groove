@@ -1,0 +1,90 @@
+namespace album
+
+const PADDING: u64 = 4096
+
+@derive(std.Json)
+pub struct Piece {
+    pub track: u64
+    pub input: Option<u64>
+    pub start: u64
+    pub end: u64
+    pub output: u64
+}
+
+@derive(std.Json)
+pub struct Plan {
+    pub samples: u64 = 0
+    pub pieces: Vec<Piece> = []
+    pub sheet: cue.Sheet
+    pub credits: Vec<Credit>
+}
+
+fn position(text: str) -> sound.Position fails { sound.Fault } { sound.Position.parse(text) ?? fail .Refused("'${meta.printable(text)}' is not a sample number or a time") }
+
+fn duration(text: str, rate: u64) -> u64 fails { sound.Fault } { position(text)?.at(rate, 0)? }
+
+fn Plan.push(mut plan: Plan, track: u64, input: Option<u64>, span: sound.Span) fails { sound.Fault } {
+    if span.len() > sound.MAX_SAMPLES - plan.samples { fail .Refused("track $track makes the album longer than FLAC can count") }
+    plan.pieces.push(Piece { track, input, start: span.start, end: span.end, output: plan.samples })
+    plan.samples += span.len()
+}
+
+fn Track.cues(track: Track, number: u64, offset: u64, end: u64, silence: u64, rate: u64) -> cue.Track fails { sound.Fault } {
+    let program = silence + duration(track.pickup, rate)?
+    if program >= end - offset { fail .Refused("the pickup covers all of track $number") }
+    let cues = cue.Track { number, offset, isrc: track.isrc.clone(), pre: track.pre }
+    if program > 0 { cues.indices.push(cue.Index { number: 0, offset: 0 }) }
+    cues.indices.push(cue.Index { number: 1, offset: program })
+    for i in 0..track.indices.len() { cues.indices.push(cue.Index { number: i + 2, offset: program + duration(track.indices[i], rate)? }) }
+    let _ = cues.program(end)?
+    cues
+}
+
+pub fn Album.plan(album: Album, sources: [tape.Source]) -> Plan fails { sound.Fault } {
+    album.check()?
+    if sources.is_empty() { fail .Refused("an album needs at least one recording") }
+    edit.check_alike(sources)?
+    let format = sources[0].format
+    let used = Vec.filled(sources.len(), false)
+    let sheet = cue.Sheet { catalog: album.catalog.clone(), cd: album.cd, lead_in: if album.cd { cue.CD_LEAD_IN } else { 0 } }
+    let plan = Plan { sheet, credits: album.credits() }
+    for i in 0..album.tracks.len() {
+        let track = album.tracks[i]
+        let number = i + 1
+        let offset = plan.samples
+        let silence = duration(track.silence, format.rate)?
+        if silence > 0 { plan.push(number, .None, sound.Span { start: 0, end: silence })? }
+        for clip in track.clips {
+            if clip.input == 0 || clip.input > sources.len() { fail .Refused("track $number uses recording ${clip.input}, but there are ${sources.len()}") }
+            used[clip.input - 1] = true
+            let span = sound.span_between(position(clip.start)?, position(clip.end)?, format.rate, sources[clip.input - 1].total)?
+            plan.push(number, .Some(clip.input), span)?
+        }
+        plan.sheet.tracks.push(track.cues(number, offset, plan.samples, silence, format.rate)?)
+    }
+    if used.contains(false) { fail .Refused("the album does not use every recording") }
+    plan.sheet.tracks.push(cue.Track.lead_out(album.cd, plan.samples))
+    let _ = plan.sheet.pieces(format, plan.samples, .Next)?
+    plan
+}
+
+pub fn render(album: Album, plan: Plan, sources: [tape.Source], data: Vec<[u8]>, file: std.os.Fd) -> edit.Outcome needs { std.sys.Fs } fails { sound.Fault, std.sys.IoError } {
+    let track = tape.Track.new(tape.Recipe {
+        format: sources[0].format,
+        total: plan.samples,
+        tags: album.tags(plan.sheet),
+        extra: [plan.sheet.write()?],
+        marks: plan.sheet.marks(),
+        padding: PADDING,
+    })?
+    for piece in plan.pieces {
+        let span = sound.Span { start: piece.start, end: piece.end }
+        match piece.input {
+            .None => track.add_silence(span.len())?,
+            .Some(input) => edit.copy_span(sources[input - 1], data[input - 1], span, mut track, file)?,
+        }
+        track.flush(file)?
+    }
+    track.close(file)?
+    edit.Outcome { reused: track.reused, rebuilt: track.rebuilt }
+}

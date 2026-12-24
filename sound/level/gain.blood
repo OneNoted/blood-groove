@@ -1,0 +1,90 @@
+namespace level
+
+const PADDING: u64 = 4096
+
+@derive(std.Json)
+pub struct Programme {
+    pub levels: Loudness
+    pub peaks: Headroom
+}
+
+pub struct ProgrammeMeter {
+    loudness: LoudnessMeter
+    peaks: PeakMeter
+}
+
+pub fn ProgrammeMeter.new(format: sound.Format, span: sound.Span, ceiling: f64) -> ProgrammeMeter fails { sound.Fault } {
+    ProgrammeMeter { loudness: LoudnessMeter.new(format, span)?, peaks: PeakMeter.new(format, span, ceiling)? }
+}
+
+pub fn ProgrammeMeter.add(mut meter: ProgrammeMeter, block: sound.Block) {
+    meter.loudness.add(block)
+    meter.peaks.add(block)
+}
+
+pub fn ProgrammeMeter.finish(meter: ProgrammeMeter, timeline: bool) -> Programme {
+    Programme { levels: meter.loudness.finish(timeline), peaks: meter.peaks.finish() }
+}
+
+@derive(std.Json)
+pub struct Gain {
+    pub target_lufs: f64
+    pub requested_db: f64
+    pub applied_db: f64
+    pub multiplier: f64
+    pub limited: bool
+    pub estimated_lufs: f64
+}
+
+pub fn Programme.gain_to(programme: Programme, target: f64) -> Gain fails { sound.Fault } {
+    let level = programme.levels.integrated.lufs ?? fail .Refused("the recording has no loudness: it needs 400 ms of audible sound")
+    let room = programme.peaks.max_gain_db ?? fail .Refused("the recording is silent")
+    let ceiling = full_scale(programme.levels.bits) * 10.0f64.pow(programme.peaks.ceiling / 20.0)
+    if ceiling <= 2.0 { fail .Refused("the ceiling is too low for ${programme.levels.bits}-bit samples") }
+    let requested = target - level
+    let applied = std.f64.min(requested, room + 20.0 * (1.0 - 2.0 / ceiling).log10())
+    Gain {
+        target_lufs: target,
+        requested_db: requested,
+        applied_db: applied,
+        multiplier: 10.0f64.pow(applied / 20.0),
+        limited: applied < requested,
+        estimated_lufs: level + applied,
+    }
+}
+
+pub fn scale(block: sound.Block, multiplier: f64, bits: u64) -> sound.Block fails { sound.Fault } {
+    let scaled = sound.Block { planes: [[(value.to_f64() * multiplier).round().to_i64() for value in plane] for plane in block.planes] }
+    for plane in scaled.planes { if plane.any({ value => !sound.fits(value, bits) }) { fail .Refused("the gain would clip the output") } }
+    scaled
+}
+
+pub fn measure(source: tape.Source, data: [u8], ceiling: f64) -> Programme fails { sound.Fault } {
+    let meter = ProgrammeMeter.new(source.format, source.whole(), ceiling)?
+    let reader = source.reader(data, source.whole())
+    while reader.next(source, data)? is .Some(block) { meter.add(block) }
+    meter.finish(false)
+}
+
+fn check_result(programme: Programme) fails { sound.Fault } {
+    let room = programme.peaks.max_gain_db ?? fail .Refused("nothing audible is left after the gain")
+    if room < 0.0 { fail .Refused("the output would go over the ceiling") }
+    if programme.levels.integrated.lufs.is_none() { fail .Refused("the output falls below the loudness gate") }
+}
+
+pub fn render(source: tape.Source, data: [u8], gain: Gain, ceiling: f64, file: std.os.Fd) -> Programme needs { std.sys.Fs } fails { sound.Fault, std.sys.IoError } {
+    let kept = edit.Kept.of(source, data)?
+    let track = tape.Track.new(tape.Recipe { format: source.format, total: source.total, tags: kept.tags, extra: kept.parts, marks: kept.marks, padding: PADDING })?
+    let meter = ProgrammeMeter.new(source.format, source.whole(), ceiling)?
+    let reader = source.reader(data, source.whole())
+    while reader.next(source, data)? is .Some(block) {
+        let scaled = scale(block, gain.multiplier, source.format.bits)?
+        meter.add(scaled)
+        track.add(scaled)?
+        track.flush(file)?
+    }
+    let programme = meter.finish(false)
+    check_result(programme)?
+    track.close(file)?
+    programme
+}

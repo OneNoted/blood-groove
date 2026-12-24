@@ -13,3 +13,14 @@ pub fn Fault.message(fault: Fault) -> str {
         .Damaged { flaw, at } => "${flaw.message()} in the frame at byte $at",
     }
 }
+
+pub fn decode<T: std.Json>(text: str, what: str) -> T fails { Fault } {
+    let decoded = try std.json.decode<T>(text)
+    match move decoded {
+        .Ok(value) => value,
+        .Err(bad) => {
+            let place = if bad.field is .Some(field) { "'$field'" } else { "byte ${bad.at}" }
+            fail .Refused("$what: expected ${bad.expected} at $place")
+        },
+    }
+}

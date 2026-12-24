@@ -1,0 +1,27 @@
+namespace mixer
+
+@export("mixer_place")
+pub fn mixer_place(cuts: [mix.Cut], first: u64, count: u64, mut offsets: [u64]) -> u32 { place(cuts, first, count, mut offsets) }
+
+@export("mixer_render")
+pub fn mixer_render(cuts: [mix.Cut], offsets: [u64], first: u64, pcm: [i16], channels: u32, mut out: [i16]) -> bool {
+    render(cuts, offsets, first, pcm, channels, mut out)
+}
+
+@export("mixer_slice")
+pub fn mixer_slice(cuts: [mix.Cut], offsets: [u64], from: u64, to: u64, mut out: [mix.Cut]) -> u32 { slice(cuts, offsets, from, to, mut out) }
+
+@export("mixer_clip")
+pub fn mixer_clip(offsets: [u64], sample: u64) -> u32 { clip_at(offsets, sample) }
+
+@export("mixer_quiet")
+pub fn mixer_quiet(pcm: [i16], channels: u32, target: u64, from: u64, to: u64, before: bool) -> u32 {
+    if from > to { return NONE }
+    quiet(pcm, channels, target, sound.Span { start: from, end: to }, before)
+}
+
+@export("mixer_extremes")
+pub fn mixer_extremes(pcm: [i16], channels: u32, mut out: [i16]) -> bool { extremes(pcm, channels, mut out) }
+
+@export("mixer_explain")
+pub fn mixer_explain(code: u32, mut out: [u8]) -> u32 { explain(code, mut out) }

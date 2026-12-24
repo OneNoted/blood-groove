@@ -1,0 +1,62 @@
+namespace edit
+
+pub const STALE_TAGS: [str; 8] = [
+    "GROOVE_MONTAGE", "GROOVE_TRACKS", "GROOVE_SILENCE", "GROOVE_RESTORED", "CUESHEET", "REPLAYGAIN_", "R128_", meta.LAYOUT_TAG,
+]
+
+@derive(Copy, std.Json)
+pub struct Piece {
+    pub input: u64
+    pub start: u64
+    pub end: u64
+    pub output: u64
+}
+
+pub fn Piece.span(piece: Piece) -> sound.Span { sound.Span { start: piece.start, end: piece.end } }
+
+@derive(std.Json)
+pub struct Plan {
+    pub samples: u64 = 0
+    pub pieces: Vec<Piece> = []
+}
+
+pub fn Plan.push(mut plan: Plan, input: u64, span: sound.Span) fails { sound.Fault } {
+    if span.len() > sound.MAX_SAMPLES - plan.samples { fail .Refused("the pieces are longer than FLAC can count") }
+    plan.pieces.push(Piece { input, start: span.start, end: span.end, output: plan.samples })
+    plan.samples += span.len()
+}
+
+pub fn check_alike(sources: [tape.Source]) fails { sound.Fault } { for source in sources { source.check_like(sources[0])? } }
+
+pub fn copy_span(source: tape.Source, data: [u8], span: sound.Span, mut track: tape.Track, file: std.os.Fd) needs { std.sys.Fs } fails { sound.Fault, std.sys.IoError } {
+    match source.kind {
+        .Wave(_) => {
+            let reader = source.reader(data, span)
+            while reader.next(source, data)? is .Some(block) {
+                track.add(block)?
+                track.flush(file)?
+            }
+        },
+        .Flac(header) => {
+            let (frames, _) = tape.Frames.near(data, header, span.start)
+            while frames.sample < span.end {
+                let frame = frames.next(data, header)? ?? fail .Refused("the recording ends at sample ${frames.sample}")
+                let part = frame.span().meet(span) ?? continue
+                track.keep(data, frame, part)?
+                track.flush(file)?
+            }
+        },
+    }
+}
+
+pub struct Outcome {
+    pub reused: u64
+    pub rebuilt: u64
+}
+
+pub fn render(sources: [tape.Source], data: Vec<[u8]>, plan: Plan, file: std.os.Fd) -> Outcome needs { std.sys.Fs } fails { sound.Fault, std.sys.IoError } {
+    let track = tape.Track.new(tape.Recipe { format: sources[0].format, total: plan.samples, tags: sources[0].tags().without(STALE_TAGS) })?
+    for piece in plan.pieces { copy_span(sources[piece.input], data[piece.input], piece.span(), mut track, file)? }
+    track.close(file)?
+    Outcome { reused: track.reused, rebuilt: track.rebuilt }
+}

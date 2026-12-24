@@ -1,0 +1,115 @@
+namespace mix
+
+const VERSION: u64 = 1
+const MOST_SOURCE: u64 = 16_000_000
+const LONGEST_TITLE: u64 = 240
+pub const LONGEST_LIST: u64 = 1_048_576
+const MONTAGE_TAG: str = "GROOVE_MONTAGE"
+
+@derive(std.Json)
+pub struct Montage {
+    pub version: u64 = VERSION
+    pub title: str
+    pub rate: u64
+    pub samples: u64
+    pub r#region: sound.Span
+    pub cuts: Vec<Cut>
+}
+
+pub struct Plan {
+    pub montage: Montage
+    pub offsets: Vec<u64>
+    pub total: u64
+}
+
+pub fn Montage.parse(text: str) -> Montage fails { sound.Fault } { sound.decode<Montage>(text, "the edit list")? }
+
+pub fn Montage.plan(montage: Montage, format: sound.Format, samples: u64) -> Plan fails { sound.Fault } {
+    if montage.version != VERSION { fail .Refused("the edit list has version ${montage.version}, Groove reads $VERSION") }
+    if montage.title.trim().is_empty() || montage.title.len() > LONGEST_TITLE || meta.printable(montage.title) != montage.title {
+        fail .Refused("an edit list needs a title of one line and up to $LONGEST_TITLE bytes")
+    }
+    if montage.rate != format.rate || montage.samples != samples {
+        fail .Refused("the edit list is for ${montage.samples} samples at ${montage.rate} Hz, the recording has $samples at ${format.rate} Hz")
+    }
+    let span = montage.r#region
+    if span.start >= span.end || span.end > samples { fail .Refused("the region of the edit list lies outside the recording") }
+    if span.len() * format.channels > MOST_SOURCE { fail .Refused("the region has more than $MOST_SOURCE samples in all channels") }
+    if montage.cuts.is_empty() { fail .Refused("the edit list has no clips") }
+    let offsets = Vec.filled(montage.cuts.len() + 1, 0u64)
+    let total = try { place(montage.cuts, span, mut offsets)? } catch {
+        Misfit { clip, issue } => fail .Refused("clip ${clip + 1}: ${issue.message()}"),
+    }
+    offsets.truncate(montage.cuts.len())
+    Plan { montage: montage.clone(), offsets, total }
+}
+
+pub fn Plan.slice(plan: Plan, span: sound.Span) -> Montage fails { sound.Fault } {
+    let montage = plan.montage.clone()
+    montage.cuts = []
+    for clip in 0..plan.offsets.len() {
+        let part = try { plan.montage.cuts[clip].part(plan.offsets[clip], span)? } catch {
+            issue => fail .Refused("clip ${clip + 1}: ${issue.message()}"),
+        }
+        if part is .Some(cut) { montage.cuts.push(cut) }
+    }
+    montage
+}
+
+pub fn Plan.block(plan: Plan, cache: sound.Block, span: sound.Span) -> sound.Block {
+    sound.Block { planes: [plan.channel(plane, span) for plane in cache.planes] }
+}
+
+fn Plan.channel(plan: Plan, samples: [i64], span: sound.Span) -> Vec<i64> {
+    let origin = plan.montage.r#region.start
+    let out = Vec.with_capacity<i64>(span.len())
+    let clip: u64 = 0
+    for at in span.start..span.end {
+        while clip + 1 < plan.offsets.len() && plan.offsets[clip + 1] <= at { clip += 1 }
+        let cut = plan.montage.cuts[clip]
+        let local = at - plan.offsets[clip]
+        let new = samples[cut.source(local) - origin]
+        if local >= cut.join {
+            out.push(blend(cut, cut, local, 0, new))
+        } else {
+            let previous = plan.montage.cuts[clip - 1]
+            out.push(blend(previous, cut, local, samples[previous.source(previous.len() - cut.join + local) - origin], new))
+        }
+    }
+    out
+}
+
+pub fn Plan.tags(plan: Plan, source: meta.Tags) -> meta.Tags {
+    let tags = source.without(["TITLE", "TRACKNUMBER", "TRACKTOTAL", "TOTALTRACKS", "ISRC", MONTAGE_TAG])
+    tags.add("TITLE", plan.montage.title)
+    tags.add(MONTAGE_TAG, std.json.encode(plan.montage))
+    tags
+}
+
+pub fn Montage.of(source: tape.Source) -> Montage fails { sound.Fault } {
+    let text = source.header()?.tags.only(MONTAGE_TAG)? ?? fail .Refused("the recording does not carry an edit list")
+    if text.len() > LONGEST_LIST { fail .Refused("the edit list is longer than $LONGEST_LIST bytes") }
+    let montage = Montage.parse(text)?
+    if montage.samples > sound.MAX_SAMPLES || montage.plan(source.format, montage.samples)?.total != source.total {
+        fail .Refused("the stored edit list does not match the recording")
+    }
+    montage
+}
+
+pub fn render(source: tape.Source, data: [u8], plan: Plan, file: std.os.Fd) needs { std.sys.Fs } fails { sound.Fault, std.sys.IoError } {
+    let reader = source.reader(data, plan.montage.r#region)
+    let cache = sound.Block { planes: [] }
+    while reader.next(source, data)? is .Some(block) { cache.append(block) }
+    let track = tape.Track.new(tape.Recipe {
+        format: source.format,
+        total: plan.total,
+        tags: plan.tags(source.tags().without(edit.STALE_TAGS)),
+        marks: plan.offsets.clone(),
+    })?
+    let whole = sound.Span { start: 0, end: plan.total }
+    while track.written() < plan.total {
+        track.add(plan.block(cache, whole.steps(track.written(), 4096)))?
+        track.flush(file)?
+    }
+    track.close(file)?
+}

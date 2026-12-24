@@ -1,12 +1,5 @@
 namespace tape
 
-pub fn whole_file(mut track: Track) -> std.bytes.Bytes fails { sound.Fault } {
-    let header = track.finish()?
-    let out = track.bytes.clone()
-    out.copy_from_slice(0, header, 0, header.len())
-    out
-}
-
 pub fn flac_file(block: sound.Block, move recipe: Recipe) -> std.bytes.Bytes fails { sound.Fault } {
     let step = recipe.block ?? 4096
     let track = Track.new(recipe)?
@@ -14,7 +7,7 @@ pub fn flac_file(block: sound.Block, move recipe: Recipe) -> std.bytes.Bytes fai
         let start = i * step
         track.add(block.part(sound.Span { start, end: std.num.min(start + step, block.len()) }))?
     }
-    whole_file(mut track)?
+    track.whole()?
 }
 
 pub fn stereo() -> sound.Format fails { sound.Fault } { sound.Format.new(8000, 2, 16, .None)? }
@@ -79,7 +72,7 @@ test "short pieces wait until FLAC can store them" {
         track.add(block.part(sound.Span { start, end }))?
         assert track.written() == end
     }
-    let data = whole_file(mut track)?
+    let data = track.whole()?
     let header = meta.Header.read(data)?
     let frames = Frames.first(header)
     let counts: Vec<u64> = []
@@ -97,7 +90,7 @@ test "whole frames move unchanged, parts are coded again" {
         let part = frame.span().meet(sound.Span { start: 250, end: 1018 }) ?? continue
         track.keep(data, frame, part)?
     }
-    let cut = whole_file(mut track)?
+    let cut = track.whole()?
     assert track.reused == 1 && track.rebuilt == 2 && read_all(cut, .None)?.planes == block.part(sound.Span { start: 250, end: 1018 }).planes
     let info = meta.Header.read(cut)?.info
     assert info.min_block >= 16 && info.min_block < info.max_block
@@ -123,7 +116,7 @@ test "silence fills any length" {
         let track = Track.new(Recipe { format: stereo()?, total: count + 5 })?
         track.add(ramp(5))?
         track.add_silence(count)?
-        let all = read_all(whole_file(mut track)?, .None)?
+        let all = read_all(track.whole()?, .None)?
         assert all.len() == count + 5 && all.planes[0][5..].all { value => value == 0 } && all.planes[0][4] == 4
     }
 }

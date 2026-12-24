@@ -166,3 +166,10 @@ pub fn Track.finish(mut track: Track) -> std.bytes.Bytes fails { sound.Fault } {
     if header.len() != track.room { fail .Refused("the metadata does not fit the room kept for it") }
     header
 }
+
+pub fn Track.whole(mut track: Track) -> std.bytes.Bytes fails { sound.Fault } {
+    let header = track.finish()?
+    let file = std.mem.replace(mut track.bytes, std.bytes.Bytes.new())
+    file.copy_from_slice(0, header, 0, header.len())
+    file
+}

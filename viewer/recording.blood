@@ -41,6 +41,7 @@ struct Checks {
     loudness: Option<level.LoudnessMeter>
     meter: level.Meter
     used: i64 = 0
+    samples: u64 = 0
 }
 
 fn Checks.new(source: tape.Source) -> Checks {
@@ -53,6 +54,7 @@ fn Checks.add(mut checks: Checks, block: sound.Block, format: sound.Format) {
     sound.interleave(mut pcm, block, format.sample_bytes(), 0, 0)
     checks.md5.add(pcm)
     checks.meter.add(block)
+    checks.samples += block.len()
     let loudness = checks.loudness.take() ?? return
     loudness.add(block)
     checks.loudness = .Some(loudness)
@@ -143,12 +145,11 @@ pub fn Recording.can_look(mut recording: Recording, data: [u8], span: sound.Span
 pub fn Recording.report(recording: Recording) -> Report {
     let format = recording.source.format
     let checks = recording.checks
-    let samples = if recording.places.len() > 0 { recording.places[recording.places.len() - 1].frames.sample + recording.places[recording.places.len() - 1].count } else { recording.source.total }
     let digest: Option<bool> = .None
     if recording.fault.is_none() && recording.source.kind is .Flac(header) && header.info.digest is .Some(wanted) { digest = .Some(std.bytes.eq(wanted, checks.md5.digest())) }
     let unused = if checks.used == 0 { format.bits } else { std.num.min(checks.used.to_u64().trailing_zeros(), format.bits) }
     Report {
-        samples,
+        samples: checks.samples,
         used_bits: format.bits - unused,
         digest,
         loudness: if checks.loudness is .Some(meter) { meter.finish(false).integrated.lufs } else { .None },
@@ -203,7 +204,5 @@ pub fn save(source: tape.Source, data: [u8], span: sound.Span, wrapping: Wrappin
     }
     let track = tape.Track.new(tape.Recipe { format: source.format, total: span.len(), tags: source.tags().without(edit.STALE_TAGS) })?
     edit.copy_span(source, data, span, mut track) { _ => }?
-    let bytes = track.finish()?
-    bytes.push_bytes(track.bytes)
-    Saved { bytes, outcome: edit.Outcome { reused: track.reused, rebuilt: track.rebuilt } }
+    Saved { bytes: track.whole()?, outcome: edit.Outcome { reused: track.reused, rebuilt: track.rebuilt } }
 }

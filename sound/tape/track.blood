@@ -1,0 +1,167 @@
+namespace tape
+
+const SILENCE_STEP: u64 = 16384
+const SECONDS_BETWEEN_POINTS: u64 = 10
+
+pub struct Recipe {
+    pub format: sound.Format
+    pub total: u64
+    pub tags: meta.Tags = meta.Tags {}
+    pub extra: Vec<meta.Part> = []
+    pub marks: Vec<u64> = []
+    pub interval: Option<u64> = .None
+    pub block: Option<u64> = .None
+    pub padding: u64 = 0
+    pub settings: codec.Settings = codec.Settings {}
+}
+
+struct Extent {
+    least: u64 = std.u64.MAX
+    most: u64 = 0
+}
+
+fn Extent.add(mut extent: Extent, value: u64) {
+    extent.least = std.num.min(extent.least, value)
+    extent.most = std.num.max(extent.most, value)
+}
+
+pub struct Track {
+    recipe: Recipe
+    interval: u64
+    room: u64
+    pub samples: u64 = 0
+    pub reused: u64 = 0
+    pub rebuilt: u64 = 0
+    pub bytes: std.bytes.Bytes
+    points: Vec<meta.SeekPoint> = []
+    offset: u64 = 0
+    mark: u64 = 0
+    due: u64 = 0
+    inner_blocks: Extent = Extent {}
+    blocks: Extent = Extent {}
+    frames: Extent = Extent {}
+    last: Option<u64> = .None
+    edge: sound.Block = sound.Block { planes: [] }
+    md5: codec.Md5 = codec.Md5 {}
+}
+
+pub fn Track.new(move recipe: Recipe) -> Track fails { sound.Fault } {
+    if recipe.total == 0 { fail .Refused("there is no audio to write") }
+    if recipe.total > sound.MAX_SAMPLES { fail .Refused("${recipe.total} samples are more than FLAC can count") }
+    let block = recipe.block ?? codec.MAX_BLOCK
+    if block < codec.MIN_BLOCK || block > codec.MAX_BLOCK { fail .Refused("a block has ${codec.MIN_BLOCK} to ${codec.MAX_BLOCK} samples, not $block") }
+    let interval = recipe.interval ?? recipe.format.rate * SECONDS_BETWEEN_POINTS
+    let points = recipe.marks.len() + (if interval == 0 { 0 } else { (recipe.total - 1) / interval + 1 })
+    if points > meta.MOST_POINTS { fail .Refused("$points seek points are too many, use a longer interval") }
+    recipe.tags.vendor = meta.VENDOR
+    recipe.tags.set_speakers(recipe.format)
+    let room = meta.parts_size(recipe.extra) + 4 + codec.STREAMINFO_BYTES + 4 + recipe.tags.write().len()
+    if points > 0 { room += 4 + points * meta.POINT_BYTES }
+    if recipe.padding > 0 { room += 4 + recipe.padding }
+    let bytes = std.bytes.Bytes.new()
+    bytes.resize(room, 0)
+    Track { recipe, interval, room, bytes }
+}
+
+fn Track.mark_frame(mut track: Track, count: u64, size: u64) fails { sound.Fault } {
+    if size > codec.MAX_FRAME { fail .Refused("a frame of $size bytes is larger than FLAC allows") }
+    let start = track.samples
+    let end = start + count
+    if end > track.recipe.total { fail .Refused("the audio is longer than the ${track.recipe.total} samples planned") }
+    let marked = false
+    while track.mark < track.recipe.marks.len() && track.recipe.marks[track.mark] < end {
+        track.mark += 1
+        marked = true
+    }
+    if marked || (track.interval > 0 && track.due < end) {
+        track.points.push(meta.SeekPoint { sample: start, offset: track.offset, count })
+        if track.interval > 0 { track.due = ((end - 1) / track.interval + 1) * track.interval }
+    }
+    if track.last is .Some(last) { track.inner_blocks.add(last) }
+    track.blocks.add(count)
+    track.frames.add(size)
+    track.last = .Some(count)
+    track.samples = end
+    track.offset += size
+}
+
+fn Track.hash(mut track: Track, block: sound.Block) {
+    let bytes = std.bytes.Bytes.new()
+    sound.interleave(mut bytes, block, track.recipe.format.sample_bytes(), 0, 0)
+    track.md5.add(bytes)
+}
+
+fn Track.encode(mut track: Track, block: sound.Block) fails { sound.Fault } {
+    let count = track.reused + track.rebuilt
+    let (numbering, number): (codec.Numbering, u64) = if track.recipe.block.is_some() { (.Frames, count) } else { (.Samples, track.samples) }
+    let frame = codec.encode(block, track.recipe.format, numbering, number, track.recipe.settings)?
+    track.mark_frame(block.len(), frame.len())?
+    track.bytes.push_bytes(frame)
+    track.hash(block)
+    track.rebuilt += 1
+}
+
+pub fn Track.written(track: Track) -> u64 { track.samples + track.edge.len() }
+
+pub fn Track.add(mut track: Track, move block: sound.Block) fails { sound.Fault } {
+    let whole = std.mem.replace(mut track.edge, sound.Block { planes: [] })
+    whole.append(block)
+    let count = whole.len()
+    if count < codec.MIN_BLOCK {
+        track.edge = whole
+    } else if count <= codec.MAX_BLOCK {
+        track.encode(whole)?
+    } else {
+        track.encode(whole.part(sound.Span { start: 0, end: count / 2 }))?
+        track.encode(whole.part(sound.Span { start: count / 2, end: count }))?
+    }
+}
+
+pub fn Track.keep(mut track: Track, data: [u8], move frame: codec.Frame, part: sound.Span) fails { sound.Fault } {
+    let whole = part == frame.span() && track.edge.len() == 0 && part.len() >= codec.MIN_BLOCK && track.recipe.block.is_none()
+    if !whole {
+        track.add(frame.block.part(part.from(frame.start)))?
+        return
+    }
+    let moved = codec.renumber(data, frame, track.recipe.format, track.samples)
+    track.mark_frame(part.len(), moved.len())?
+    track.bytes.push_bytes(moved)
+    track.hash(frame.block)
+    track.reused += 1
+}
+
+pub fn Track.add_silence(mut track: Track, count: u64) fails { sound.Fault } {
+    let left = count
+    while left > 0 {
+        let step = std.num.min(left, SILENCE_STEP)
+        track.add(sound.Block.silence(track.recipe.format.channels, step))?
+        left -= step
+    }
+}
+
+pub fn Track.finish(mut track: Track) -> std.bytes.Bytes fails { sound.Fault } {
+    if track.edge.len() > 0 {
+        let edge = std.mem.replace(mut track.edge, sound.Block { planes: [] })
+        track.encode(edge)?
+    }
+    if track.samples != track.recipe.total { fail .Refused("the audio has ${track.samples} samples instead of ${track.recipe.total}") }
+    if track.mark != track.recipe.marks.len() { fail .Refused("a cue lies beyond the end of the audio") }
+    let largest = track.recipe.block ?? std.num.max(track.blocks.most, codec.MIN_BLOCK + 1)
+    let smallest = track.recipe.block ?? (if track.inner_blocks.least < largest { track.inner_blocks.least } else { codec.MIN_BLOCK })
+    let info = codec.StreamInfo {
+        format: track.recipe.format,
+        min_block: smallest,
+        max_block: largest,
+        min_frame: track.frames.least,
+        max_frame: track.frames.most,
+        total: .Some(track.samples),
+        digest: .Some(track.md5.digest()),
+    }
+    let parts: Vec<meta.Part> = [meta.Part { kind: .StreamInfo, body: info.write() }]
+    if !track.points.is_empty() { parts.push(meta.Part { kind: .SeekTable, body: meta.write_points(track.points) }) }
+    parts.push(meta.Part.tags(track.recipe.tags))
+    for part in track.recipe.extra { parts.push(part.clone()) }
+    let header = meta.write_parts(parts, track.room)?
+    if header.len() != track.room { fail .Refused("the metadata does not fit the room kept for it") }
+    header
+}

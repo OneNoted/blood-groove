@@ -1,0 +1,87 @@
+namespace wav
+
+fn small_file() -> Vec<u8> {
+    [
+        82, 73, 70, 70, 52, 0, 0, 0, 87, 65, 86, 69,
+        74, 85, 78, 75, 3, 0, 0, 0, 1, 2, 3, 0,
+        102, 109, 116, 32, 16, 0, 0, 0, 1, 0, 1, 0,
+        64, 31, 0, 0, 64, 31, 0, 0, 1, 0, 8, 0,
+        100, 97, 116, 97, 3, 0, 0, 0, 0, 128, 255, 0,
+    ]
+}
+
+pub fn file(block: sound.Block, format: sound.Format) -> std.bytes.Bytes fails { sound.Fault } {
+    let out = header(format, block.len())?
+    push_block(mut out, block, format)
+    finish(mut out, format, block.len())
+    out
+}
+
+test "unknown chunks of odd length keep the samples aligned" {
+    let data = small_file()
+    let wave = Wave.read(data)?
+    assert wave.format == sound.Format.new(8000, 1, 8, .None)? && wave.at == 56 && wave.total == 3 && wave.container == 1
+    assert wave.block(data, sound.Span { start: 0, end: 3 })?.planes[0] == [-128, 0, 127]
+}
+
+test "impossible sizes, second formats and missing chunks are refused" {
+    for at in [0u64, 4, 8, 16, 28, 32, 34, 40, 44, 46, 52] {
+        let data = small_file()
+        data[at] = 255
+        assert (try Wave.read(data)) is .Err(_)
+    }
+    for (from, to) in [(24u64, 48u64), (48, 60)] {
+        let twice = small_file()
+        twice.push_bytes(small_file()[from..to])
+        twice[4] = (twice.len() - 8).to_u8()
+        assert (try Wave.read(twice)) is .Err(.Broken { .. })
+    }
+    let bare = small_file()[..48].to_vec()
+    bare[4] = 40
+    assert (try Wave.read(bare)) is .Err(.Refused(_)) && (try Wave.read([])) is .Err(_)
+}
+
+test "a stream of unknown length ends with the file" {
+    let data = small_file()
+    for at in [4u64, 5, 6, 7, 52, 53, 54, 55] { data[at] = 255 }
+    data.truncate(59)
+    assert Wave.read(data)?.total == 3
+}
+
+test "floating-point and compressed files are named as such" {
+    for (code, word) in [(3u8, "floating-point"), (85, "compressed")] {
+        let data = small_file()
+        data[32] = code
+        assert (try Wave.read(data)) is .Err(.Refused(why)) && why.contains(word)
+    }
+}
+
+test "twenty bits live in a 24-bit container" {
+    let format = sound.Format.new(48000, 1, 20, .None)?
+    let data = file(sound.Block { planes: [[-524288, 1, 524287]] }, format)?
+    let wave = Wave.read(data)?
+    assert wave.format == format && wave.container == 3 && wave.at == 68
+    data.set(68, 1)
+    assert (try wave.block(data, sound.Span { start: 0, end: 1 })) is .Err(.Broken { .. })
+}
+
+test "every depth and channel count survives a round trip" {
+    for bits in 4..33u64 {
+        let format = sound.Format.new(48000, 1 + bits % 8, bits, .None)?
+        let loud = 1i64 << (bits - 1).to_i64()
+        let block = sound.Block { planes: [[-loud, channel.to_i64() - 1, loud - 1] for channel in 0..format.channels] }
+        let data = file(block, format)?
+        let wave = Wave.read(data)?
+        assert wave.format == format && data.len() % 2 == 0 && wave.block(data, sound.Span { start: 0, end: 3 })?.planes == block.planes
+        assert wave.block(data, sound.Span { start: 1, end: 2 })?.len() == 1
+    }
+}
+
+test "headers name unusual speakers and refuse more than 4 GiB" {
+    let format = sound.Format.new(96000, 6, 24, .Some(0x60f))?
+    let data = file(sound.Block.silence(6, 1), format)?
+    assert Wave.read(data)?.format.speakers == 0x60f
+    let stereo = sound.Format.new(48000, 2, 16, .None)?
+    assert std.bytes.load_u32_le(header(stereo, 100000000)?, 40) == 400000000
+    assert (try header(sound.Format.new(48000, 8, 32, .None)?, 134217728)) is .Err(.Refused(_))
+}

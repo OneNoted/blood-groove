@@ -1,0 +1,138 @@
+namespace wav
+
+const PCM: u16 = 1
+const FLOAT: u16 = 3
+const EXTENSIBLE: u16 = 0xfffe
+const GUID_TAIL: [u8; 14] = [0, 0, 0, 0, 16, 0, 128, 0, 0, 170, 0, 56, 155, 113]
+const UNKNOWN_SIZE: u64 = 0xffff_ffff
+const LARGEST_FILE: u64 = 0xffff_ffff
+
+pub struct Wave {
+    pub format: sound.Format
+    pub container: u64
+    pub at: u64
+    pub total: u64
+}
+
+pub fn is_wave(data: [u8]) -> bool { data.len() >= 12 && data.starts_with("RIFF") && data[8..12].eq("WAVE") }
+
+pub fn Wave.frame_bytes(wave: Wave) -> u64 { wave.container * wave.format.channels }
+
+fn read_format(body: [u8]) -> Wave fails { sound.Fault } {
+    if body.len() < 16 { fail .Refused("the WAVE format is truncated") }
+    let code = std.bytes.load_u16_le(body, 0)
+    let channels = std.bytes.load_u16_le(body, 2).to_u64()
+    let rate = std.bytes.load_u32_le(body, 4).to_u64()
+    let stride = std.bytes.load_u16_le(body, 12).to_u64()
+    let width = std.bytes.load_u16_le(body, 14).to_u64()
+    let bits = width
+    let speakers: Option<u64> = .None
+    let subtype = code
+    if code == EXTENSIBLE {
+        if body.len() < 40 || !std.bytes.eq(body[26..40], GUID_TAIL) { fail .Refused("the WAVE file has an unknown extensible format") }
+        subtype = std.bytes.load_u16_le(body, 24)
+        bits = std.bytes.load_u16_le(body, 18).to_u64()
+        let mask = std.bytes.load_u32_le(body, 20).to_u64()
+        speakers = if mask == 0 { .None } else { .Some(mask) }
+    }
+    if subtype == FLOAT { fail .Refused("the WAVE file holds floating-point samples, Groove needs integers") }
+    if subtype != PCM { fail .Refused("the WAVE file is compressed (format $subtype), Groove needs integer PCM") }
+    let format = sound.Format.new(rate, channels, bits, speakers)?
+    if width % 8 != 0 || width > 32 || bits > width { fail .Refused("$bits-bit samples do not fit in $width bits") }
+    if stride != channels * width / 8 || std.bytes.load_u32_le(body, 8) != stride * rate { fail .Refused("the WAVE format contradicts itself") }
+    Wave { format, container: width / 8, at: 0, total: 0 }
+}
+
+pub fn Wave.read(data: [u8]) -> Wave fails { sound.Fault } {
+    if !is_wave(data) { fail .Refused("this is not a WAVE file") }
+    let end = std.bytes.load_u32_le(data, 4).to_u64() + 8
+    if end == UNKNOWN_SIZE + 8 { end = data.len() }
+    if end > data.len() { fail .Broken { what: "the WAVE file is truncated", at: data.len() } }
+    let wave: Option<Wave> = .None
+    let samples: Option<sound.Span> = .None
+    let at: u64 = 12
+    while at + 8 <= end {
+        let kind = data[at..at + 4]
+        let body = at + 8
+        let size = std.bytes.load_u32_le(data, at + 4).to_u64()
+        if kind.eq("data") && size == UNKNOWN_SIZE { size = end - body }
+        if size > end - body { fail .Broken { what: "truncated WAVE chunk", at } }
+        if kind.eq("fmt ") {
+            if wave.is_some() { fail .Broken { what: "second WAVE format", at } }
+            wave = .Some(read_format(data[body..body + size])?)
+        } else if kind.eq("data") {
+            if samples.is_some() { fail .Broken { what: "second WAVE data chunk", at } }
+            samples = .Some(sound.Span { start: body, end: body + size })
+        }
+        at = body + size + size % 2
+    }
+    let found = wave ?? fail .Refused("the WAVE file has no format")
+    let span = samples ?? fail .Refused("the WAVE file has no samples")
+    if span.len() % found.frame_bytes() != 0 { fail .Refused("the WAVE file ends inside a sample") }
+    Wave { at: span.start, total: span.len() / found.frame_bytes(), ..found }
+}
+
+pub fn Wave.block(wave: Wave, data: [u8], span: sound.Span) -> sound.Block fails { sound.Fault } {
+    let block = sound.Block { planes: [] }
+    let width = wave.container
+    let unused = 64 - width * 8
+    let shift = (64 - wave.format.bits).to_i64()
+    let stride = wave.frame_bytes()
+    for channel in 0..wave.format.channels {
+        let plane = Vec.with_capacity<i64>(span.len())
+        let at = wave.at + span.start * stride + channel * width
+        for _ in span.start..span.end {
+            let raw: u64 = 0
+            for i in 0..width { raw |= data[at + i].to_u64() << (i * 8) }
+            if width == 1 { raw ^= 128 }
+            let high = (raw << unused).to_i64()
+            let value = high >> shift
+            if value << shift != high { fail .Broken { what: "sample with more bits than the format declares", at } }
+            plane.push(value)
+            at += stride
+        }
+        block.planes.push(plane)
+    }
+    block
+}
+
+fn is_plain(format: sound.Format) -> bool { format.channels <= 2 && format.bits % 8 == 0 && format.has_usual_speakers() }
+
+pub fn header(format: sound.Format, total: u64) -> std.bytes.Bytes fails { sound.Fault } {
+    let width = format.sample_bytes()
+    let stride = width * format.channels
+    let plain = is_plain(format)
+    let size = if plain { 16u64 } else { 40 }
+    let body = std.u64.saturating_mul(total, stride)
+    if body > LARGEST_FILE - 28 - size { fail .Refused("$total samples are more than a WAVE file can hold, 4 GiB") }
+    let out = std.bytes.Bytes.new()
+    out.push_str("RIFF")
+    out.push_u32_le((20 + size + body + body % 2).to_u32())
+    out.push_str("WAVEfmt ")
+    out.push_u32_le(size.to_u32())
+    out.push_u16_le(if plain { PCM } else { EXTENSIBLE })
+    out.push_u16_le(format.channels.to_u16())
+    out.push_u32_le(format.rate.to_u32())
+    out.push_u32_le((format.rate * stride).to_u32())
+    out.push_u16_le(stride.to_u16())
+    out.push_u16_le((width * 8).to_u16())
+    if !plain {
+        out.push_u16_le(22)
+        out.push_u16_le(format.bits.to_u16())
+        out.push_u32_le(format.speakers.to_u32())
+        out.push_u16_le(PCM)
+        out.push_bytes(GUID_TAIL)
+    }
+    out.push_str("data")
+    out.push_u32_le(body.to_u32())
+    out
+}
+
+pub fn push_block(mut out: std.bytes.Bytes, block: sound.Block, format: sound.Format) {
+    let width = format.sample_bytes()
+    sound.interleave(mut out, block, width, (width * 8 - format.bits).to_i64(), if width == 1 { 128 } else { 0 })
+}
+
+pub fn finish(mut out: std.bytes.Bytes, format: sound.Format, total: u64) {
+    if total * format.sample_bytes() * format.channels % 2 == 1 { out.push_byte(0) }
+}

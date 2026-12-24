@@ -1,0 +1,61 @@
+namespace meta
+
+pub const POINT_BYTES: u64 = 18
+pub const MOST_POINTS: u64 = 932_067
+
+@derive(Copy, Eq, std.Json)
+pub struct SeekPoint {
+    pub sample: u64
+    pub offset: u64
+    pub count: u64
+}
+
+pub struct SeekTable {
+    pub points: Vec<SeekPoint> = []
+    pub placeholders: u64 = 0
+}
+
+pub fn SeekTable.read(body: [u8]) -> SeekTable fails { sound.Fault } {
+    if body.len() % POINT_BYTES != 0 { fail .Refused("the seek table ends inside a point") }
+    let table = SeekTable {}
+    for i in 0..body.len() / POINT_BYTES {
+        let at = i * POINT_BYTES
+        let sample = std.bytes.load_u64_be(body, at)
+        if sample == std.u64.MAX {
+            table.placeholders += 1
+            continue
+        }
+        if table.placeholders > 0 || (i > 0 && table.points[i - 1].sample >= sample) { fail .Refused("the seek points are not in ascending order") }
+        table.points.push(SeekPoint {
+            sample,
+            offset: std.bytes.load_u64_be(body, at + 8),
+            count: std.bytes.load_u16_be(body, at + 16).to_u64(),
+        })
+    }
+    table
+}
+
+pub fn write_points(points: [SeekPoint]) -> std.bytes.Bytes {
+    let out = std.bytes.Bytes.with_capacity(points.len() * POINT_BYTES)
+    for point in points {
+        out.push_u64_be(point.sample)
+        out.push_u64_be(point.offset)
+        out.push_u16_be(point.count.to_u16())
+    }
+    out
+}
+
+pub fn SeekTable.index_from(table: SeekTable, sample: u64) -> u64 {
+    let low: u64 = 0
+    let high = table.points.len()
+    while low < high {
+        let middle = (low + high) / 2
+        if table.points[middle].sample < sample { low = middle + 1 } else { high = middle }
+    }
+    low
+}
+
+pub fn SeekTable.before(table: SeekTable, sample: u64) -> Option<SeekPoint> {
+    let next = table.index_from(sample + 1)
+    if next == 0 { .None } else { .Some(table.points[next - 1]) }
+}

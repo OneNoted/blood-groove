@@ -1,0 +1,128 @@
+namespace cue
+
+const SECTORS: u64 = 75
+const LONGEST_TEXT: u64 = 4_194_304
+
+pub fn two_digits(value: u64) -> str {
+    let text = ""
+    text.push_u64_pad_start(value, 2, std.text.Char('0'))
+    text
+}
+
+fn stamp(sample: u64, cd: bool) -> str {
+    if !cd { return "$sample" }
+    let sectors = sample / SECTOR
+    "${two_digits(sectors / (60 * SECTORS))}:${two_digits(sectors / SECTORS % 60)}:${two_digits(sectors % SECTORS)}"
+}
+
+fn parse_stamp(text: str) -> Option<u64> {
+    if !text.contains(":") { return sound.parse_number(text, sound.MAX_SAMPLES) }
+    let fields = text.split(":")
+    if fields.len() != 3 { return .None }
+    let minutes = sound.parse_number(fields[0], sound.MAX_SAMPLES / SECTOR / SECTORS / 60)?
+    let seconds = sound.parse_number(fields[1], 59)?
+    let sectors = sound.parse_number(fields[2], SECTORS - 1)?
+    .Some(((minutes * 60 + seconds) * SECTORS + sectors) * SECTOR)
+}
+
+pub fn Sheet.text(sheet: Sheet) -> str fails { sound.Fault } {
+    sheet.check()?
+    let out = std.text.Builder.new()
+    if sheet.catalog is .Some(catalog) { out.push_line("CATALOG $catalog") }
+    out.push_line("FILE \"album.flac\" FLAC")
+    let last = sheet.tracks.len() - 1
+    for track in sheet.tracks.view_of()[..last] {
+        out.push_line("  TRACK ${two_digits(track.number)} ${if track.data { "DATA" } else { "AUDIO" }}")
+        if track.pre { out.push_line("    FLAGS PRE") }
+        if track.isrc is .Some(isrc) { out.push_line("    ISRC $isrc") }
+        for index in track.indices {
+            if track.offset > sound.MAX_SAMPLES || index.offset > sound.MAX_SAMPLES - track.offset { fail .Refused("an index lies beyond what FLAC can count") }
+            out.push_line("    INDEX ${two_digits(index.number)} ${stamp(track.offset + index.offset, sheet.cd)}")
+        }
+    }
+    out.push_line("REM FLAC__lead-in ${sheet.lead_in}")
+    out.push_line("REM FLAC__lead-out ${sheet.tracks[last].number} ${sheet.tracks[last].offset}")
+    out.finish()
+}
+
+struct Parser {
+    sheet: Sheet = Sheet {}
+    named_file: bool = false
+    clock: Option<bool> = .None
+    lead_in: Option<u64> = .None
+    lead_out: Option<Track> = .None
+}
+
+fn Parser.remark(mut parser: Parser, words: Vec<str>) -> Option<()> {
+    if words.len() < 2 { return .Some(()) }
+    match std.text.ascii_lower_str(words[1]) {
+        "flac__lead-in" => {
+            if words.len() != 3 || parser.lead_in.is_some() { return .None }
+            parser.lead_in = .Some(sound.parse_number(words[2], sound.MAX_SAMPLES)?)
+        },
+        "flac__lead-out" => {
+            if words.len() != 4 || parser.lead_out.is_some() { return .None }
+            parser.lead_out = .Some(Track { number: sound.parse_number(words[2], 255)?, offset: sound.parse_number(words[3], sound.MAX_SAMPLES)? })
+        },
+        _ => {},
+    }
+    .Some(())
+}
+
+fn Parser.index(mut parser: Parser, words: Vec<str>) -> Option<()> {
+    let clock = words[2].contains(":")
+    if (parser.clock ?? clock) != clock { return .None }
+    parser.clock = .Some(clock)
+    let sample = parse_stamp(words[2])?
+    let number = sound.parse_number(words[1], 255)?
+    let track = parser.sheet.tracks.len()
+    if track == 0 { return .None }
+    if parser.sheet.tracks[track - 1].indices.is_empty() { parser.sheet.tracks[track - 1].offset = sample }
+    let origin = parser.sheet.tracks[track - 1].offset
+    if sample < origin { return .None }
+    parser.sheet.tracks[track - 1].indices.push(Index { number, offset: sample - origin })
+    .Some(())
+}
+
+fn Parser.line(mut parser: Parser, words: Vec<str>) -> Option<()> fails { sound.Fault } {
+    let count = parser.sheet.tracks.len()
+    match std.text.ascii_lower_str(words[0]) {
+        "rem" => parser.remark(words)?,
+        "file" if words.len() >= 3 && !parser.named_file && count == 0 => parser.named_file = true,
+        "catalog" if words.len() == 2 && parser.sheet.catalog.is_none() => parser.sheet.catalog = .Some(words[1].clone()),
+        "track" if words.len() == 3 => {
+            let kind = std.text.ascii_lower_str(words[2])
+            if kind != "audio" && kind != "data" && kind != "mode1/2352" { return .None }
+            parser.sheet.tracks.push(Track { number: sound.parse_number(words[1], 254)?, offset: 0, data: kind != "audio" })
+        },
+        "flags" if words.len() == 2 && count > 0 && std.text.eq_ignore_ascii_case(words[1], "PRE") => parser.sheet.tracks[count - 1].pre = true,
+        "isrc" if words.len() == 2 && count > 0 && parser.sheet.tracks[count - 1].isrc.is_none() => {
+            check_isrc(words[1])?
+            parser.sheet.tracks[count - 1].isrc = .Some(words[1].clone())
+        },
+        "index" if words.len() == 3 => parser.index(words)?,
+        _ => return .None,
+    }
+    .Some(())
+}
+
+pub fn Sheet.parse(text: str, format: sound.Format, total: u64) -> Sheet fails { sound.Fault } {
+    if text.len() > LONGEST_TEXT { fail .Refused("the cue sheet is longer than $LONGEST_TEXT bytes") }
+    let parser = Parser {}
+    let lines = text.lines()
+    for i in 0..lines.len() {
+        let words = lines[i].split_whitespace()
+        if words.is_empty() { continue }
+        let found = try { parser.line(words)? } catch {
+            sound.Fault.Refused(why) => fail .Refused("line ${i + 1} of the cue sheet: $why"),
+            _ => ?,
+        }
+        if found.is_none() { fail .Refused("line ${i + 1} of the cue sheet is not one Groove can keep: ${meta.printable(lines[i].trim())}") }
+    }
+    let Parser { sheet, clock, lead_in, lead_out, .. } = move parser
+    sheet.cd = clock ?? false
+    sheet.lead_in = lead_in ?? (if sheet.cd { CD_LEAD_IN } else { 0 })
+    sheet.tracks.push(lead_out ?? Track.lead_out(sheet.cd, total))
+    let _ = sheet.pieces(format, total, .Next)?
+    sheet
+}

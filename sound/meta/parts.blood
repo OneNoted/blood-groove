@@ -1,0 +1,78 @@
+namespace meta
+
+@derive(Copy, Eq)
+pub enum Padding {
+    Auto
+    Keep
+    Bytes(u64)
+}
+
+impl cli.Value for Padding {
+    fn kind() -> cli.Kind { .One }
+    fn choices() -> Vec<str> { [] }
+    fn read(move texts: Vec<str>) -> Padding fails { cli.ValueError } {
+        let text = texts[texts.len() - 1].clone()
+        if text == "auto" { return .Auto }
+        if text == "keep" { return .Keep }
+        .Bytes(sound.parse_number(text, LARGEST_BODY) ?? fail cli.ValueError { text, expected: "auto, keep or a number of bytes" })
+    }
+}
+
+pub struct Part {
+    pub kind: Kind
+    pub body: std.bytes.Bytes
+}
+
+pub fn Part.tags(tags: Tags) -> Part { Part { kind: .Tags, body: tags.write() } }
+
+pub fn Header.parts(header: Header, data: [u8]) -> Vec<Part> {
+    [Part { kind: section.kind, body: std.bytes.Bytes.from_vec(section.body(data).to_vec()) } for section in header.sections]
+}
+
+pub fn replace_part(mut parts: Vec<Part>, move part: Part) {
+    if parts.find_index({ old => old.kind == part.kind }) is .Some(i) { parts[i] = part } else { parts.push(part) }
+}
+
+pub fn drop_parts(mut parts: Vec<Part>, kind: Kind) { parts.retain { part => part.kind != kind } }
+
+pub fn parts_size(parts: [Part]) -> u64 {
+    let size = MAGIC.len()
+    for part in parts { size += 4 + part.body.len() }
+    size
+}
+
+fn push_section(mut out: std.bytes.Bytes, kind: Kind, size: u64) {
+    out.push_byte(kind.code().to_u8())
+    out.push_u24_be(size.to_u32())
+}
+
+pub fn write_parts(parts: [Part], room: u64) -> std.bytes.Bytes fails { sound.Fault } {
+    let out = std.bytes.Bytes.new()
+    out.push_str(MAGIC)
+    let last: u64 = 0
+    for part in parts {
+        if part.body.len() > LARGEST_BODY { fail .Refused("a ${part.kind.name()} block of ${part.body.len()} bytes is larger than FLAC allows") }
+        last = out.len()
+        push_section(mut out, part.kind, part.body.len())
+        out.push_bytes(part.body)
+    }
+    while out.len() + 4 <= room {
+        last = out.len()
+        let left = room - out.len() - 4
+        let size = if left <= LARGEST_BODY { left } else { std.num.min(LARGEST_BODY, left - 4) }
+        push_section(mut out, .Padding, size)
+        out.resize(out.len() + size, 0)
+    }
+    out.set(last, out.byte(last) | 128)
+    out
+}
+
+pub fn revise(header: Header, move parts: Vec<Part>, padding: Padding) -> std.bytes.Bytes fails { sound.Fault } {
+    if padding == .Keep { return write_parts(parts, 0)? }
+    drop_parts(mut parts, .Padding)
+    match padding {
+        .Bytes(0) => write_parts(parts, 0)?,
+        .Bytes(size) => write_parts(parts, parts_size(parts) + 4 + size)?,
+        _ => write_parts(parts, header.audio)?,
+    }
+}

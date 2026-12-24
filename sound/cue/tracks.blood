@@ -1,0 +1,61 @@
+namespace cue
+
+@derive(Copy, Eq, std.Json, cli.Value)
+@std.Json(rename_all: "kebab-case")
+pub enum Gaps { Next, Previous, Omit }
+
+@derive(std.Json)
+pub struct Piece {
+    pub number: u64
+    pub offset: u64
+    pub program: u64
+    pub range: sound.Span
+    @std.Json(omit_empty: true)
+    pub isrc: Option<str>
+    pub data: bool
+    pub pre: bool
+}
+
+pub fn Track.program(track: Track, stop: u64) -> u64 fails { sound.Fault } {
+    let number = track.number
+    if track.offset >= stop { fail .Refused("track $number does not start before the next one") }
+    let length = stop - track.offset
+    let program: Option<u64> = .None
+    for i in 0..track.indices.len() {
+        let index = track.indices[i]
+        let ordered = if i == 0 { index.offset == 0 } else { index.offset > track.indices[i - 1].offset }
+        if !ordered || index.offset >= length { fail .Refused("index ${index.number} is out of order or outside track $number") }
+        if index.number == 1 { program = .Some(track.offset + index.offset) }
+    }
+    program ?? fail .Refused("track $number has no INDEX 01")
+}
+
+pub fn Sheet.pieces(sheet: Sheet, format: sound.Format, total: u64, gaps: Gaps) -> Vec<Piece> fails { sound.Fault } {
+    sheet.check()?
+    if sheet.cd && (format.rate != 44100 || format.channels != 2 || format.bits != 16) { fail .Refused("a CD cue sheet needs 16-bit stereo at 44100 Hz") }
+    let count = sheet.tracks.len() - 1
+    if sheet.tracks[count].offset != total { fail .Refused("the lead-out is at sample ${sheet.tracks[count].offset}, the recording ends at $total") }
+    let pieces: Vec<Piece> = []
+    for i in 0..count {
+        let track = sheet.tracks[i]
+        let end = sheet.tracks[i + 1].offset
+        let program = track.program(end)?
+        let start = match gaps {
+            .Omit => program,
+            .Next | .Previous if i == 0 => 0,
+            .Next => track.offset,
+            .Previous => program,
+        }
+        if i > 0 && gaps == .Previous { pieces[i - 1].range.end = start }
+        pieces.push(Piece {
+            number: track.number,
+            offset: track.offset,
+            program,
+            range: sound.Span { start, end },
+            isrc: track.isrc.clone(),
+            data: track.data,
+            pre: track.pre,
+        })
+    }
+    pieces
+}

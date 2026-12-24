@@ -19,3 +19,19 @@ pub fn Block.append(mut block: Block, move more: Block) {
     }
     for channel in 0..block.planes.len() { block.planes[channel].append_copy(more.planes[channel]) }
 }
+
+pub fn interleave(mut out: std.bytes.Bytes, block: Block, width: u64, shift: i64, bias: i64) {
+    let channels = block.planes.len()
+    let start = out.len()
+    let stride = channels * width
+    out.resize(start + block.len() * stride, 0)
+    let dest = out.slice_mut(start, start + block.len() * stride)
+    for channel in 0..channels {
+        let at = channel * width
+        for value in block.planes[channel] {
+            let bits = ((value << shift) + bias).to_u64()
+            for i in 0..width { dest[at + i] = (bits >> (i * 8)).to_u8() }
+            at += stride
+        }
+    }
+}

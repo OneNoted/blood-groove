@@ -1,0 +1,123 @@
+namespace meta
+
+pub const MAGIC: str = "fLaC"
+const MOST_SECTIONS: u64 = 65536
+const LARGEST_BODY: u64 = 16_777_215
+
+@derive(Copy, Eq)
+pub enum Kind {
+    StreamInfo
+    Padding
+    Application
+    SeekTable
+    Tags
+    Cues
+    Picture
+    Reserved(u64)
+}
+
+fn Kind.of(code: u64) -> Kind {
+    match code {
+        0 => .StreamInfo,
+        1 => .Padding,
+        2 => .Application,
+        3 => .SeekTable,
+        4 => .Tags,
+        5 => .Cues,
+        6 => .Picture,
+        _ => .Reserved(code),
+    }
+}
+
+fn Kind.code(kind: Kind) -> u64 {
+    match kind {
+        .StreamInfo => 0,
+        .Padding => 1,
+        .Application => 2,
+        .SeekTable => 3,
+        .Tags => 4,
+        .Cues => 5,
+        .Picture => 6,
+        .Reserved(code) => code,
+    }
+}
+
+pub fn Kind.name(kind: Kind) -> str {
+    match kind {
+        .StreamInfo => "STREAMINFO",
+        .Padding => "PADDING",
+        .Application => "APPLICATION",
+        .SeekTable => "SEEKTABLE",
+        .Tags => "VORBIS_COMMENT",
+        .Cues => "CUESHEET",
+        .Picture => "PICTURE",
+        .Reserved(code) => "RESERVED_$code",
+    }
+}
+
+@derive(Copy)
+pub struct Section {
+    pub kind: Kind
+    pub at: u64
+    pub size: u64
+}
+
+pub fn Section.body(section: Section, data: [u8]) -> [u8] from { data } { data[section.at..section.at + section.size] }
+
+pub struct Header {
+    pub info: codec.StreamInfo
+    pub sections: Vec<Section>
+    pub tags: Tags = Tags {}
+    pub seek: SeekTable = SeekTable {}
+    pub audio: u64
+}
+
+fn read_sections(data: [u8]) -> Vec<Section> fails { sound.Fault } {
+    let sections: Vec<Section> = []
+    let at = MAGIC.len()
+    loop {
+        if at + 4 > data.len() { fail .Broken { what: "missing metadata header", at } }
+        if sections.len() >= MOST_SECTIONS { fail .Refused("more than $MOST_SECTIONS metadata blocks") }
+        let code = data[at].to_u64()
+        let kind = Kind.of(code & 127)
+        let size = std.bytes.load_u24_be(data, at + 1).to_u64()
+        if kind == .Reserved(127) { fail .Broken { what: "forbidden metadata type", at } }
+        if (kind == .StreamInfo) != sections.is_empty() { fail .Broken { what: "STREAMINFO is not the first block and the only one", at } }
+        if at + 4 + size > data.len() { fail .Broken { what: "truncated ${kind.name()}", at } }
+        sections.push(Section { kind, at: at + 4, size })
+        at += 4 + size
+        if code >= 128 { return sections }
+    }
+}
+
+pub fn Header.read(data: [u8]) -> Header fails { sound.Fault } {
+    if !data.starts_with(MAGIC) { fail .Refused("this is neither a native FLAC nor a WAVE file") }
+    let sections = read_sections(data)?
+    let last = sections[sections.len() - 1]
+    let header = Header { info: codec.StreamInfo.read(sections[0].body(data))?, sections, audio: last.at + last.size }
+    for i in 0..header.sections.len() {
+        let section = header.sections[i]
+        let body = section.body(data)
+        if section.kind is .SeekTable | .Tags | .Cues && header.find(section.kind) != .Some(i) {
+            fail .Broken { what: "second ${section.kind.name()}", at: section.at }
+        }
+        match section.kind {
+            .SeekTable => header.seek = SeekTable.read(body)?,
+            .Tags => header.tags = Tags.read(body)?,
+            .Application if section.size < 4 => fail .Broken { what: "APPLICATION without an identifier", at: section.at },
+            _ => {},
+        }
+    }
+    if header.tags.speakers() is .Some(speakers) && speakers.popcount() == header.info.format.channels {
+        header.info.format.speakers = speakers
+    }
+    header
+}
+
+pub fn Header.find(header: Header, kind: Kind) -> Option<u64> { header.sections.find_index { section => section.kind == kind } }
+
+pub fn Header.padding(header: Header) -> u64 {
+    let sum: u64 = 0
+    for section in header.sections { if section.kind == .Padding { sum += section.size } }
+    sum
+}

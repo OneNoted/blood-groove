@@ -1,0 +1,155 @@
+namespace meta
+
+pub const VENDOR: str = "Groove"
+pub const LAYOUT_TAG: str = "WAVEFORMATEXTENSIBLE_CHANNEL_MASK"
+const MOST_TAGS: u64 = 100_000
+
+@derive(Eq, std.Json)
+pub struct Tag {
+    pub name: str
+    pub value: str
+}
+
+fn is_name(text: str) -> bool {
+    for i in 0..text.len() { if text.byte(i) < ' ' || text.byte(i) > '~' || text.byte(i) == '=' { return false } }
+    true
+}
+
+pub fn Tag.parse(text: str) -> Option<Tag> {
+    let at = text.find("=") ?? return .None
+    if !is_name(text[..at]) { return .None }
+    .Some(Tag { name: text[..at].clone(), value: text[at + 1..].clone() })
+}
+
+pub fn Tag.is(tag: Tag, name: str) -> bool { std.text.eq_ignore_ascii_case(tag.name, name) }
+
+impl cli.Value for Tag {
+    fn kind() -> cli.Kind { .One }
+    fn choices() -> Vec<str> { [] }
+    fn read(move texts: Vec<str>) -> Tag fails { cli.ValueError } {
+        let text = texts[texts.len() - 1].clone()
+        let tag = Tag.parse(text) ?? fail cli.ValueError { text, expected: "NAME=VALUE" }
+        if tag.name.is_empty() { fail cli.ValueError { text, expected: "a name before the =" } }
+        tag
+    }
+}
+
+pub struct Tags {
+    pub vendor: str = VENDOR
+    pub fields: Vec<Tag> = []
+}
+
+fn read_text(body: [u8], mut at: u64) -> str fails { sound.Fault } {
+    if at + 4 > body.len() { fail .Refused("the tags end inside a length") }
+    let start = at + 4
+    at = start + std.bytes.load_u32_le(body, at).to_u64()
+    if at > body.len() { fail .Refused("a tag is longer than its block") }
+    std.text.from_utf8_slice(body[start..at]) ?? fail .Refused("a tag is not UTF-8 text")
+}
+
+pub fn Tags.read(body: [u8]) -> Tags fails { sound.Fault } {
+    let at: u64 = 0
+    let tags = Tags { vendor: read_text(body, mut at)? }
+    if at + 4 > body.len() { fail .Refused("the tags have no count") }
+    let count = std.bytes.load_u32_le(body, at)
+    at += 4
+    for _ in 0..count {
+        let text = read_text(body, mut at)?
+        tags.fields.push(Tag.parse(text) ?? fail .Refused("the tag '${printable(text)}' has no name"))
+    }
+    if at != body.len() { fail .Refused("the tag block has ${body.len() - at} bytes too many") }
+    tags
+}
+
+fn push_text(mut out: std.bytes.Bytes, text: str) {
+    out.push_u32_le(text.len().to_u32())
+    out.push_str(text)
+}
+
+pub fn Tags.write(tags: Tags) -> std.bytes.Bytes {
+    let out = std.bytes.Bytes.new()
+    push_text(mut out, tags.vendor)
+    out.push_u32_le(tags.fields.len().to_u32())
+    for tag in tags.fields { push_text(mut out, "${tag.name}=${tag.value}") }
+    out
+}
+
+pub fn Tags.add(mut tags: Tags, name: str, value: str) { tags.fields.push(Tag { name: name.clone(), value: value.clone() }) }
+
+pub fn Tags.first(tags: Tags, name: str) -> Option<str> {
+    for tag in tags.fields { if tag.is(name) { return .Some(tag.value.clone()) } }
+    .None
+}
+
+pub fn Tags.only(tags: Tags, name: str) -> Option<str> fails { sound.Fault } {
+    if tags.fields.count({ tag => tag.is(name) }) > 1 { fail .Refused("the recording has more than one $name tag") }
+    tags.first(name)
+}
+
+fn matches(tag: Tag, name: str) -> bool { tag.is(name) || (name.ends_with("_") && tag.name.len() > name.len() && std.text.eq_ignore_ascii_case(tag.name[..name.len()], name)) }
+
+pub fn Tags.without(tags: Tags, names: [str]) -> Tags {
+    Tags { fields: [tag.clone() for tag in tags.fields if !names.any({ name => matches(tag, name) })] }
+}
+
+pub fn Tags.speakers(tags: Tags) -> Option<u64> {
+    let text = std.text.ascii_lower_str(tags.first(LAYOUT_TAG)?)
+    if !text.starts_with("0x") || text.len() > 10 { return .None }
+    (try std.num.parse_u64_radix(text[2..], 16)).ok()
+}
+
+pub fn Tags.set_speakers(mut tags: Tags, format: sound.Format) {
+    tags.fields.retain { tag => !tag.is(LAYOUT_TAG) }
+    if format.has_usual_speakers() { return }
+    let value = std.bytes.Bytes.new()
+    value.push_str("0x")
+    value.push_hex(format.speakers, 8, .Lower)
+    tags.add(LAYOUT_TAG, value.to_str() ?? "")
+}
+
+pub struct Revision {
+    pub load: Option<Vec<Tag>> = .None
+    pub clear: bool = false
+    pub drop: Vec<str> = []
+    pub set: Vec<Tag> = []
+    pub add: Vec<Tag> = []
+}
+
+fn check_editable(name: str) fails { sound.Fault } {
+    if name.is_empty() || !is_name(name) { fail .Refused("'${printable(name)}' is not a tag name") }
+    if std.text.eq_ignore_ascii_case(name, LAYOUT_TAG) { fail .Refused("$LAYOUT_TAG describes the audio and cannot be changed") }
+}
+
+pub fn Tags.revise(mut tags: Tags, revision: Revision) fails { sound.Fault } {
+    let fixed = [tag.clone() for tag in tags.fields if tag.is(LAYOUT_TAG)]
+    if revision.load is .Some(loaded) {
+        for tag in loaded { if !fixed.contains(tag) { check_editable(tag.name)? } }
+        tags.fields = [tag.clone() for tag in loaded if !tag.is(LAYOUT_TAG)]
+        tags.fields.append_move(fixed)
+    } else if revision.clear {
+        tags.fields = fixed
+    }
+    for name in revision.drop {
+        check_editable(name)?
+        tags.fields.retain { tag => !tag.is(name) }
+    }
+    for tag in revision.set { tags.set(tag)? }
+    for tag in revision.add {
+        check_editable(tag.name)?
+        tags.fields.push(tag.clone())
+    }
+    if tags.fields.len() > MOST_TAGS { fail .Refused("more than $MOST_TAGS tags") }
+}
+
+fn Tags.set(mut tags: Tags, wanted: Tag) fails { sound.Fault } {
+    check_editable(wanted.name)?
+    let at = tags.fields.find_index({ tag => tag.is(wanted.name) }) ?? tags.fields.len()
+    tags.fields.retain { tag => !tag.is(wanted.name) }
+    let _ = try tags.fields.insert(std.num.min(at, tags.fields.len()), wanted.clone())
+}
+
+pub fn printable(text: str) -> str {
+    let out = std.text.with_capacity(text.len())
+    for c in text.chars() { out.push_scalar(if c < 32 || c == 127 { 32 } else { c }) }
+    out
+}

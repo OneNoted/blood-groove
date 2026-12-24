@@ -1,0 +1,165 @@
+namespace cue
+
+pub const SECTOR: u64 = 588
+pub const CD_LEAD_IN: u64 = 88200
+const CD_LEAD_OUT: u64 = 170
+const LEAD_OUT: u64 = 255
+const HEADER_BYTES: u64 = 396
+const TRACK_BYTES: u64 = 36
+const INDEX_BYTES: u64 = 12
+
+@derive(Copy, Eq, std.Json)
+pub struct Index {
+    pub number: u64
+    pub offset: u64
+}
+
+@derive(Eq, std.Json)
+pub struct Track {
+    pub number: u64
+    pub offset: u64
+    @std.Json(omit_empty: true)
+    pub isrc: Option<str> = .None
+    pub data: bool = false
+    pub pre: bool = false
+    pub indices: Vec<Index> = []
+}
+
+@derive(Eq, std.Json)
+pub struct Sheet {
+    @std.Json(omit_empty: true)
+    pub catalog: Option<str> = .None
+    pub lead_in: u64 = 0
+    pub cd: bool = false
+    pub tracks: Vec<Track> = []
+}
+
+pub fn Track.lead_out(cd: bool, offset: u64) -> Track { Track { number: if cd { CD_LEAD_OUT } else { LEAD_OUT }, offset } }
+
+pub fn check_catalog(catalog: str, cd: bool) fails { sound.Fault } {
+    let plain = catalog.len() > 0 && catalog.len() <= 128
+    for i in 0..catalog.len() { if catalog.byte(i) < ' ' || catalog.byte(i) > '~' { plain = false } }
+    if !plain { fail .Refused("the catalog number is not 1 to 128 plain characters") }
+    if cd && (catalog.len() != 13 || sound.parse_number(catalog, std.u64.MAX).is_none()) { fail .Refused("a CD catalog number has thirteen digits") }
+}
+
+pub fn check_isrc(isrc: str) fails { sound.Fault } {
+    let plain = isrc.len() == 12
+    for i in 0..isrc.len() { if !std.text.is_ascii_alnum(isrc.byte(i)) { plain = false } }
+    if !plain { fail .Refused("an ISRC has twelve letters and digits, not '${meta.printable(isrc)}'") }
+}
+
+fn Track.check(track: Track, cd: bool) fails { sound.Fault } {
+    let number = track.number
+    if track.isrc is .Some(isrc) { check_isrc(isrc)? }
+    if cd && number > 99 { fail .Refused("a CD has no track $number") }
+    if track.indices.is_empty() || track.indices.len() > (if cd { 100 } else { 255 }) { fail .Refused("track $number has ${track.indices.len()} indices") }
+    let first = track.indices[0].number
+    for i in 0..track.indices.len() {
+        let index = track.indices[i]
+        if first > 1 || index.number != first + i || index.number > 255 { fail .Refused("the indices of track $number do not count up from 0 or 1") }
+        if cd && index.offset % SECTOR != 0 { fail .Refused("index ${index.number} of track $number does not start on a CD sector") }
+    }
+}
+
+pub fn Sheet.check(sheet: Sheet) fails { sound.Fault } {
+    if sheet.catalog is .Some(catalog) { check_catalog(catalog, sheet.cd)? }
+    if sheet.cd && (sheet.lead_in < CD_LEAD_IN || sheet.lead_in % SECTOR != 0) { fail .Refused("a CD needs a lead-in of at least 150 whole sectors") }
+    let count = sheet.tracks.len()
+    if count < 2 || count > (if sheet.cd { 100 } else { 255 }) { fail .Refused("a cue sheet cannot have ${count.saturating_sub(1)} tracks") }
+    if sheet.tracks.any({ track => track.number == 0 || track.number > 255 }) { fail .Refused("track numbers go from 1 to 255") }
+    for i in 0..count {
+        let track = sheet.tracks[i]
+        if sheet.tracks.count({ other => other.number == track.number }) > 1 { fail .Refused("track ${track.number} appears twice") }
+        if sheet.cd && track.offset % SECTOR != 0 { fail .Refused("track ${track.number} does not start on a CD sector") }
+        if i + 1 < count { track.check(sheet.cd)? }
+    }
+    let last = sheet.tracks[count - 1]
+    if last.number != Track.lead_out(sheet.cd, 0).number || !last.indices.is_empty() { fail .Refused("the cue sheet does not end with a lead-out") }
+}
+
+fn check_zero(data: [u8]) fails { sound.Fault } {
+    if data.any({ byte => byte != 0 }) { fail .Refused("the cue sheet uses reserved bits") }
+}
+
+fn fixed_text(data: [u8]) -> Option<str> fails { sound.Fault } {
+    let size = data.find_index({ byte => byte == 0 }) ?? data.len()
+    check_zero(data[size..])?
+    if size == 0 { return .None }
+    .Some(std.text.from_utf8_slice(data[..size]) ?? fail .Refused("the cue sheet has text that is not UTF-8"))
+}
+
+fn part(data: [u8], mut at: u64, size: u64) -> [u8] from { data } fails { sound.Fault } {
+    if size > data.len() - at { fail .Refused("the cue sheet ends early") }
+    at += size
+    data[at - size..at]
+}
+
+pub fn Sheet.read(data: [u8]) -> Sheet fails { sound.Fault } {
+    let at: u64 = 0
+    let head = part(data, mut at, HEADER_BYTES)?
+    if head[136] & 127 != 0 { fail .Refused("the cue sheet uses reserved bits") }
+    check_zero(head[137..395])?
+    let sheet = Sheet { catalog: fixed_text(head[..128])?, lead_in: std.bytes.load_u64_be(head, 128), cd: head[136] >= 128 }
+    for _ in 0..head[395] {
+        let row = part(data, mut at, TRACK_BYTES)?
+        if row[21] & 63 != 0 { fail .Refused("the cue sheet uses reserved bits") }
+        check_zero(row[22..35])?
+        let track = Track {
+            offset: std.bytes.load_u64_be(row, 0),
+            number: row[8].to_u64(),
+            isrc: fixed_text(row[9..21])?,
+            data: row[21] >= 128,
+            pre: row[21] & 64 != 0,
+        }
+        for _ in 0..row[35] {
+            let index = part(data, mut at, INDEX_BYTES)?
+            check_zero(index[9..])?
+            track.indices.push(Index { offset: std.bytes.load_u64_be(index, 0), number: index[8].to_u64() })
+        }
+        sheet.tracks.push(track)
+    }
+    if at != data.len() { fail .Refused("the cue sheet has ${data.len() - at} bytes too many") }
+    sheet.check()?
+    sheet
+}
+
+fn push_fixed(mut out: std.bytes.Bytes, text: str, width: u64) {
+    out.push_str(text)
+    out.resize(out.len() + width - text.len(), 0)
+}
+
+pub fn Sheet.write(sheet: Sheet) -> meta.Part fails { sound.Fault } {
+    sheet.check()?
+    let out = std.bytes.Bytes.new()
+    push_fixed(mut out, sheet.catalog.clone() ?? "", 128)
+    out.push_u64_be(sheet.lead_in)
+    out.push_byte(if sheet.cd { 128 } else { 0 })
+    push_fixed(mut out, "", 258)
+    out.push_byte(sheet.tracks.len().to_u8())
+    for track in sheet.tracks {
+        out.push_u64_be(track.offset)
+        out.push_byte(track.number.to_u8())
+        push_fixed(mut out, track.isrc.clone() ?? "", 12)
+        out.push_byte((if track.data { 128u8 } else { 0 }) | (if track.pre { 64u8 } else { 0 }))
+        push_fixed(mut out, "", 13)
+        out.push_byte(track.indices.len().to_u8())
+        for index in track.indices {
+            out.push_u64_be(index.offset)
+            out.push_byte(index.number.to_u8())
+            push_fixed(mut out, "", 3)
+        }
+    }
+    meta.Part { kind: .Cues, body: out }
+}
+
+pub fn Sheet.find(header: meta.Header, data: [u8]) -> Sheet fails { sound.Fault } {
+    let at = header.find(.Cues) ?? fail .Refused("the recording has no cue sheet")
+    Sheet.read(header.sections[at].body(data))?
+}
+
+pub fn Sheet.marks(sheet: Sheet) -> Vec<u64> {
+    let marks: Vec<u64> = []
+    for track in sheet.tracks { for index in track.indices { marks.push(track.offset + index.offset) } }
+    marks
+}

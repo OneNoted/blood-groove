@@ -1,0 +1,50 @@
+namespace tape
+
+pub enum Kind {
+    Wave(wav.Wave)
+    Flac(meta.Header)
+}
+
+pub struct Source {
+    pub format: sound.Format
+    pub total: u64
+    pub kind: Kind
+}
+
+pub fn Source.open(data: [u8]) -> Source fails { sound.Fault } {
+    if wav.is_wave(data) {
+        let wave = wav.Wave.read(data)?
+        if wave.total == 0 { fail .Refused("the WAVE file has no samples") }
+        return Source { format: wave.format, total: wave.total, kind: .Wave(wave) }
+    }
+    let header = meta.Header.read(data)?
+    let total = header.info.total ?? count_samples(data, header)?
+    if total == 0 { fail .Refused("the FLAC file has no samples") }
+    Source { format: header.info.format, total, kind: .Flac(header) }
+}
+
+fn count_samples(data: [u8], header: meta.Header) -> u64 fails { sound.Fault } {
+    let frames = Frames.first(header)
+    while frames.next(data, header)? is .Some(_) {}
+    frames.sample
+}
+
+pub fn Source.header(source: Source) -> meta.Header fails { sound.Fault } {
+    match source.kind {
+        .Flac(header) => header.clone(),
+        .Wave(_) => fail .Refused("this needs a FLAC file, not a WAVE file"),
+    }
+}
+
+pub fn Source.tags(source: Source) -> meta.Tags {
+    match source.kind {
+        .Flac(header) => header.tags.clone(),
+        .Wave(_) => meta.Tags {},
+    }
+}
+
+pub fn Source.whole(source: Source) -> sound.Span { sound.Span { start: 0, end: source.total } }
+
+pub fn Source.check_like(source: Source, other: Source) fails { sound.Fault } {
+    if source.format != other.format { fail .Refused("the recordings differ in rate, bit depth, channels or speaker layout") }
+}

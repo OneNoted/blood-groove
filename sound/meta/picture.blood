@@ -1,0 +1,102 @@
+namespace meta
+
+const ROLES: [str; 21] = [
+    "Other", "PNG file icon", "File icon", "Front cover", "Back cover", "Liner notes", "Media label",
+    "Lead artist", "Artist", "Conductor", "Ensemble", "Composer", "Lyricist", "Recording location",
+    "Recording session", "Performance", "Film still", "Brightly colored fish", "Illustration", "Artist logo", "Publisher logo",
+]
+pub const FRONT_COVER: u64 = 3
+pub const MOST_ROLE: u64 = 20
+const PNG_ICON: u64 = 1
+const FILE_ICON: u64 = 2
+const LINK: str = "-->"
+
+@derive(std.Json)
+pub struct Picture {
+    pub role: u64 = FRONT_COVER
+    pub media: str
+    pub description: str = ""
+    pub width: u64
+    pub height: u64
+    pub depth: u64
+    pub colors: u64 = 0
+}
+
+pub struct Placed {
+    pub picture: Picture
+    pub section: u64
+    pub at: u64
+    pub size: u64
+}
+
+pub fn Picture.label(picture: Picture) -> str { if picture.role < ROLES.len() { ROLES[picture.role] } else { "Reserved" } }
+
+pub fn Picture.is_link(picture: Picture) -> bool { picture.media == LINK }
+
+fn picture_text(body: [u8], mut at: u64) -> str fails { sound.Fault } {
+    if at + 4 > body.len() { fail .Refused("a picture ends inside a length") }
+    let start = at + 4
+    at = start + be32(body, at)
+    if at > body.len() { fail .Refused("a picture text is longer than its block") }
+    std.text.from_utf8_slice(body[start..at]) ?? fail .Refused("a picture text is not UTF-8")
+}
+
+pub fn Picture.read(body: [u8]) -> (Picture, u64) fails { sound.Fault } {
+    let at: u64 = 4
+    let media = picture_text(body, mut at)?
+    let description = picture_text(body, mut at)?
+    if !is_name(media) { fail .Refused("a picture has the media type '${printable(media)}'") }
+    if at + 20 > body.len() || at + 20 + be32(body, at + 16) != body.len() { fail .Refused("a picture does not fill its block") }
+    let picture = Picture {
+        role: be32(body, 0),
+        media,
+        description,
+        width: be32(body, at),
+        height: be32(body, at + 4),
+        depth: be32(body, at + 8),
+        colors: be32(body, at + 12),
+    }
+    (picture, at + 20)
+}
+
+fn push_picture_text(mut out: std.bytes.Bytes, text: str) {
+    out.push_u32_be(text.len().to_u32())
+    out.push_str(text)
+}
+
+pub fn Picture.write(picture: Picture, image: [u8]) -> Part {
+    let out = std.bytes.Bytes.new()
+    out.push_u32_be(picture.role.to_u32())
+    push_picture_text(mut out, picture.media)
+    push_picture_text(mut out, picture.description)
+    for value in [picture.width, picture.height, picture.depth, picture.colors, image.len()] { out.push_u32_be(value.to_u32()) }
+    out.push_bytes(image)
+    Part { kind: .Picture, body: out }
+}
+
+pub fn Header.pictures(header: Header, data: [u8]) -> Vec<Placed> fails { sound.Fault } {
+    let found: Vec<Placed> = []
+    for i in 0..header.sections.len() {
+        let section = header.sections[i]
+        if section.kind != .Picture { continue }
+        let (picture, offset) = Picture.read(section.body(data))?
+        found.push(Placed { picture, section: i, at: section.at + offset, size: section.size - offset })
+    }
+    for role in [PNG_ICON, FILE_ICON] {
+        if found.count({ placed => placed.picture.role == role }) > 1 { fail .Refused("the recording has more than one ${ROLES[role]}") }
+    }
+    found
+}
+
+pub fn add_picture(mut parts: Vec<Part>, placed: [Placed], picture: Picture, image: [u8], replace: bool) fails { sound.Fault } {
+    let same = placed.find_index { old => old.picture.role == picture.role }
+    if picture.role == PNG_ICON && (picture.media != "image/png" || picture.width != 32 || picture.height != 32) {
+        fail .Refused("the ${ROLES[PNG_ICON]} has to be a PNG of 32 by 32 pixels")
+    }
+    if same is .Some(i) && replace {
+        parts[placed[i].section] = picture.write(image)
+        return
+    }
+    if same.is_some() && (picture.role == PNG_ICON || picture.role == FILE_ICON) { fail .Refused("the recording already has a ${picture.label()}") }
+    parts.push(picture.write(image))
+}

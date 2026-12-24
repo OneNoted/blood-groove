@@ -1,0 +1,179 @@
+namespace tape
+
+pub fn whole_file(mut track: Track) -> std.bytes.Bytes fails { sound.Fault } {
+    let header = track.finish()?
+    let out = track.bytes.clone()
+    out.copy_from_slice(0, header, 0, header.len())
+    out
+}
+
+pub fn flac_file(block: sound.Block, move recipe: Recipe) -> std.bytes.Bytes fails { sound.Fault } {
+    let step = recipe.block ?? 4096
+    let track = Track.new(recipe)?
+    for i in 0..(block.len() + step - 1) / step {
+        let start = i * step
+        track.add(block.part(sound.Span { start, end: std.num.min(start + step, block.len()) }))?
+    }
+    whole_file(mut track)?
+}
+
+pub fn stereo() -> sound.Format fails { sound.Fault } { sound.Format.new(8000, 2, 16, .None)? }
+
+pub fn ramp(count: u64) -> sound.Block { sound.Block { planes: [[i.to_i64() % 9000 for i in 0..count], [- (i.to_i64() % 7000) for i in 0..count]] } }
+
+pub fn read_all(data: [u8], span: Option<sound.Span>) -> sound.Block fails { sound.Fault } {
+    let source = Source.open(data)?
+    let reader = source.reader(data, span ?? source.whole())
+    let all = sound.Block { planes: [] }
+    while reader.next(source, data)? is .Some(block) { all.append(block) }
+    all
+}
+
+test "a track carries tags, a seek table and a digest" {
+    let recipe = Recipe { format: stereo()?, total: 1031, block: .Some(256), interval: .Some(450), tags: meta.Tags { vendor: "x", fields: [meta.Tag { name: "ARTIST", value: "Béla" }] } }
+    let block = ramp(1031)
+    let data = flac_file(block, recipe)?
+    let header = meta.Header.read(data)?
+    assert header.info.total == .Some(1031) && header.info.min_block == 256 && header.info.max_block == 256
+    assert header.tags.vendor == "Groove" && header.tags.first("ARTIST") == .Some("Béla")
+    assert [point.sample for point in header.seek.points] == [0, 256, 768]
+    let pcm = std.bytes.Bytes.new()
+    sound.interleave(mut pcm, block, 2, 0, 0)
+    assert header.info.digest is .Some(digest) && std.bytes.eq(digest, std.crypto.md5(pcm))
+    assert read_all(data, .None)?.planes == block.planes
+    let sizes: Vec<u64> = []
+    let frames = Frames.first(header)
+    while frames.next(data, header)? is .Some(frame) {
+        assert frame.header.numbering == .Frames
+        sizes.push(frame.size)
+    }
+    sizes.sort()
+    assert sizes.len() == 5 && header.info.min_frame == sizes[0] && header.info.max_frame == sizes[4]
+}
+
+test "ranges cross frames and start at a seek point" {
+    let block = ramp(2000)
+    let data = flac_file(block, Recipe { format: stereo()?, total: 2000, block: .Some(256), interval: .Some(256) })?
+    for (start, end) in [(0u64, 1u64), (255, 257), (700, 1900), (1999, 2000)] {
+        let span = sound.Span { start, end }
+        assert read_all(data, .Some(span))?.planes == block.part(span).planes
+    }
+    let header = meta.Header.read(data)?
+    let (frames, point) = Frames.near(data, header, 700)
+    assert frames.sample == 512 && point is .Some(found) && found.sample == 512
+    header.seek.points[2].offset += 1
+    assert Frames.near(data, header, 700).0.sample == 0
+}
+
+test "an unusual speaker layout is stored and restored" {
+    let format = sound.Format.new(48000, 2, 24, .Some(48))?
+    let data = flac_file(ramp(20), Recipe { format, total: 20, interval: .Some(0) })?
+    let header = meta.Header.read(data)?
+    assert Source.open(data)?.format == format && header.seek.points.is_empty() && header.tags.speakers() == .Some(48)
+}
+
+test "short pieces wait until FLAC can store them" {
+    let block = ramp(23 + 131101)
+    let track = Track.new(Recipe { format: stereo()?, total: block.len() })?
+    for (start, end) in [(0u64, 3u64), (3, 15), (15, 23), (23, 23 + 65535), (23 + 65535, 23 + 65550), (23 + 65550, 23 + 131101)] {
+        track.add(block.part(sound.Span { start, end }))?
+        assert track.written() == end
+    }
+    let data = whole_file(mut track)?
+    let header = meta.Header.read(data)?
+    let frames = Frames.first(header)
+    let counts: Vec<u64> = []
+    while frames.next(data, header)? is .Some(frame) { counts.push(frame.header.count) }
+    assert counts.view_of()[..2].to_vec() == [23, 65535] && counts.all { count => count >= 16 } && read_all(data, .None)?.planes == block.planes
+}
+
+test "whole frames move unchanged, parts are coded again" {
+    let block = ramp(1024)
+    let data = flac_file(block, Recipe { format: stereo()?, total: 1024, block: .Some(256) })?
+    let header = meta.Header.read(data)?
+    let track = Track.new(Recipe { format: stereo()?, total: 1024 - 250 - 6 })?
+    let frames = Frames.first(header)
+    while frames.next(data, header)? is .Some(frame) {
+        let part = frame.span().meet(sound.Span { start: 250, end: 1018 }) ?? continue
+        track.keep(data, frame, part)?
+    }
+    let cut = whole_file(mut track)?
+    assert track.reused == 1 && track.rebuilt == 2 && read_all(cut, .None)?.planes == block.part(sound.Span { start: 250, end: 1018 }).planes
+    let info = meta.Header.read(cut)?.info
+    assert info.min_block >= 16 && info.min_block < info.max_block
+}
+
+test "marks get their own seek points and must lie inside" {
+    let recipe = Recipe { format: stereo()?, total: 9000, marks: [0, 5000, 8999] }
+    let header = meta.Header.read(flac_file(ramp(9000), recipe.clone())?)?
+    assert [point.sample for point in header.seek.points] == [0, 4096, 8192]
+    recipe.marks.push(9000)
+    assert (try flac_file(ramp(9000), recipe)) is .Err(.Refused(_))
+}
+
+test "unused room becomes padding, extra blocks survive" {
+    let extra: Vec<meta.Part> = [meta.Part { kind: .Application, body: std.bytes.Bytes.from_vec([1, 2, 3, 4, 5]) }]
+    let data = flac_file(ramp(9000), Recipe { format: stereo()?, total: 9000, interval: .Some(1000), extra, padding: 100 })?
+    let header = meta.Header.read(data)?
+    assert header.find(.Application).is_some() && header.seek.points.len() == 2 && header.padding() == 100 + 7 * meta.POINT_BYTES
+}
+
+test "silence fills any length" {
+    for count in [1u64, 15, 16, 16384, 16390, 40000] {
+        let track = Track.new(Recipe { format: stereo()?, total: count + 5 })?
+        track.add(ramp(5))?
+        track.add_silence(count)?
+        let all = read_all(whole_file(mut track)?, .None)?
+        assert all.len() == count + 5 && all.planes[0][5..].all { value => value == 0 } && all.planes[0][4] == 4
+    }
+}
+
+test "promised and written lengths have to agree" {
+    assert (try Track.new(Recipe { format: stereo()?, total: 0 })) is .Err(_)
+    assert (try Track.new(Recipe { format: stereo()?, total: 9, block: .Some(15) })) is .Err(_)
+    assert (try Track.new(Recipe { format: stereo()?, total: 4000000, interval: .Some(1) })) is .Err(_)
+    assert (try flac_file(ramp(20), Recipe { format: stereo()?, total: 21 })) is .Err(_)
+    assert (try flac_file(ramp(20), Recipe { format: stereo()?, total: 19 })) is .Err(_)
+}
+
+test "damage anywhere in the audio is found and placed" {
+    let data = flac_file(ramp(1000), Recipe { format: stereo()?, total: 1000, block: .Some(256) })?
+    let header = meta.Header.read(data)?
+    for i in 0..(data.len() - header.audio) / 7 {
+        let at = header.audio + i * 7
+        let hurt = data.clone()
+        hurt.set(at, hurt.byte(at) ^ 16)
+        assert (try read_all(hurt, .None)) is .Err(.Damaged { at: found, .. }) && found <= at
+    }
+    for size in [header.audio, data.len() - 1, data.len() - 30] { assert (try read_all(data.view_of()[..size], .None)) is .Err(_) }
+    data.push_byte(0)
+    assert (try read_all(data, .None)) is .Err(_)
+}
+
+test "a stream of unknown length is counted" {
+    let data = flac_file(ramp(600), Recipe { format: stereo()?, total: 600, block: .Some(256) })?
+    for at in [21u64, 22, 23, 24, 25] { data.set(at, if at == 21 { data.byte(21) & 0xf0 } else { 0 }) }
+    let source = Source.open(data)?
+    assert source.total == 600 && source.header()?.info.total.is_none()
+}
+
+fn write_block(block: sound.Block, file: std.os.Fd) needs { std.sys.Fs } fails { sound.Fault, std.sys.IoError } {
+    let track = Track.new(Recipe { format: stereo()?, total: block.len() })?
+    track.add(block)?
+    track.flush(file)?
+    track.close(file)?
+}
+
+test "files are written whole and never replaced" {
+    provide { std.sys.MemFs } {
+        let block = ramp(3000)
+        create("a.flac") { file => write_block(block, file)? }?
+        let file = map("a.flac")?
+        defer unmap(move file)
+        assert read_all(file.view_of(), .None)?.planes == block.planes
+        let replaced: Option<()> = try create("a.flac") { file => std.sys.Fs.write_all(file, "x")? }
+        let failed: Option<()> = try create("b.flac") { _ => check_new("a.flac")? }
+        assert replaced.is_none() && failed.is_none()
+        assert !std.sys.Fs.exists("b.flac")? && std.sys.Fs.list(".")?.len() == 1
+    }
+}

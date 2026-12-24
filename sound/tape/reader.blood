@@ -1,0 +1,42 @@
+namespace tape
+
+const STEP: u64 = 4096
+
+pub struct Reader {
+    pub span: sound.Span
+    pub at: u64
+    pub frame: Option<codec.Frame> = .None
+    frames: Option<Frames> = .None
+}
+
+pub fn Source.reader(source: Source, data: [u8], span: sound.Span) -> Reader {
+    let reader = Reader { span, at: span.start }
+    if source.kind is .Flac(header) { reader.frames = .Some(Frames.near(data, header, span.start).0) }
+    reader
+}
+
+pub fn Reader.next(mut reader: Reader, source: Source, data: [u8]) -> Option<sound.Block> fails { sound.Fault } {
+    if reader.at == reader.span.end { return .None }
+    match source.kind {
+        .Wave(wave) => {
+            let step = reader.span.steps(reader.at, STEP)
+            reader.at = step.end
+            .Some(wave.block(data, step)?)
+        },
+        .Flac(header) => .Some(reader.next_flac(data, header)?),
+    }
+}
+
+fn Reader.next_flac(mut reader: Reader, data: [u8], header: meta.Header) -> sound.Block fails { sound.Fault } {
+    let frames = reader.frames.take() ?? Frames.first(header)
+    loop {
+        let frame = frames.next(data, header)? ?? fail .Refused("the recording ends at sample ${frames.sample}")
+        let part = frame.span().meet(reader.span) ?? continue
+        let block = std.mem.replace(mut frame.block, sound.Block { planes: [] })
+        if part != frame.span() { block = block.part(part.from(frame.start)) }
+        reader.at = part.end
+        reader.frame = .Some(frame)
+        reader.frames = .Some(frames)
+        return block
+    }
+}

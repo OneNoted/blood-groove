@@ -1,0 +1,269 @@
+namespace meta
+
+pub fn sample_info(total: u64) -> codec.StreamInfo fails { sound.Fault } {
+    codec.StreamInfo {
+        format: sound.Format.new(44100, 2, 16, .None)?,
+        min_block: 4096,
+        max_block: 4096,
+        total: .Some(total),
+        digest: .Some(std.crypto.md5(b"audio")),
+    }
+}
+
+fn sample_part() -> Part fails { sound.Fault } { Part { kind: .StreamInfo, body: sample_info(1000)?.write() } }
+
+fn plain(kind: Kind, size: u64) -> Part {
+    let body = std.bytes.Bytes.new()
+    body.resize(size, 0)
+    Part { kind, body }
+}
+
+fn roomy_file() -> std.bytes.Bytes fails { sound.Fault } {
+    let points = write_points([SeekPoint { sample: 0, offset: 0, count: 16 }])
+    write_parts([sample_part()?, plain(.Application, 6), plain(.Padding, 10), Part { kind: .SeekTable, body: points }, plain(.Padding, 10)], 0)?
+}
+
+fn album() -> Tags {
+    Tags { vendor: "Original", fields: [
+        Tag { name: "TITLE", value: "Frost" },
+        Tag { name: "Artist", value: "Río" },
+        Tag { name: "album", value: "Sky" },
+        Tag { name: "ARTIST", value: "Other" },
+        Tag { name: "WAVEFORMATEXTENSIBLE_CHANNEL_MASK", value: "0x00000003" },
+    ] }
+}
+
+fn tag(text: str) -> Tag fails { sound.Fault } { Tag.parse(text) ?? fail .Refused(text.clone()) }
+
+fn names(tags: Tags) -> str {
+    let out = ""
+    for tag in tags.fields { out.push("${tag.name}=${tag.value};") }
+    out
+}
+
+test "a header ends exactly where the audio begins" {
+    let data = write_parts([sample_part()?, plain(.Reserved(126), 1), plain(.Padding, 0)], 0)?
+    data.push_u16_be(0xfff8)
+    let header = Header.read(data)?
+    assert header.sections.len() == 3 && header.audio + 2 == data.len() && header.sections[1].kind.name() == "RESERVED_126"
+    assert header.info.total == .Some(1000) && header.info.format.speakers == 3
+}
+
+test "every shortened header is refused" {
+    let data = write_parts([sample_part()?, Part.tags(album())], 0)?
+    for size in 0..data.len() { assert (try Header.read(data.view_of()[..size])) is .Err(_) }
+    assert Header.read(data)?.tags.fields.len() == 5
+}
+
+test "wrong signatures, forbidden types and repeated blocks are refused" {
+    for (at, value) in [(0u64, 0u8), (4, 255), (4, 129), (4, 0), (7, 33), (10, 13)] {
+        let data = write_parts([sample_part()?], 0)?
+        data.set(at, value)
+        assert (try Header.read(data)) is .Err(_)
+    }
+    for kind in [Kind.StreamInfo, .SeekTable, .Tags] {
+        let part = match kind {
+            .StreamInfo => sample_part()?,
+            .Tags => Part.tags(album()),
+            _ => plain(kind, 0),
+        }
+        assert (try Header.read(write_parts([sample_part()?, part.clone(), part], 0)?)) is .Err(.Broken { .. })
+    }
+}
+
+test "a speaker layout comes from its tag when it fits the channels" {
+    let tags = Tags { fields: [Tag { name: "WaveFormatExtensible_CHANNEL_mask", value: "0X0030" }] }
+    let read = Header.read(write_parts([sample_part()?, Part.tags(tags)], 0)?)?
+    assert read.info.format.speakers == 0x30
+    for value in ["0x0z", "48", "0x060f", "0x123456789"] {
+        tags.fields[0].value = value.clone()
+        assert Header.read(write_parts([sample_part()?, Part.tags(tags)], 0)?)?.info.format.has_usual_speakers()
+    }
+    let written = Tags {}
+    written.set_speakers(sound.Format.new(48000, 2, 24, .Some(48))?)
+    assert written.speakers() == .Some(48) && written.fields[0].value == "0x00000030"
+}
+
+test "tags keep their order, spelling, separators and duplicates" {
+    let tags = Tags { vendor: "AB", fields: [tag("ARTIST=Å")?, tag("artist=a=b")?] }
+    let again = Tags.read(tags.write())?
+    assert again.vendor == "AB" && again.fields == tags.fields && again.fields[1].value == "a=b"
+    assert printable("x\ny\tz Å") == "x y z Å"
+    for at in [0u64, 6, 10, 15, 21] {
+        let hurt = tags.write()
+        hurt.set(at, 255)
+        assert (try Tags.read(hurt)) is .Err(_)
+    }
+    assert Tag.parse("no separator").is_none() && Tag.parse("Bad\tName=x").is_none()
+}
+
+test "setting a tag replaces every spelling in the place of the first" {
+    let tags = album()
+    tags.revise(Revision { set: [tag("artist=New=A")?] })?
+    assert names(tags) == "TITLE=Frost;artist=New=A;album=Sky;WAVEFORMATEXTENSIBLE_CHANNEL_MASK=0x00000003;"
+    tags.revise(Revision { drop: ["ALBUM"], add: [tag("Artist=リオ")?] })?
+    assert tags.fields.len() == 4 && tags.fields[3].value == "リオ" && tags.vendor == "Original"
+    tags.revise(Revision { clear: true })?
+    assert names(tags) == "WAVEFORMATEXTENSIBLE_CHANNEL_MASK=0x00000003;"
+}
+
+test "a tag list saved as JSON loads into another recording" {
+    let tags = album()
+    tags.revise(Revision { add: [tag("NOTES=A=B\nŌ")?] })?
+    let target = album()
+    target.revise(Revision { load: .Some(std.json.decode<Vec<Tag>>(std.json.encode(tags.fields))?) })?
+    assert target.fields.count { found => found.is("NOTES") } == 1 && target.fields.len() == tags.fields.len()
+    target.revise(Revision { load: .Some([tag("Album=Forest")?]) })?
+    assert target.fields.len() == 2 && target.fields[0].value == "Forest" && target.speakers() == .Some(3)
+}
+
+test "empty names and the speaker layout cannot be edited" {
+    let bad: Vec<Revision> = [
+        Revision { set: [Tag { name: "", value: "x" }] },
+        Revision { set: [Tag { name: "a=b", value: "x" }] },
+        Revision { set: [Tag { name: "WaveFormatExtensible_Channel_Mask", value: "0x4" }] },
+        Revision { drop: ["WAVEFORMATEXTENSIBLE_CHANNEL_MASK"] },
+        Revision { load: .Some([Tag { name: "WAVEFORMATEXTENSIBLE_CHANNEL_MASK", value: "4" }]) },
+    ]
+    for revision in bad {
+        let tags = album()
+        assert (try tags.revise(revision)) is .Err(.Refused(_))
+    }
+}
+
+test "leaving tags out takes names and whole families" {
+    let tags = Tags { fields: [tag("REPLAYGAIN_TRACK_GAIN=1")?, tag("replaygain=x")?, tag("Title=A")?, tag("GENRE=B")?] }
+    assert names(tags.without(["REPLAYGAIN_", "title"])) == "replaygain=x;GENRE=B;"
+    assert tags.first("genre") == .Some("B") && tags.first("album").is_none()
+    tags.add("title", "C")
+    assert (try tags.only("TITLE")) is .Err(.Refused(_)) && tags.only("GENRE")? == .Some("B")
+}
+
+test "seek tables keep placeholders behind ascending points" {
+    let points: Vec<SeekPoint> = [SeekPoint { sample: 0, offset: 0, count: 16 }, SeekPoint { sample: 16, offset: 45, count: 14 }]
+    let body = write_points(points)
+    body.resize(body.len() + 36, 255)
+    let table = SeekTable.read(body)?
+    assert table.points == points && table.placeholders == 2
+    assert table.before(15) == .Some(points[0]) && table.before(16) == .Some(points[1]) && table.index_from(1) == 1
+    assert (try SeekTable.read(write_points([points[1], points[0]]))) is .Err(_)
+    assert (try SeekTable.read(body.view_of()[..17])) is .Err(_)
+    body.set(36, 0)
+    body.resize(90, 0)
+    assert (try SeekTable.read(body)) is .Err(_)
+}
+
+test "a new block takes its room from the padding and leaves the audio in place" {
+    let data = roomy_file()?
+    let header = Header.read(data)?
+    let parts = header.parts(data)
+    replace_part(mut parts, Part.tags(Tags {}))
+    let changed = Header.read(revise(header, parts, .Auto)?)?
+    assert changed.audio == header.audio && changed.tags.vendor == "Groove" && changed.seek.points[0].count == 16
+    assert changed.sections[4].kind == .Padding && changed.sections[4].size == 6 && header.padding() == 20
+}
+
+test "padding can stay, go or get an exact size" {
+    let data = roomy_file()?
+    let header = Header.read(data)?
+    assert std.bytes.eq(revise(header, header.parts(data), .Keep)?, data)
+    let parts = header.parts(data)
+    drop_parts(mut parts, .Application)
+    assert Header.read(revise(header, parts.clone(), .Bytes(0))?)?.sections.len() == 2
+    let wide = Header.read(revise(header, parts, .Bytes(3333))?)?
+    assert wide.sections[2].kind == .Padding && wide.sections[2].size == 3333
+}
+
+test "padding beyond one block is split" {
+    let data = write_parts([sample_part()?], 42 + 2 * LARGEST_BODY + 9)?
+    let header = Header.read(data)?
+    assert header.audio == data.len() && header.sections.len() == 4 && header.padding() == 2 * LARGEST_BODY - 3
+}
+
+fn chunk(mut data: std.bytes.Bytes, kind: str, body: Vec<u8>) {
+    data.push_u32_be(body.len().to_u32())
+    let start = data.len()
+    data.push_str(kind)
+    data.push_bytes(body)
+    data.push_u32_be(std.hash.crc32(data.view_of()[start..]))
+}
+
+pub fn sample_png(depth: u8, color: u8, palette: bool) -> std.bytes.Bytes {
+    let data = std.bytes.Bytes.new()
+    data.push_bytes(PNG_SIGNATURE)
+    chunk(mut data, "IHDR", [0, 0, 0, 32, 0, 0, 0, 32, depth, color, 0, 0, 0])
+    if palette { chunk(mut data, "PLTE", [11, 22, 33, 44, 55, 66]) }
+    chunk(mut data, "IDAT", [11, 22, 33, 44, 55, 66])
+    chunk(mut data, "IEND", [])
+    data
+}
+
+test "PNG files report their size, depth and palette" {
+    let color = read_image(sample_png(8, 6, false))?
+    assert color.media == "image/png" && color.depth == 32 && color.width == 32 && color.colors == 0
+    let indexed = read_image(sample_png(1, 3, true))?
+    assert indexed.depth == 1 && indexed.colors == 2 && read_image(sample_png(16, 4, false))?.depth == 32
+    let data = sample_png(8, 2, false)
+    for size in 0..data.len() { assert (try read_image(data.view_of()[..size])) is .Err(_) }
+    data.set(21, 106)
+    for bad in [data, sample_png(2, 2, false), sample_png(8, 3, false), sample_png(3, 0, false)] { assert (try read_image(bad)) is .Err(_) }
+}
+
+test "JPEG files report their size past application segments and fill bytes" {
+    let data: Vec<u8> = [
+        255, 216, 255, 225, 0, 5, 9, 8, 7, 255, 255, 194, 0, 11, 8, 1, 44, 2, 88, 1, 1, 17, 0,
+        255, 218, 0, 8, 1, 1, 0, 0, 63, 0, 5, 255, 217,
+    ]
+    let picture = read_image(data)?
+    assert picture.width == 600 && picture.height == 300 && picture.depth == 8 && picture.media == "image/jpeg"
+    for size in 0..data.len() { assert (try read_image(data[..size])) is .Err(_) }
+    data[19] = 3
+    assert (try read_image(data)) is .Err(_)
+}
+
+fn cover(role: u64) -> Picture { Picture { role, media: "image/png", description: "Jardin · 夜", width: 32, height: 32, depth: 24 } }
+
+fn with_pictures(roles: Vec<u64>) -> std.bytes.Bytes fails { sound.Fault } {
+    let parts: Vec<Part> = [sample_part()?]
+    for role in roles { parts.push(cover(role).write(b"previous")) }
+    write_parts(parts, 0)?
+}
+
+test "pictures are found with their exact place in the file" {
+    let data = with_pictures([3])?
+    let found = Header.read(data)?.pictures(data)?
+    assert found.len() == 1 && found[0].picture.description == "Jardin · 夜" && found[0].picture.label() == "Front cover"
+    assert found[0].at + 8 == data.len() && data.view_of()[found[0].at..found[0].at + found[0].size].eq("previous")
+    let body = cover(3).write(b"abc").body
+    for size in 0..body.len() { assert (try Picture.read(body.view_of()[..size])) is .Err(_) }
+    body.set(8, 0)
+    assert (try Picture.read(body)) is .Err(_)
+}
+
+test "covers may repeat, icons may not" {
+    for role in [1u64, 2, 3] {
+        let data = with_pictures([role, role])?
+        assert (try Header.read(data)?.pictures(data)) is .Ok(_) == (role == 3)
+    }
+}
+
+test "a new front cover replaces the first one only" {
+    let data = with_pictures([4, 3, 3])?
+    let header = Header.read(data)?
+    let placed = header.pictures(data)?
+    let parts = header.parts(data)
+    add_picture(mut parts, placed, Picture { description: "New", ..read_image(sample_png(8, 2, false))? }, b"image", true)?
+    let changed = write_parts(parts, 0)?
+    let found = Header.read(changed)?.pictures(changed)?
+    assert found.len() == 3 && found[1].picture.description == "New" && found[2].picture.description == "Jardin · 夜" && found[0].size == 8
+    add_picture(mut parts, placed, cover(3), b"more", false)?
+    assert parts.len() == 5
+}
+
+test "icons need the right size and a free place" {
+    let parts: Vec<Part> = [sample_part()?]
+    add_picture(mut parts, [], cover(1), b"x", false)?
+    assert (try add_picture(mut parts, [], Picture { width: 16, ..cover(1) }, b"x", false)) is .Err(_)
+    let data = with_pictures([1])?
+    assert (try add_picture(mut parts, Header.read(data)?.pictures(data)?, cover(1), b"x", false)) is .Err(_)
+}

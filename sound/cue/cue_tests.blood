@@ -1,0 +1,127 @@
+namespace cue
+
+const LENGTH: u64 = 44100
+
+pub fn sample_sheet() -> Sheet {
+    Sheet {
+        catalog: .Some("0012345678901"),
+        lead_in: 88200,
+        cd: true,
+        tracks: [
+            Track { number: 1, offset: 0, isrc: .Some("SEABC2401234"), pre: true, indices: [Index { number: 1, offset: 0 }] },
+            Track { number: 2, offset: 5880, indices: [Index { number: 0, offset: 0 }, Index { number: 1, offset: 1176 }] },
+            Track { number: 170, offset: LENGTH },
+        ],
+    }
+}
+
+fn disc() -> sound.Format fails { sound.Fault } { sound.Format.new(44100, 2, 16, .None)? }
+
+test "a sheet fills its block as the format prescribes" {
+    let sheet = sample_sheet()
+    let data = sheet.write()?.body
+    assert data.len() == 540 && data.byte(136) == 128 && data.byte(395) == 3 && data.byte(404) == 1
+    assert data.byte(417) == 64 && data.byte(431) == 1 && data.byte(512) == 170
+    assert Sheet.read(data)? == sheet && std.json.decode<Sheet>(std.json.encode(sheet))? == sheet
+}
+
+test "sample-based sheets take any offset and data tracks" {
+    let sheet = sample_sheet()
+    sheet.cd = false
+    sheet.lead_in = 0
+    sheet.tracks[1].offset = 1037
+    sheet.tracks[1].data = true
+    sheet.tracks[2].number = 255
+    assert Sheet.read(sheet.write()?.body)? == sheet
+}
+
+test "reserved bits, padding and shortened sheets are refused" {
+    let data = sample_sheet().write()?.body
+    for size in [0u64, 5, 367, 396, 432, 443, 444, 539] { assert (try Sheet.read(data.view_of()[..size])) is .Err(_) }
+    for at in [40u64, 136, 155, 395, 417, 418, 443, 512, 539] {
+        let changed = data.clone()
+        changed.set(at, changed.byte(at) ^ 8)
+        assert (try Sheet.read(changed)) is .Err(_)
+    }
+}
+
+test "broken track sequences and CD rules are refused" {
+    for case in 0..9u64 {
+        let sheet = sample_sheet()
+        match case {
+            0 => sheet.tracks[1].number = 1,
+            1 => sheet.tracks[1].offset = 791,
+            2 => sheet.tracks[1].indices[1].number = 3,
+            3 => sheet.tracks[2].number = 255,
+            4 => sheet.lead_in = 44100,
+            5 => sheet.tracks[0].isrc = .Some("bad"),
+            6 => sheet.tracks[0].indices = [],
+            7 => sheet.catalog = .Some("abc"),
+            _ => sheet.tracks = [],
+        }
+        assert (try sheet.write()) is .Err(.Refused(_))
+    }
+}
+
+test "gaps belong to the next track, the previous one or nobody" {
+    let sheet = sample_sheet()
+    let next = sheet.pieces(disc()?, LENGTH, .Next)?
+    assert next.len() == 2 && next[0].range.end == 5880 && next[1].range == sound.Span { start: 5880, end: LENGTH } && next[1].program == 7056
+    let previous = sheet.pieces(disc()?, LENGTH, .Previous)?
+    assert previous[0].range.end == 7056 && previous[1].range.start == 7056
+    let omit = sheet.pieces(disc()?, LENGTH, .Omit)?
+    assert omit[0].range.end == 5880 && omit[1].range.start == 7056
+    sheet.tracks[0].offset = 588
+    for (gaps, start) in [(Gaps.Previous, 0u64), (.Next, 0), (.Omit, 588)] { assert sheet.pieces(disc()?, LENGTH, gaps)?[0].range.start == start }
+}
+
+test "tracks have to fit the recording" {
+    for case in 0..8u64 {
+        let sheet = sample_sheet()
+        let format = disc()?
+        let total = LENGTH
+        match case {
+            0 => sheet.tracks[0].indices[0].offset = 588,
+            1 => sheet.tracks[0].indices[0].number = 0,
+            2 => sheet.tracks[1].offset = 0,
+            3 => sheet.tracks[1].indices[1].offset = LENGTH,
+            4 => sheet.tracks[1].offset = 999600,
+            5 => total += 1,
+            6 => format = sound.Format.new(44100, 1, 16, .None)?,
+            _ => {
+                sheet.cd = false
+                sheet.tracks[2].number = 255
+                sheet.tracks[1].indices[1].offset = std.u64.MAX
+            },
+        }
+        assert (try sheet.pieces(format, total, .Next)) is .Err(.Refused(_))
+    }
+}
+
+test "cue text keeps every index and flag" {
+    let sheet = sample_sheet()
+    let text = sheet.text()?
+    assert text.contains("INDEX 00 00:00:10") && text.contains("INDEX 01 00:00:12") && text.contains("FLAGS PRE")
+    assert text.contains("REM FLAC__lead-out 170 44100") && Sheet.parse(text, disc()?, LENGTH)? == sheet
+}
+
+test "metaflac's sample offsets become offsets inside the track" {
+    let text = "FILE \"ignored.flac\" FLAC\n  TRACK 01 AUDIO\n\tINDEX 01 0\r\nTRACK 02 DATA\n INDEX 00 32000\n INDEX 01 35555\n REM FLAC__lead-in 0\n REM FLAC__lead-out 255 44100\n"
+    let sheet = Sheet.parse(text, disc()?, LENGTH)?
+    assert !sheet.cd && sheet.tracks[1].offset == 32000 && sheet.tracks[1].indices[1].offset == 3555 && sheet.tracks[1].data
+    assert sheet.text()?.contains("INDEX 01 35555")
+}
+
+test "sectors are counted without rounding" {
+    assert parse_stamp("03:07:74") == .Some((187 * 75 + 74) * 588) && stamp(588 * 75 * 60 * 112, true) == "112:00:00"
+}
+
+test "refused lines are named" {
+    for line in ["PREGAP 00:01:00", "INDEX 01 00:00:75", "INDEX 00 12", "FLAGS PRE DCP", "FILE second.flac FLAC", "TITLE Note", "ISRC bad"] {
+        let text = "FILE \"first\" FLAC\nTRACK 01 AUDIO\nINDEX 01 00:00:00\n$line"
+        assert (try Sheet.parse(text, disc()?, LENGTH)) is .Err(.Refused(why)) && why.contains("line 4 ")
+    }
+    for text in ["", "INDEX 01 0", "TRACK 01 AUDIO", "TRACK 01 AUDIO\nINDEX 01 0\nREM FLAC__lead-out 255 42"] {
+        assert (try Sheet.parse(text, disc()?, LENGTH)) is .Err(.Refused(_))
+    }
+}

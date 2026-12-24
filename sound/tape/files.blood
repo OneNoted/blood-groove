@@ -1,0 +1,43 @@
+namespace tape
+
+const FLUSH_BYTES: u64 = 1_048_576
+
+pub fn map(path: str) -> std.ReadMap needs { std.sys.Fs } fails { std.sys.IoError } { std.sys.Fs.mmap_ro_os(std.path.OsPath.from_str(path))? }
+
+pub fn unmap(move file: std.ReadMap) { let _ = try file.close() }
+
+pub fn read_text(path: str, most: u64) -> str needs { std.sys.Fs } fails { sound.Fault, std.sys.IoError } {
+    let file = map(path)?
+    defer unmap(move file)
+    if file.len() > most { fail .Refused("$path is longer than $most bytes") }
+    std.text.from_utf8_slice(file.view_of()) ?? fail .Refused("$path is not UTF-8 text")
+}
+
+pub fn check_new(path: str) needs { std.sys.Fs } fails { sound.Fault, std.sys.IoError } {
+    if std.sys.Fs.exists(path)? { fail .Refused("$path already exists, choose a new name") }
+}
+
+pub fn create<R>(path: str, write: std.os.Fd -> R fails E) -> R needs { std.sys.Fs } fails { sound.Fault, std.sys.IoError, E } {
+    check_new(path)?
+    let (part, file) = std.sys.AtomicFile.create(path, 0o666)?.into_parts()
+    errdefer { let _ = try std.sys.Fs.remove_os(part) }
+    let result = {
+        defer std.sys.Fs.close_quiet(move file)
+        write(file)?
+    }
+    std.sys.Fs.rename_os(part, std.path.OsPath.from_str(path))?
+    result
+}
+
+pub fn Track.flush(mut track: Track, file: std.os.Fd) needs { std.sys.Fs } fails { std.sys.IoError } {
+    if track.bytes.len() < FLUSH_BYTES { return }
+    std.sys.Fs.write_all(file, track.bytes)?
+    track.bytes.clear()
+}
+
+pub fn Track.close(mut track: Track, file: std.os.Fd) needs { std.sys.Fs } fails { sound.Fault, std.sys.IoError } {
+    let header = track.finish()?
+    std.sys.Fs.write_all(file, track.bytes)?
+    let done: u64 = 0
+    while done < header.len() { done += std.sys.Fs.write_at(file, done, header.view_of()[done..])? }
+}

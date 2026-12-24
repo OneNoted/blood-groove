@@ -1,0 +1,51 @@
+namespace tape
+
+pub struct Frames {
+    pub at: u64
+    pub sample: u64 = 0
+    numbering: Option<codec.Numbering> = .None
+}
+
+pub fn Frames.first(header: meta.Header) -> Frames { Frames { at: header.audio } }
+
+pub fn Frames.near(data: [u8], header: meta.Header, sample: u64) -> (Frames, Option<meta.SeekPoint>) {
+    if header.seek.before(sample) is .Some(point) && point.offset < data.len() - header.audio {
+        let at = header.audio + point.offset
+        let landed = try codec.Header.read(data, at, header.info)
+        if landed is .Ok(found) && found.start(header.info) == point.sample { return (Frames { at, sample: point.sample }, .Some(point)) }
+    }
+    (Frames.first(header), .None)
+}
+
+fn Frames.check(frames: Frames, frame: codec.Frame, info: codec.StreamInfo, last: bool) fails { codec.Flaw } {
+    let count = frame.header.count
+    let end = frame.start + count
+    if frame.start != frames.sample || (frames.numbering ?? frame.header.numbering) != frame.header.numbering { fail .WrongPosition }
+    if frame.size < info.min_frame || (info.max_frame > 0 && frame.size > info.max_frame) { fail .WrongSize }
+    let short = count < info.min_block || (frame.header.numbering == .Frames && count != info.max_block)
+    if short && !last { fail .WrongSize }
+    let total = info.total ?? end
+    if end > total || (last && end != total) { fail .WrongPosition }
+}
+
+pub fn Frames.next(mut frames: Frames, data: [u8], header: meta.Header) -> Option<codec.Frame> fails { sound.Fault } {
+    let at = frames.at
+    if at == data.len() {
+        if frames.sample == 0 { fail .Refused("the FLAC file has no audio frames") }
+        return .None
+    }
+    let checked = try {
+        let frame = codec.Frame.read(data, at, header.info)?
+        frames.check(frame, header.info, frame.end() == data.len())?
+        frame
+    }
+    match move checked {
+        .Err(flaw) => fail .Damaged { flaw, at },
+        .Ok(frame) => {
+            frames.at = frame.end()
+            frames.sample = frame.span().end
+            frames.numbering = .Some(frame.header.numbering)
+            .Some(frame)
+        },
+    }
+}

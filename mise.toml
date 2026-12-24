@@ -1,116 +1,25 @@
-[tools]
-python = "3.14.7"
-rust = "1.96.1"
-
-[tools."cargo:AfkaraLP/transfusion"]
-version = "rev:543fb88ec255ab785ac9098b5693c81f5394a580"
-locked = true
-install_env = { TRANSFUSION_RUNTIME = "0", CARGO_BUILD_JOBS = "2", CARGO_NET_GIT_FETCH_WITH_CLI = "true" }
-
 [tasks.check]
-run = "transfusion check"
+description = "Type check every package"
+run = "blood check"
+
+[tasks.lint]
+description = "Lint every package"
+run = "blood lint cli sound mixer"
 
 [tasks.test]
-depends = ["check"]
-run = "transfusion test"
+description = "Run all tests"
+run = "blood test"
 
-[tasks.run]
-run = "transfusion run --"
+[tasks.build]
+description = "Build the program into build/groove"
+run = ["mkdir -p build", "blood build -o build/groove"]
+
+[tasks.pack]
+description = "Put the pages and the mixer library into the program, after a change in studio/, mixer/ or sound/mix/"
+wait_for = ["build"]
+run = "sh studio/pack.sh"
 
 [tasks.oracle]
-run = "python3 tools/verify.py"
-
-[tasks.test-decode]
-run = "python3 tools/check_decode.py"
-
-[tasks.test-encode]
-run = "python3 tools/check_encode.py"
-
-[tasks.test-models]
-run = "python3 tools/check_models.py"
-
-[tasks.test-seek]
-run = "python3 tools/check_seek.py"
-
-[tasks.test-edits]
-run = "python3 tools/check_edits.py"
-
-[tasks.test-stream]
-run = "python3 tools/check_stream.py"
-
-[tasks.test-measure]
-run = "python3 tools/check_measure.py"
-
-[tasks.test-study]
-run = "python3 tools/check_study.py"
-
-[tasks.test-demo]
-run = "python3 tools/check_demo.py"
-
-[tasks.test-spectrum]
-run = "python3 tools/check_spectrum.py"
-
-[tasks.test-tuner]
-run = "python3 tools/check_tuner.py"
-
-[tasks.test-map]
-run = "python3 tools/check_map.py"
-
-[tasks.test-practice]
-run = "python3 tools/check_practice.py"
-
-[tasks.test-metadata]
-run = "python3 tools/check_metadata.py"
-
-[tasks.test-art]
-run = "python3 tools/check_art.py"
-
-[tasks.test-cues]
-run = "python3 tools/check_cues.py"
-
-[tasks.test-split]
-run = "python3 tools/check_split.py"
-
-[tasks.test-audit]
-run = "python3 tools/check_audit.py"
-
-[tasks.test-album]
-run = "python3 tools/check_album.py"
-
-[tasks.test-loudness]
-run = "python3 tools/check_loudness.py"
-
-[tasks.test-gain]
-run = "python3 tools/check_gain.py"
-
-[tasks.test-salvage]
-run = "python3 tools/check_salvage.py"
-
-[tasks.test-reconcile]
-run = "python3 tools/check_reconcile.py"
-
-[tasks.test-review]
-run = "python3 tools/check_review.py"
-
-[tasks.test-montage]
-run = "python3 tools/check_montage.py"
-
-[tasks.editor-module]
-run = "mkdir -p build && transfusion build groove.arrange_edits --target wasm32-unknown-unknown -o build/timeline.wasm"
-
-[tasks.editor]
-depends = ["editor-module"]
-run = "transfusion run -- editor"
-
-[tasks.test-editor]
-depends = ["editor-module"]
-run = "python3 tools/check_editor.py"
-
-[tasks.test-rehearsal]
-run = "python3 tools/check_rehearsal.py"
-
-[tasks.test-sync]
-run = "python3 tools/check_sync.py"
-
-[tasks.test-all]
-run = "python3 tools/check_all.py"
+description = "Compare with flac, metaflac and FFmpeg, and use the pages in Chromium (needs Python, and CHROME if the browser has another name)"
+depends = ["build"]
+run = "python3 -m unittest discover -s tests/oracle"

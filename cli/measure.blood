@@ -72,7 +72,11 @@ fn loudness(args: Loudness, source: tape.Source, data: [u8]) needs { std.sys.Std
 fn loudness_text(report: level.Loudness) -> str {
     let table = Table.of(["Measure", "Value"])
     table.row(["Integrated", quantity(report.integrated.lufs, "LUFS")])
-    if report.range_lu is .Some(span) { table.row(["Range", "${level.hundredths(span.lu)} LU, ${level.hundredths(span.low)} to ${level.hundredths(span.high)} LUFS"]) } else { table.row(["Range", "none"]) }
+    table.row(["Range", if report.range_lu is .Some(span) {
+        "${level.hundredths(span.lu)} LU, ${level.hundredths(span.low)} to ${level.hundredths(span.high)} LUFS"
+    } else {
+        "none"
+    }])
     table.row(["Loudest 400 ms", quantity(report.momentary_max, "LUFS")])
     table.row(["Loudest 3 s", quantity(report.short_term_max, "LUFS")])
     table.row(["Sample peak", quantity(report.sample_peak_db, "dBFS")])
@@ -96,7 +100,8 @@ fn headroom_text(report: level.Headroom) -> str {
     let table = Table.of(["Channel", "Sample dBFS", "At", "Curve dBFS", "At", "Above ceiling", "Longest"])
     for i in 0..report.planes.len() {
         let plane = report.planes[i]
-        table.row(["$i", decibels(plane.sample_db), "${plane.sample_at}", decibels(plane.interpolated_db), std.text.fmt_f64_fixed(plane.at_eighth.to_f64() / 8.0, 3), "${plane.above}", "${plane.longest}"])
+        let at = std.text.fmt_f64_fixed(plane.at_eighth.to_f64() / 8.0, 3)
+        table.row(["$i", decibels(plane.sample_db), "${plane.sample_at}", decibels(plane.interpolated_db), at, "${plane.above}", "${plane.longest}"])
     }
     "${table.text()}\nRoom for ${quantity(report.max_gain_db, "dB")} up to ${level.hundredths(report.ceiling)} dBFS, points above the ceiling are counted at ${4 * report.rate} Hz\n"
 }
@@ -148,7 +153,10 @@ fn pitch_text(report: tone.PitchReport) -> str {
     let head = "${report.notes.len()} notes in ${report.frames.len()} windows, A4 at ${report.config.reference} Hz\n"
     if report.notes.is_empty() { return "${head}Nothing was held long enough. Try another --range, --size or --minimum, or look at --json.\n" }
     let table = Table.of(["Start", "End", "Note", "Cents", "Spread", "Clarity %"])
-    for note in report.notes { table.row(["${note.start}", "${note.end}", note.name.clone(), level.hundredths(note.cents), level.hundredths(note.spread), level.hundredths(note.clarity * 100.0)]) }
+    for note in report.notes {
+        let clarity = level.hundredths(note.clarity * 100.0)
+        table.row(["${note.start}", "${note.end}", note.name.clone(), level.hundredths(note.cents), level.hundredths(note.spread), clarity])
+    }
     "$head\n${table.text()}"
 }
 

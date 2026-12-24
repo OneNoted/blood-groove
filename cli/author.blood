@@ -85,7 +85,9 @@ fn art(args: Art, header: meta.Header, data: [u8]) needs { std.sys.Fs, std.sys.S
     let table = Table.of(["Index", "Role", "Media", "Width", "Height", "Bytes", "Description"])
     for row in rows {
         let picture = row.picture
-        table.row(["${row.index}", row.role.clone(), if picture.is_link() { "link" } else { picture.media.clone() }, "${picture.width}", "${picture.height}", "${row.size}", meta.printable(picture.description)])
+        let media = if picture.is_link() { "link" } else { picture.media.clone() }
+        let note = meta.printable(picture.description)
+        table.row(["${row.index}", row.role.clone(), media, "${picture.width}", "${picture.height}", "${row.size}", note])
     }
     say(table.text())?
 }
@@ -132,7 +134,9 @@ fn cues(args: Cues, source: tape.Source, header: meta.Header, data: [u8]) needs 
 fn cues_text(pieces: [cue.Piece]) -> str {
     let table = Table.of(["Track", "Start", "Music", "End", "Samples", "Kind", "ISRC"])
     for piece in pieces {
-        table.row(["${piece.number}", "${piece.range.start}", "${piece.program}", "${piece.range.end}", "${piece.range.len()}", if piece.data { "data" } else if piece.pre { "pre-emphasis" } else { "audio" }, piece.isrc.clone() ?? ""])
+        let span = piece.range
+        let kind = if piece.data { "data" } else if piece.pre { "pre-emphasis" } else { "audio" }
+        table.row(["${piece.number}", "${span.start}", "${piece.program}", "${span.end}", "${span.len()}", kind, piece.isrc.clone() ?? ""])
     }
     table.text()
 }

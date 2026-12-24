@@ -74,7 +74,10 @@ fn join(args: Join, sources: [tape.Source], data: Vec<[u8]>) needs { std.sys.Fs,
         say_json(JoinPlan { rate: format.rate, channels: format.channels, bits: format.bits, samples: plan.samples, pieces: plan.pieces.clone() })?
     } else if args.output.is_none() {
         let table = Table.of(["Piece", "Start", "End", "Samples", "Output", "File"])
-        for piece in plan.pieces { table.row(["${piece.input + 1}", "${piece.start}", "${piece.end}", "${piece.end - piece.start}", "${piece.output}", args.pieces[piece.input].path.clone()]) }
+        for piece in plan.pieces {
+            let path = args.pieces[piece.input].path.clone()
+            table.row(["${piece.input + 1}", "${piece.start}", "${piece.end}", "${piece.span().len()}", "${piece.output}", path])
+        }
         say("${table.text()}\n${describe(format, plan.samples)}\n")?
     }
 }
@@ -193,7 +196,13 @@ fn Comparison.add(mut report: Comparison, left: sound.Block, right: sound.Block,
 fn compare(args: Compare, sources: [tape.Source], data: Vec<[u8]>) -> u8 needs { std.sys.Stdio } fails { sound.Fault, std.sys.IoError } {
     sources[0].check_like(sources[1])?
     let common = std.num.min(sources[0].total, sources[1].total)
-    let report = Comparison { equal: false, left_samples: sources[0].total, right_samples: sources[1].total, compared: common, channels: [ChannelDifference {} for _ in 0..sources[0].format.channels] }
+    let report = Comparison {
+        equal: false,
+        left_samples: sources[0].total,
+        right_samples: sources[1].total,
+        compared: common,
+        channels: [ChannelDifference {} for _ in 0..sources[0].format.channels],
+    }
     let readers = [sources[i].reader(data[i], sources[i].whole()) for i in 0..2u64]
     let held: Vec<sound.Block> = [sound.Block { planes: [] }, sound.Block { planes: [] }]
     let at: u64 = 0

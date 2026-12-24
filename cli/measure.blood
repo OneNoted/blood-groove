@@ -1,0 +1,168 @@
+namespace groove
+
+const MOST_COLUMNS: u64 = 8192
+const MOST_PEAKS: u64 = 32
+
+fn measure(args: Measure, source: tape.Source, data: [u8]) needs { std.sys.Stdio } fails { sound.Fault, std.sys.IoError } {
+    if args.columns > MOST_COLUMNS { fail .Refused("--columns goes up to $MOST_COLUMNS, not ${args.columns}") }
+    let span = part_of(source, args.range)?
+    let meter = level.Meter.new(source.format, span, args.columns)
+    let reader = source.reader(data, span)
+    while reader.next(source, data)? is .Some(block) { meter.add(block) }
+    let report = meter.finish()
+    if args.json { say_json(report)? } else { say(measurement_text(report, source.format))? }
+}
+
+fn measurement_text(report: level.Measurement, format: sound.Format) -> str {
+    let table = Table.of(["Channel", "Peak dBFS", "At", "RMS dBFS", "Offset", "Full scale", "Zeros"])
+    for i in 0..report.channels.len() {
+        let levels = report.channels[i]
+        table.row(["$i", decibels(levels.peak_db), "${levels.peak_at}", decibels(levels.rms_db), level.hundredths(levels.dc), "${levels.endpoint_count}", "${levels.zeros}"])
+    }
+    let out = std.text.Builder.from_str("${describe(format, report.range.len())}\n\n${table.text()}")
+    if report.stereo is .Some(stereo) { out.push_line("\nCorrelation ${decibels(stereo.correlation)}, mid ${quantity(stereo.mid_db, "dBFS")}, side ${quantity(stereo.side_db, "dBFS")}") }
+    if !report.waveform.is_empty() {
+        let columns = Table.of(["Channel", "Start", "End", "Lowest", "Highest", "RMS"])
+        for i in 0..report.waveform.len() {
+            for column in report.waveform[i] { columns.row(["$i", "${column.start}", "${column.end}", "${column.minimum}", "${column.maximum}", level.hundredths(column.rms)]) }
+        }
+        out.push_str("\n${columns.text()}")
+    }
+    out.finish()
+}
+
+@derive(std.Json)
+struct MarkReport {
+    rate: u64
+    range: sound.Span
+    marks: level.Marks
+    takes: Vec<sound.Span>
+}
+
+fn marks(args: Marks, source: tape.Source, data: [u8]) needs { std.sys.Stdio } fails { sound.Fault, std.sys.IoError } {
+    let span = part_of(source, args.range)?
+    let rate = source.format.rate
+    let options = level.MarkOptions { quiet: args.quiet, hold: args.hold.at(rate, 0)?, bridge: args.bridge.at(rate, 0)?, rails: args.rails }
+    if options.hold == 0 || options.rails == 0 { fail .Refused("--hold and --rails need at least one sample") }
+    let marker = level.Marker.new(source.format, span.start, options)
+    let reader = source.reader(data, span)
+    while reader.next(source, data)? is .Some(block) { marker.add(block)? }
+    let found = marker.finish()?
+    let report = MarkReport { rate, range: span, takes: level.takes_between(span, found.quiet), marks: found }
+    if args.json { say_json(report)? } else { say(marks_text(report))? }
+}
+
+fn marks_text(report: MarkReport) -> str {
+    let table = Table.of(["Kind", "Start", "End", "Samples", "Detail"])
+    for take in report.takes { table.row(["take", "${take.start}", "${take.end}", "${take.len()}", ""]) }
+    for quiet in report.marks.quiet { table.row(["quiet", "${quiet.start}", "${quiet.end}", "${quiet.end - quiet.start}", "${quiet.interruptions} louder samples bridged"]) }
+    for rail in report.marks.endpoints { table.row(["full scale", "${rail.start}", "${rail.end}", "${rail.end - rail.start}", "channel ${rail.channel} at ${rail.value}"]) }
+    "Quiet means at most ${report.marks.threshold}, at ${report.rate} Hz\n\n${table.text()}"
+}
+
+fn loudness(args: Loudness, source: tape.Source, data: [u8]) needs { std.sys.Stdio } fails { sound.Fault, std.sys.IoError } {
+    let span = part_of(source, args.range)?
+    let meter = level.LoudnessMeter.new(source.format, span)?
+    let reader = source.reader(data, span)
+    while reader.next(source, data)? is .Some(block) { meter.add(block) }
+    let report = meter.finish(args.timeline || args.csv)
+    if args.csv { say(report.csv())? } else if args.json { say_json(report)? } else { say(loudness_text(report))? }
+}
+
+fn loudness_text(report: level.Loudness) -> str {
+    let table = Table.of(["Measure", "Value"])
+    table.row(["Integrated", quantity(report.integrated.lufs, "LUFS")])
+    if report.range_lu is .Some(span) { table.row(["Range", "${level.hundredths(span.lu)} LU, ${level.hundredths(span.low)} to ${level.hundredths(span.high)} LUFS"]) } else { table.row(["Range", "none"]) }
+    table.row(["Loudest 400 ms", quantity(report.momentary_max, "LUFS")])
+    table.row(["Loudest 3 s", quantity(report.short_term_max, "LUFS")])
+    table.row(["Sample peak", quantity(report.sample_peak_db, "dBFS")])
+    table.row(["Gate", "${quantity(report.integrated.gate, "LUFS")}, ${report.integrated.retained} of ${report.integrated.blocks} blocks above it"])
+    if report.timeline.is_empty() { return table.text() }
+    let moments = Table.of(["End", "400 ms LUFS", "3 s LUFS"])
+    for moment in report.timeline { moments.row(["${moment.end}", decibels(moment.momentary), decibels(moment.short_term)]) }
+    "${table.text()}\n${moments.text()}"
+}
+
+fn headroom(args: Headroom, source: tape.Source, data: [u8]) needs { std.sys.Stdio } fails { sound.Fault, std.sys.IoError } {
+    let span = part_of(source, args.range)?
+    let meter = level.PeakMeter.new(source.format, span, args.ceiling)?
+    let reader = source.reader(data, span)
+    while reader.next(source, data)? is .Some(block) { meter.add(block) }
+    let report = meter.finish()
+    if args.json { say_json(report)? } else { say(headroom_text(report))? }
+}
+
+fn headroom_text(report: level.Headroom) -> str {
+    let table = Table.of(["Channel", "Sample dBFS", "At", "Curve dBFS", "At", "Above ceiling", "Longest"])
+    for i in 0..report.planes.len() {
+        let plane = report.planes[i]
+        table.row(["$i", decibels(plane.sample_db), "${plane.sample_at}", decibels(plane.interpolated_db), std.text.fmt_f64_fixed(plane.at_eighth.to_f64() / 8.0, 3), "${plane.above}", "${plane.longest}"])
+    }
+    "${table.text()}\nRoom for ${quantity(report.max_gain_db, "dB")} up to ${level.hundredths(report.ceiling)} dBFS, points above the ceiling are counted at ${4 * report.rate} Hz\n"
+}
+
+@derive(std.Json)
+struct GainReport {
+    before: level.Programme
+    gain: level.Gain
+    after: Option<level.Programme>
+}
+
+fn normalize(args: Normalize, source: tape.Source, data: [u8]) needs { std.sys.Fs, std.sys.Stdio } fails { sound.Fault, std.sys.IoError } {
+    if !(args.target >= -60.0 && args.target <= 0.0) { fail .Refused("--target lies between -60 and 0 LUFS") }
+    let before = level.measure(source, data, args.ceiling)?
+    let gain = before.gain_to(args.target)?
+    let after: Option<level.Programme> = .None
+    if args.output is .Some(path) { after = .Some(tape.create(path) { file => level.render(source, data, gain, args.ceiling, file)? }?) }
+    let report = GainReport { before, gain, after }
+    if args.json { say_json(report)? } else { say(gain_text(report, args.ceiling))? }
+}
+
+fn gain_text(report: GainReport, ceiling: f64) -> str {
+    let gain = report.gain
+    let reason = if gain.limited { ", held back by the ceiling of ${level.hundredths(ceiling)} dBFS" } else { "" }
+    let text = "${quantity(report.before.levels.integrated.lufs, "LUFS")} now, a gain of ${level.hundredths(gain.applied_db)} dB makes it ${level.hundredths(gain.estimated_lufs)} LUFS$reason\n"
+    if report.after is .Some(after) { text.push("The new file has ${quantity(after.levels.integrated.lufs, "LUFS")} and ${quantity(after.peaks.max_gain_db, "dB")} of room below the ceiling\n") }
+    text
+}
+
+fn pitch(args: Pitch, source: tape.Source, data: [u8]) needs { std.sys.Stdio } fails { sound.Fault, std.sys.IoError } {
+    let usual = tone.PitchConfig.usual(source.format.rate)
+    let size = args.size ?? usual.size
+    let config = tone.PitchConfig {
+        size,
+        hop: args.hop ?? size / 4,
+        low: args.low,
+        high: args.high ?? usual.high,
+        gate: args.gate,
+        clarity: args.clarity,
+        reference: args.reference,
+        ..usual
+    }
+    if args.minimum == 0 { fail .Refused("--minimum needs at least one window") }
+    let report = tone.track_pitch(source, data, part_of(source, args.range)?, config, args.channel, args.minimum)?
+    if args.json { say_json(report)? } else { say(pitch_text(report))? }
+}
+
+fn pitch_text(report: tone.PitchReport) -> str {
+    let head = "${report.notes.len()} notes in ${report.frames.len()} windows, A4 at ${report.config.reference} Hz\n"
+    if report.notes.is_empty() { return "${head}Nothing was held long enough. Try another --range, --size or --minimum, or look at --json.\n" }
+    let table = Table.of(["Start", "End", "Note", "Cents", "Spread", "Clarity %"])
+    for note in report.notes { table.row(["${note.start}", "${note.end}", note.name.clone(), level.hundredths(note.cents), level.hundredths(note.spread), level.hundredths(note.clarity * 100.0)]) }
+    "$head\n${table.text()}"
+}
+
+fn spectrum(args: Spectrum, source: tape.Source, data: [u8]) needs { std.sys.Stdio } fails { sound.Fault, std.sys.IoError } {
+    if args.top == 0 || args.top > MOST_PEAKS { fail .Refused("--top goes from 1 to $MOST_PEAKS, not ${args.top}") }
+    let options = tone.SpectrumOptions { size: args.size, pick: args.channel, reference: args.reference, top: args.top }
+    let report = tone.spectrum(source, data, part_of(source, args.range)?, options)?
+    if args.json { say_json(report)? } else { say(spectrum_text(report))? }
+}
+
+fn spectrum_text(report: tone.Spectrum) -> str {
+    let head = "${report.windows} windows of ${report.size} samples, ${level.hundredths(report.step)} Hz apart, A4 at ${report.reference} Hz\n"
+    if report.peaks.is_empty() { return "${head}No peak is louder than -120 dBFS.\n" }
+    let table = Table.of(["Hz", "dBFS", "Note", "Cents"])
+    for peak in report.peaks { table.row([level.hundredths(peak.hz), level.hundredths(peak.db), peak.note.name.clone(), level.hundredths(peak.note.cents)]) }
+    "$head\n${table.text()}"
+}

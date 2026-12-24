@@ -1,0 +1,198 @@
+namespace groove
+
+@derive(std.Json)
+struct HeaderPlan {
+    input_bytes: u64
+    output_bytes: u64
+    input_audio: u64
+    output_audio: u64
+    input_padding: u64
+    output_padding: u64
+}
+
+fn tags_text(tags: [meta.Tag]) -> str {
+    let out = ""
+    for tag in tags { out.push("${tag.name}=${meta.printable(tag.value)}\n") }
+    out
+}
+
+fn header_text(before: meta.Header, updated: [u8], size: u64) -> str fails { sound.Fault } {
+    let after = meta.Header.read(updated)?
+    let table = Table.of(["", "Now", "Then"])
+    table.row(["File bytes", "$size", "${size - before.audio + after.audio}"])
+    table.row(["Audio starts at", "${before.audio}", "${after.audio}"])
+    table.row(["Padding", "${before.padding()}", "${after.padding()}"])
+    table.row(["Tags", "${before.tags.fields.len()}", "${after.tags.fields.len()}"])
+    table.text()
+}
+
+fn save_header(path: str, updated: [u8], header: meta.Header, data: [u8]) needs { std.sys.Fs } fails { sound.Fault, std.sys.IoError } {
+    let _ = meta.Header.read(updated)?
+    tape.create(path) { file => write_header(updated, data[header.audio..], file)? }?
+}
+
+fn tags(args: Tags, header: meta.Header, data: [u8]) needs { std.sys.Fs, std.sys.Stdio } fails { sound.Fault, std.sys.IoError } {
+    let load: Option<Vec<meta.Tag>> = .None
+    if args.load is .Some(path) { load = .Some(sound.decode<Vec<meta.Tag>>(read_json(path)?, path)?) }
+    let changes = load.is_some() || args.clear || !args.drop.is_empty() || !args.set.is_empty() || !args.add.is_empty()
+    let revised = header.tags.clone()
+    if changes {
+        if header.find(.Tags).is_none() { revised.vendor = meta.VENDOR }
+        revised.revise(meta.Revision { load, clear: args.clear, drop: args.drop.clone(), set: args.set.clone(), add: args.add.clone() })?
+    }
+    let plan = changes || args.pad.is_some()
+    if args.output.is_some() && !plan { fail .Refused("-o needs a change to write, such as --set, --drop or --pad") }
+    let updated = std.bytes.Bytes.new()
+    if plan {
+        let parts = header.parts(data)
+        if changes { meta.replace_part(mut parts, meta.Part.tags(revised)) }
+        updated = meta.revise(header, parts, args.pad ?? .Auto)?
+    }
+    if args.output is .Some(path) { save_header(path, updated, header, data)? }
+    if args.json { say_json(revised.fields)? } else if args.output.is_none() {
+        say(tags_text(revised.fields))?
+        if plan { say("\n${header_text(header, updated, data.len())?}")? }
+    }
+}
+
+@derive(std.Json)
+struct PictureRow {
+    index: u64
+    role: str
+    size: u64
+    picture: meta.Picture
+}
+
+fn picture_at(placed: [meta.Placed], index: u64) -> u64 fails { sound.Fault } {
+    if index < placed.len() { return index }
+    fail .Refused(if placed.is_empty() { "the recording has no pictures" } else { "there is no picture $index, the last one is ${placed.len() - 1}" })
+}
+
+fn art(args: Art, header: meta.Header, data: [u8]) needs { std.sys.Fs, std.sys.Stdio } fails { sound.Fault, std.sys.IoError } {
+    let placed = header.pictures(data)?
+    let changes = args.front.is_some() || args.add.is_some() || args.drop.is_some()
+    if changes || args.extract.is_some() {
+        let path = args.output.clone() ?? fail .Refused("name the new file with -o")
+        if args.extract is .Some(index) {
+            let picture = placed[picture_at(placed, index)?]
+            if picture.picture.is_link() { fail .Refused("picture $index is only a link") }
+            tape.create(path) { file => std.sys.Fs.write_all(file, data[picture.at..picture.at + picture.size])? }?
+            return
+        }
+        save_header(path, meta.revise(header, art_parts(args, header, data, placed)?, args.pad)?, header, data)?
+        return
+    }
+    if args.output.is_some() { fail .Refused("-o needs --front, --add, --drop or --extract") }
+    let rows = [PictureRow { index: i, role: placed[i].picture.label(), size: placed[i].size, picture: placed[i].picture.clone() } for i in 0..placed.len()]
+    if args.json {
+        say_json(rows)?
+        return
+    }
+    if rows.is_empty() {
+        say("The recording has no pictures.\n")?
+        return
+    }
+    let table = Table.of(["Index", "Role", "Media", "Width", "Height", "Bytes", "Description"])
+    for row in rows {
+        let picture = row.picture
+        table.row(["${row.index}", row.role.clone(), if picture.is_link() { "link" } else { picture.media.clone() }, "${picture.width}", "${picture.height}", "${row.size}", meta.printable(picture.description)])
+    }
+    say(table.text())?
+}
+
+fn art_parts(args: Art, header: meta.Header, data: [u8], placed: [meta.Placed]) -> Vec<meta.Part> needs { std.sys.Fs } fails { sound.Fault, std.sys.IoError } {
+    let parts = header.parts(data)
+    if args.drop is .Some(which) {
+        match which {
+            .All => meta.drop_parts(mut parts, .Picture),
+            .One(index) => { let _ = try parts.remove(placed[picture_at(placed, index)?].section) },
+        }
+        return parts
+    }
+    let (role, path) = if args.add is .Some(added) { (added.0, added.1.clone()) } else { (meta.FRONT_COVER, args.front.clone() ?? "") }
+    if role > meta.MOST_ROLE { fail .Refused("picture roles go from 0 to ${meta.MOST_ROLE}, not $role") }
+    let file = tape.map(path)?
+    defer tape.unmap(move file)
+    let picture = meta.Picture { role, description: args.description.clone(), ..meta.read_image(file.view_of())? }
+    meta.add_picture(mut parts, placed, picture, file.view_of(), args.front.is_some())?
+    parts
+}
+
+fn cues(args: Cues, source: tape.Source, header: meta.Header, data: [u8]) needs { std.sys.Fs, std.sys.Stdio } fails { sound.Fault, std.sys.IoError } {
+    let changes = args.load.is_some() || args.drop
+    if args.output.is_some() != changes { fail .Refused("--load and --drop write a new file, name it with -o") }
+    if args.output is .Some(path) {
+        let parts = header.parts(data)
+        if args.load is .Some(cue_path) {
+            let text = read_json(cue_path)?
+            let sheet = if text.trim_view().starts_with("{") { sound.decode<cue.Sheet>(text, cue_path)? } else { cue.Sheet.parse(text, source.format, source.total)? }
+            let _ = sheet.pieces(source.format, source.total, .Next)?
+            meta.replace_part(mut parts, sheet.write()?)
+        } else {
+            let _ = cue.Sheet.find(header, data)?
+            meta.drop_parts(mut parts, .Cues)
+        }
+        save_header(path, meta.revise(header, parts, args.pad)?, header, data)?
+        return
+    }
+    let sheet = cue.Sheet.find(header, data)?
+    if args.text { say(sheet.text()?)? } else if args.json { say_json(sheet)? } else { say(cues_text(sheet.pieces(source.format, source.total, args.gaps)?))? }
+}
+
+fn cues_text(pieces: [cue.Piece]) -> str {
+    let table = Table.of(["Track", "Start", "Music", "End", "Samples", "Kind", "ISRC"])
+    for piece in pieces {
+        table.row(["${piece.number}", "${piece.range.start}", "${piece.program}", "${piece.range.end}", "${piece.range.len()}", if piece.data { "data" } else if piece.pre { "pre-emphasis" } else { "audio" }, piece.isrc.clone() ?? ""])
+    }
+    table.text()
+}
+
+fn album(args: Album, sources: [tape.Source], data: Vec<[u8]>) needs { std.sys.Fs, std.sys.Stdio } fails { sound.Fault, std.sys.IoError } {
+    let manifest = album.Album.parse(tape.read_text(args.manifest, album.LONGEST_MANIFEST)?)?
+    let plan = manifest.plan(sources)?
+    if args.output is .Some(path) {
+        let outcome = tape.create(path) { file => album.render(manifest, plan, sources, data, file)? }?
+        if !args.json { say(outcome_text(plan.samples, outcome))? }
+    }
+    if args.json { say_json(plan)? } else if args.output.is_none() { say(album_text(plan, args.inputs, sources[0].format))? }
+}
+
+fn album_text(plan: album.Plan, inputs: [str], format: sound.Format) -> str {
+    let table = Table.of(["Track", "Start", "End", "Samples", "Output", "Title", "Recording"])
+    for piece in plan.pieces {
+        let recording = if piece.input is .Some(input) { inputs[input - 1].clone() } else { "silence" }
+        table.row(["${piece.track}", "${piece.start}", "${piece.end}", "${piece.end - piece.start}", "${piece.output}", plan.credits[piece.track - 1].title.clone(), recording])
+    }
+    "${table.text()}\n${describe(format, plan.samples)}\n"
+}
+
+fn read_credits(path: Option<str>) -> Option<Vec<album.Credit>> needs { std.sys.Fs } fails { sound.Fault, std.sys.IoError } {
+    if path is .Some(given) { return .Some(album.parse_credits(tape.read_text(given, album.LONGEST_MANIFEST)?)?) }
+    .None
+}
+
+fn split(args: Split, source: tape.Source, header: meta.Header, data: [u8]) needs { std.sys.Fs, std.sys.Stdio } fails { sound.Fault, std.sys.IoError } {
+    let sheet = cue.Sheet.find(header, data)?
+    let credits = read_credits(args.credits)? ?? album.stored_credits(header.tags, sheet)?
+    let cuttings = album.cuttings(sheet.pieces(source.format, source.total, args.gaps)?, header.tags, credits)?
+    if args.output is .Some(prefix) {
+        let paths = ["$prefix${cutting.suffix}" for cutting in cuttings]
+        for path in paths { tape.check_new(path)? }
+        let done: Vec<str> = []
+        errdefer { for i in 0..done.len() { let _ = try std.sys.Fs.remove(done[i]) } }
+        for i in 0..cuttings.len() {
+            tape.create(paths[i]) { file => album.render_cutting(source, data, cuttings[i], file)? }?
+            done.push(paths[i].clone())
+        }
+    }
+    if args.json { say_json(cuttings)? } else { say(split_text(cuttings, args.output.clone() ?? ""))? }
+}
+
+fn split_text(cuttings: [album.Cutting], prefix: str) -> str {
+    let table = Table.of(["Start", "End", "Samples", "Title", "File"])
+    for cutting in cuttings {
+        let title = meta.Tags { fields: cutting.tags.clone() }.first("TITLE") ?? ""
+        table.row(["${cutting.range.start}", "${cutting.range.end}", "${cutting.range.len()}", meta.printable(title), "$prefix${cutting.suffix}"])
+    }
+    table.text()
+}

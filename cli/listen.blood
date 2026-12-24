@@ -1,0 +1,50 @@
+namespace groove
+
+fn read_score(path: str) -> score.Score needs { std.sys.Fs } fails { sound.Fault, std.sys.IoError } { score.Score.parse(tape.read_text(path, score.LONGEST_TEXT)?)? }
+
+fn demo(args: Demo) needs { std.sys.Fs } fails { sound.Fault, std.sys.IoError } { save_wave(args.output, synth.demo(args.bars, args.stem)?, synth.format(synth.DEMO_RATE)?)? }
+
+fn duet(args: Duet) needs { std.sys.Fs, std.sys.Stdio } fails { sound.Fault, std.sys.IoError } {
+    let piece = read_score(args.score)?
+    if args.output is .Some(path) {
+        save_wave(path, synth.duet(piece, args.voice), synth.format(synth.DUET_RATE)?)?
+        return
+    }
+    let chart = piece.chart(synth.DUET_RATE, 0)
+    if args.json { say_json(chart)? } else { say(chart_text(chart))? }
+}
+
+fn chart_text(chart: score.Chart) -> str {
+    let table = Table.of(["Line", "Note", "Start", "End", "Guide Hz", "Offset ¢", "Vibrato ¢"])
+    for note in chart.notes { table.row(["${note.line}", note.name.clone(), "${note.start}", "${note.end}", level.hundredths(note.hz), "${note.cents}", "${note.vibrato}"]) }
+    "${chart.bpm} BPM, A4 at ${chart.reference} Hz, ${chart.end - chart.start} samples at ${chart.rate} Hz\n\n${table.text()}"
+}
+
+fn coach(args: Coach, source: tape.Source, data: [u8]) needs { std.sys.Fs, std.sys.Stdio } fails { sound.Fault, std.sys.IoError } {
+    let rate = source.format.rate
+    let chart = read_score(args.score)?.chart(rate, args.start.at(rate, source.total)?)
+    let channel = args.channel ?? std.num.min(source.format.channels - 1, 1)
+    let report = score.listen(source, data, chart, score.Options { channel, tolerance: args.tolerance, partials: args.partials })?
+    if args.json { say_json(report)? } else { say(coaching_text(report))? }
+}
+
+fn coaching_text(report: score.Coaching) -> str {
+    let table = Table.of(["Line", "Note", "Start", "End", "Cents", "Span", "Verdict"])
+    for result in report.results {
+        let note = result.target
+        table.row(["${note.line}", note.name.clone(), "${note.start}", "${note.end}", decibels(result.cents), decibels(result.span), result.verdict.name()])
+    }
+    let text = "${report.centered} of ${report.results.len()} notes centered within ${report.tolerance} cents, ${report.measured} measured\n\n${table.text()}"
+    if !report.partials { return text }
+    let harmonics = Table.of(["Line", "Note", "Beat Hz", "Played Hz", "H1", "H2", "H3", "H4", "H5", "H6", "H7", "H8"])
+    for result in report.results {
+        let cells: Vec<str> = ["${result.target.line}", result.target.name.clone(), decibels(result.beats)]
+        if result.profile is .Some(profile) {
+            cells.push(level.hundredths(profile.fundamental))
+            for band in profile.bands { cells.push(decibels(band.relative)) }
+        }
+        while cells.len() < 12 { cells.push("–") }
+        harmonics.row(cells)
+    }
+    "$text\nHarmonics of the middle of each note, in dB below the strongest\n\n${harmonics.text()}"
+}

@@ -1,0 +1,82 @@
+namespace groove
+
+@derive(std.Json)
+struct EditorData {
+    edit: mix.Montage
+    channels: u64
+    wasm: str
+}
+
+@derive(std.Json)
+struct PageData {
+    @std.Json(flatten: true)
+    study: page.Study
+    editor: Option<EditorData>
+}
+
+struct Panel {
+    marker: str
+    markup: str
+    style: str
+    script: str
+}
+
+const EDITOR: Panel = Panel { marker: "@EDITOR@", markup: EDITOR_HTML, style: EDITOR_CSS, script: "$TIMELINE_JS\n$EDITOR_JS" }
+const REVIEW: Panel = Panel { marker: "@REVIEW@", markup: REVIEW_HTML, style: REVIEW_CSS, script: REVIEW_JS }
+const REHEARSAL: Panel = Panel { marker: "@REHEARSAL@", markup: REHEARSAL_HTML, style: REHEARSAL_CSS, script: REHEARSAL_JS }
+
+fn page_options(args: PageOptions, source: tape.Source) -> page.Options needs { std.sys.Fs } fails { sound.Fault, std.sys.IoError } {
+    let options = page.Options { title: args.title.clone(), span: part_of(source, args.range)?, pair: args.pair, art: args.art }
+    if args.map is .Some(pick) { options.map = .Some(page.MapOptions { pick, size: args.size, columns: args.columns, tune: args.tune }) }
+    if args.score is .Some(path) { options.rehearsal = .Some(page.RehearsalOptions { score: read_score(path)?, count_in: args.count_in, take: args.take, tolerance: args.tolerance }) }
+    if args.tracks { options.chapters = .Some(page.ChapterOptions { gaps: args.gaps, credits: read_credits(args.credits)? }) }
+    if args.review { options.ceiling = .Some(args.ceiling) }
+    options
+}
+
+fn inert(json: str) -> str { json.replace("&", "\\u0026").replace("<", "\\u003c").replace(">", "\\u003e") }
+
+fn render_page(data: PageData) -> str {
+    let layout = STUDY_HTML.clone()
+    let style = STUDY_CSS.clone()
+    let script = STUDY_JS.clone()
+    let mixing = data.editor.is_some()
+    for (panel, wanted) in [(REHEARSAL, data.study.rehearsal.is_some()), (EDITOR, mixing), (REVIEW, data.study.review.is_some())] {
+        layout = layout.replace(panel.marker, if wanted { panel.markup.clone() } else { "" })
+        if wanted {
+            style.push(panel.style)
+            script.push(panel.script)
+        }
+    }
+    if mixing {
+        layout = layout.replace("script-src 'unsafe-inline';", "script-src 'unsafe-inline' 'wasm-unsafe-eval';").replace("Listening room", "Montage studio")
+    }
+    layout.replace("@TRIM@", if mixing { TRIM_HTML } else { "" }).replace("@STYLE@", style).replace("@SCRIPT@", script).replace("@DATA@", inert(std.json.encode(data)))
+}
+
+fn study(args: Study, source: tape.Source, data: [u8]) needs { std.sys.Fs } fails { sound.Fault, std.sys.IoError } {
+    tape.check_new(args.output)?
+    let found = page.study(source, data, page_options(args.page, source)?)?
+    let html = render_page(PageData { study: found, editor: .None })
+    tape.create(args.output) { file => std.sys.Fs.write_all(file, html)? }?
+}
+
+fn first_edit(source: tape.Source, title: str, span: sound.Span) -> mix.Montage {
+    mix.Montage { title: "$title edit", rate: source.format.rate, samples: source.total, r#region: span, cuts: [mix.Cut { start: span.start, end: span.end }] }
+}
+
+fn editor(args: Editor, source: tape.Source, data: [u8]) needs { std.sys.Fs } fails { sound.Fault, std.sys.IoError } {
+    tape.check_new(args.output)?
+    let options = page_options(args.page, source)?
+    let given: Option<mix.Montage> = .None
+    if args.edit is .Some(path) {
+        let montage = mix.Montage.parse(tape.read_text(path, mix.LONGEST_LIST)?)?
+        options.span = montage.plan(source.format, source.total)?.montage.r#region
+        given = .Some(montage)
+    }
+    let found = page.study(source, data, options)?
+    let edit = given ?? first_edit(source, found.options.title, options.span)
+    let _ = edit.plan(source.format, source.total)?
+    let html = render_page(PageData { study: found, editor: .Some(EditorData { edit, channels: source.format.channels, wasm: MIXER_WASM }) })
+    tape.create(args.output) { file => std.sys.Fs.write_all(file, html)? }?
+}

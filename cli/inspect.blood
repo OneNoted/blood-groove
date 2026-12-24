@@ -1,0 +1,218 @@
+namespace groove
+
+@derive(std.Json)
+struct BlockNote {
+    kind: str
+    at: u64
+    size: u64
+}
+
+@derive(std.Json)
+struct FlacInfo {
+    format: str = "flac"
+    rate: u64
+    channels: u64
+    bits: u64
+    speakers: u64
+    samples: Option<u64>
+    md5: Option<str>
+    min_block: u64
+    max_block: u64
+    min_frame: u64
+    max_frame: u64
+    audio: u64
+    blocks: Vec<BlockNote>
+    vendor: str
+    tags: Vec<meta.Tag>
+    seek_points: Vec<meta.SeekPoint>
+    placeholders: u64
+}
+
+@derive(std.Json)
+struct WaveInfo {
+    format: str = "wave"
+    rate: u64
+    channels: u64
+    bits: u64
+    speakers: u64
+    samples: u64
+    container: u64
+    at: u64
+}
+
+fn digest_text(digest: Option<[u8; 16]>) -> Option<str> { if digest is .Some(bytes) { .Some(std.enc.hex_str(bytes)) } else { .None } }
+
+fn info(args: Look) needs { std.sys.Fs, std.sys.Stdio } fails { sound.Fault, std.sys.IoError } {
+    let file = tape.map(args.input)?
+    defer tape.unmap(move file)
+    let data = file.view_of()
+    if wav.is_wave(data) { wave_info(wav.Wave.read(data)?, args.json)? } else { flac_info(meta.Header.read(data)?, args.json)? }
+}
+
+fn wave_info(wave: wav.Wave, json: bool) needs { std.sys.Stdio } fails { std.sys.IoError } {
+    let format = wave.format
+    if json {
+        say_json(WaveInfo { rate: format.rate, channels: format.channels, bits: format.bits, speakers: format.speakers, samples: wave.total, container: wave.container * 8, at: wave.at })?
+        return
+    }
+    say("WAVE, ${describe(format, wave.total)}\nSamples of ${wave.container * 8} bits from byte ${wave.at}\n")?
+}
+
+fn flac_info(header: meta.Header, json: bool) needs { std.sys.Stdio } fails { std.sys.IoError } {
+    let stream = header.info
+    let format = stream.format
+    let md5 = digest_text(stream.digest)
+    if json {
+        say_json(FlacInfo {
+            rate: format.rate,
+            channels: format.channels,
+            bits: format.bits,
+            speakers: format.speakers,
+            samples: stream.total,
+            md5,
+            min_block: stream.min_block,
+            max_block: stream.max_block,
+            min_frame: stream.min_frame,
+            max_frame: stream.max_frame,
+            audio: header.audio,
+            blocks: [BlockNote { kind: section.kind.name(), at: section.at, size: section.size } for section in header.sections],
+            vendor: header.tags.vendor.clone(),
+            tags: header.tags.fields.clone(),
+            seek_points: header.seek.points.clone(),
+            placeholders: header.seek.placeholders,
+        })?
+        return
+    }
+    let out = std.text.Builder.new()
+    out.push_line(if stream.total is .Some(total) { "FLAC, ${describe(format, total)}" } else { "FLAC of unknown length, ${format.rate} Hz, ${format.bits} bits, ${format.channels} channels" })
+    out.push_line("Blocks of ${stream.min_block} to ${stream.max_block} samples")
+    out.push_line("MD5 of the audio: ${md5 ?? "not stored"}")
+    if !header.seek.points.is_empty() { out.push_line("${header.seek.points.len()} seek points") }
+    let table = Table.of(["Byte", "Size", "Metadata"])
+    for section in header.sections { table.row(["${section.at}", "${section.size}", section.kind.name()]) }
+    table.row(["${header.audio}", "", "audio frames"])
+    out.push_str("\n${table.text()}")
+    if !header.tags.fields.is_empty() { out.push_str("\n${tags_text(header.tags.fields)}") }
+    say(out.finish())?
+}
+
+fn verify(args: Look, source: tape.Source, data: [u8]) needs { std.sys.Stdio } fails { sound.Fault, std.sys.IoError } {
+    let audit = tape.audit(source, data)?
+    if args.json {
+        say_json(audit)?
+        return
+    }
+    let digest = match audit.digest {
+        .Matches => "The audio matches its MD5 digest.",
+        .NotStored => "The file has no MD5 digest to compare with.",
+    }
+    say("""
+    Every frame is intact: ${describe(source.format, audit.samples)}
+    ${audit.frames} frames of ${audit.shortest_block} to ${audit.longest_block} samples and ${audit.shortest_frame} to ${audit.longest_frame} bytes
+    ${audit.seek_points} seek points, ${audit.cue_tracks} cue tracks, ${audit.pictures} pictures
+    $digest
+
+    """)?
+}
+
+fn stats(args: Look, source: tape.Source, data: [u8]) needs { std.sys.Stdio } fails { sound.Fault, std.sys.IoError } {
+    let audit = tape.audit(source, data)?
+    let storage = audit.storage
+    if args.json {
+        say_json(storage)?
+        return
+    }
+    let percent = level.hundredths(storage.file_bytes.to_f64() * 800.0 / storage.pcm_bits.to_f64())
+    let table = Table.of(["Part", "Used by", "Bits"])
+    table.row(["metadata", "", "${storage.metadata_bytes * 8}"])
+    table.row(["framing", "", "${storage.framing_bits}"])
+    table.row(["padding", "", "${storage.padding_bits}"])
+    for model in storage.models { if model.planes > 0 { table.row([model.model.name(), "${model.planes}", "${model.bits}"]) } }
+    let layouts = Table.of(["Stereo coding", "Frames"])
+    for layout in storage.layouts { if layout.frames > 0 { layouts.row([layout.layout.label(), "${layout.frames}"]) } }
+    say("${storage.file_bytes} bytes, $percent% of the plain samples\n\n${table.text()}\n${layouts.text()}\n${storage.partitions} residual partitions, ${storage.escapes} of them stored plain\n")?
+}
+
+@derive(std.Json)
+struct FrameRow {
+    start: u64
+    count: u64
+    at: u64
+    size: u64
+    layout: codec.Layout
+    @std.Json(omit_empty: true)
+    coding: Option<Vec<codec.Coding>>
+}
+
+fn FrameRow.of(frame: codec.Frame, models: bool) -> FrameRow {
+    FrameRow { start: frame.start, count: frame.header.count, at: frame.at, size: frame.size, layout: frame.header.layout, coding: if models { .Some(frame.coding.clone()) } else { .None } }
+}
+
+fn frames(args: Frames, source: tape.Source, header: meta.Header, data: [u8]) needs { std.sys.Stdio } fails { sound.Fault, std.sys.IoError } {
+    let span = part_of(source, args.range)?
+    let table = Table.of(["Sample", "Count", "Byte", "Size", "Coding"])
+    if args.models { table = Table.of(["Sample", "Channel", "Predictor", "Order", "Bits per sample", "Low zeros", "Partitions", "Bits"]) }
+    let rows: Vec<FrameRow> = []
+    let (cursor, _) = tape.Frames.near(data, header, span.start)
+    while cursor.sample < span.end {
+        let frame = cursor.next(data, header)? ?? break
+        if frame.span().end <= span.start { continue }
+        if args.json {
+            rows.push(FrameRow.of(frame, args.models))
+        } else if args.models {
+            for channel in 0..frame.coding.len() {
+                let coding = frame.coding[channel]
+                table.row(["${frame.start}", "$channel", coding.model.name(), "${coding.order}", "${coding.width}", "${coding.wasted}", "${coding.partitions}", "${coding.bits}"])
+            }
+        } else {
+            table.row(["${frame.start}", "${frame.header.count}", "${frame.at}", "${frame.size}", frame.header.layout.label()])
+        }
+    }
+    if args.json { say_json(rows)? } else { say(table.text())? }
+}
+
+@derive(std.Json)
+struct Place {
+    sample: u64
+    skip: u64
+    frame: FrameRow
+    seek_point: Option<meta.SeekPoint>
+    frames_read: u64
+}
+
+fn locate(args: Locate, source: tape.Source, header: meta.Header, data: [u8]) needs { std.sys.Stdio } fails { sound.Fault, std.sys.IoError } {
+    let sample = args.position.at(source.format.rate, source.total)?
+    if sample >= source.total { fail .Refused("sample $sample lies beyond the end, the recording has ${source.total}") }
+    let (cursor, point) = tape.Frames.near(data, header, sample)
+    let read: u64 = 0
+    while cursor.sample <= sample {
+        let frame = cursor.next(data, header)? ?? break
+        read += 1
+        if frame.span().end <= sample { continue }
+        let place = Place { sample, skip: sample - frame.start, frame: FrameRow.of(frame, false), seek_point: point, frames_read: read }
+        if args.json {
+            say_json(place)?
+            return
+        }
+        let anchor = if point is .Some(found) { "the seek point at sample ${found.sample}" } else { "the start of the audio" }
+        say("Sample $sample is number ${place.skip} of ${frame.header.count} in the frame at byte ${frame.at} (${frame.size} bytes)\nFound in $read frames from $anchor\n")?
+    }
+}
+
+fn reindex(args: Reindex, header: meta.Header, data: [u8]) needs { std.sys.Fs } fails { sound.Fault, std.sys.IoError } {
+    let interval = args.seek.at(header.info.format.rate, 0)?
+    let points: Vec<meta.SeekPoint> = []
+    let due: u64 = 0
+    let cursor = tape.Frames.first(header)
+    while interval > 0 && cursor.next(data, header)? is .Some(frame) {
+        let end = frame.span().end
+        if due >= end { continue }
+        points.push(meta.SeekPoint { sample: frame.start, offset: frame.at - header.audio, count: frame.header.count })
+        due = ((end - 1) / interval + 1) * interval
+    }
+    let parts = header.parts(data)
+    meta.drop_parts(mut parts, .SeekTable)
+    if !points.is_empty() { let _ = try parts.insert(1, meta.Part { kind: .SeekTable, body: meta.write_points(points) }) }
+    let updated = meta.revise(header, parts, .Keep)?
+    tape.create(args.output) { file => write_header(updated, data[header.audio..], file)? }?
+}

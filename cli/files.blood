@@ -1,0 +1,96 @@
+namespace groove
+
+const LONGEST_JSON: u64 = 16_777_216
+const FLUSH_BYTES: u64 = 1_048_576
+
+fn say(text: str) needs { std.sys.Stdio } fails { std.sys.IoError } { let _ = std.sys.Stdio.write_out_or_broken_pipe(text)? }
+
+fn say_json<T: std.Json>(value: T) needs { std.sys.Stdio } fails { std.sys.IoError } { say("${std.json.encode(value)}\n")? }
+
+fn open_source(path: str, data: [u8]) -> tape.Source fails { sound.Fault } {
+    let opened = try tape.Source.open(data)
+    match move opened {
+        .Ok(source) => source,
+        .Err(fault) => fail .Refused("$path: ${fault.message()}"),
+    }
+}
+
+fn with_source<R>(path: str, body: (tape.Source, [u8]) -> R fails E) -> R needs { std.sys.Fs } fails { sound.Fault, std.sys.IoError, E } {
+    let file = tape.map(path)?
+    defer tape.unmap(move file)
+    let data = file.view_of()
+    body(open_source(path, data)?, data)?
+}
+
+fn with_header<R>(path: str, body: (tape.Source, meta.Header, [u8]) -> R fails E) -> R needs { std.sys.Fs } fails { sound.Fault, std.sys.IoError, E } {
+    let file = tape.map(path)?
+    defer tape.unmap(move file)
+    let data = file.view_of()
+    let source = open_source(path, data)?
+    let header = source.header()?
+    body(source, header, data)?
+}
+
+fn with_two<R>(first: str, second: str, body: ([tape.Source], Vec<[u8]>) -> R fails E) -> R needs { std.sys.Fs } fails { sound.Fault, std.sys.IoError, E } {
+    let a = tape.map(first)?
+    defer tape.unmap(move a)
+    let b = tape.map(second)?
+    defer tape.unmap(move b)
+    let data: Vec<[u8]> = [a.view_of(), b.view_of()]
+    let sources: Vec<tape.Source> = [open_source(first, data[0])?, open_source(second, data[1])?]
+    body(sources, data)?
+}
+
+fn unmap_all(move files: Vec<std.ReadMap>) { files.drain_with { move file => tape.unmap(move file) } }
+
+fn with_all<R>(paths: [str], body: ([tape.Source], Vec<[u8]>) -> R fails E) -> R needs { std.sys.Fs } fails { sound.Fault, std.sys.IoError, E } {
+    let files = Vec.new_linear<std.ReadMap>()
+    defer unmap_all(move files)
+    for path in paths { files.push_linear(tape.map(path)?) }
+    let data: Vec<[u8]> = [file.view_of() for file in files.view_linear()]
+    let sources = [open_source(paths[i], data[i])? for i in 0..paths.len()]
+    body(sources, data)?
+}
+
+fn part_of(source: tape.Source, range: Option<(sound.Position, sound.Position)>) -> sound.Span fails { sound.Fault } {
+    if range is .Some(asked) { sound.span_between(asked.0, asked.1, source.format.rate, source.total)? } else { source.whole() }
+}
+
+fn write_wave(source: tape.Source, data: [u8], span: sound.Span, file: std.os.Fd) needs { std.sys.Fs } fails { sound.Fault, std.sys.IoError } {
+    let format = source.format
+    let digest: Option<[u8; 16]> = .None
+    if source.kind is .Flac(header) && span == source.whole() { digest = header.info.digest }
+    let md5 = codec.Md5 {}
+    let pcm = std.bytes.Bytes.new()
+    let out = wav.header(format, span.len())?
+    let reader = source.reader(data, span)
+    while reader.next(source, data)? is .Some(block) {
+        wav.push_block(mut out, block, format)
+        if digest.is_some() {
+            pcm.clear()
+            sound.interleave(mut pcm, block, format.sample_bytes(), 0, 0)
+            md5.add(pcm)
+        }
+        if out.len() >= FLUSH_BYTES {
+            std.sys.Fs.write_all(file, out)?
+            out.clear()
+        }
+    }
+    if digest is .Some(stored) && !std.bytes.eq(stored, md5.digest()) { fail .Refused("the audio does not match its MD5 digest") }
+    wav.finish(mut out, format, span.len())
+    std.sys.Fs.write_all(file, out)?
+}
+
+fn save_wave(path: str, block: sound.Block, format: sound.Format) needs { std.sys.Fs } fails { sound.Fault, std.sys.IoError } {
+    let out = wav.header(format, block.len())?
+    wav.push_block(mut out, block, format)
+    wav.finish(mut out, format, block.len())
+    tape.create(path) { file => std.sys.Fs.write_all(file, out)? }?
+}
+
+fn write_header(header: [u8], audio: [u8], file: std.os.Fd) needs { std.sys.Fs } fails { std.sys.IoError } {
+    std.sys.Fs.write_all(file, header)?
+    std.sys.Fs.write_all(file, audio)?
+}
+
+fn read_json(path: str) -> str needs { std.sys.Fs } fails { sound.Fault, std.sys.IoError } { tape.read_text(path, LONGEST_JSON)? }

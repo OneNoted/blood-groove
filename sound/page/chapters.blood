@@ -1,0 +1,46 @@
+namespace page
+
+const WIDEST_PICTURE: u64 = 8192
+const LARGEST_PICTURE: u64 = 24_000_000
+
+@derive(std.Json)
+pub struct Image {
+    pub media: str
+    pub width: u64
+    pub height: u64
+    pub bytes: str
+}
+
+fn cover(source: tape.Source, data: [u8], index: u64) -> Image fails { sound.Fault } {
+    let placed = source.header()?.pictures(data)?
+    if index >= placed.len() { fail .Refused("the recording has ${placed.len()} pictures, there is no number $index") }
+    if placed[index].picture.is_link() { fail .Refused("picture $index is only a link") }
+    let bytes = data[placed[index].at..placed[index].at + placed[index].size]
+    let image = meta.read_image(bytes)?
+    if image.width > WIDEST_PICTURE || image.height > WIDEST_PICTURE || image.width * image.height > LARGEST_PICTURE {
+        fail .Refused("a page shows pictures of up to $WIDEST_PICTURE pixels a side, this one has ${image.width} by ${image.height}")
+    }
+    Image { media: image.media, width: image.width, height: image.height, bytes: std.enc.base64_str(bytes, .Standard) }
+}
+
+@derive(std.Json)
+pub struct Chapter {
+    pub number: u64
+    pub title: str
+    pub start: u64
+    pub end: u64
+    pub partial: bool
+}
+
+fn find_chapters(source: tape.Source, data: [u8], span: sound.Span, options: ChapterOptions) -> Vec<Chapter> fails { sound.Fault } {
+    let header = source.header()?
+    let sheet = cue.Sheet.find(header, data)?
+    let credits = options.credits.clone() ?? album.stored_credits(header.tags, sheet)?
+    let chapters: Vec<Chapter> = []
+    for cutting in album.cuttings(sheet.pieces(source.format, source.total, options.gaps)?, meta.Tags {}, credits)? {
+        let part = cutting.range.meet(span) ?? continue
+        let name = meta.Tags { fields: cutting.tags.clone() }.first("TITLE") ?? ""
+        chapters.push(Chapter { number: cutting.number, title: meta.printable(name), start: part.start, end: part.end, partial: part != cutting.range })
+    }
+    chapters
+}

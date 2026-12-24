@@ -1,0 +1,192 @@
+namespace page
+
+const MOST_SAMPLES: u64 = 4_000_000
+const MOST_FRAMES: u64 = 8192
+const WAVEFORM_COLUMNS: u64 = 1440
+const LONGEST_TITLE: u64 = 240
+const LISTENING_BITS: u64 = 16
+
+pub struct MapOptions {
+    pub pick: tone.Pick
+    pub size: u64
+    pub columns: u64
+    pub tune: bool
+}
+
+pub struct RehearsalOptions {
+    pub score: score.Score
+    pub count_in: sound.Position
+    pub take: Option<u64>
+    pub tolerance: u64
+}
+
+pub struct ChapterOptions {
+    pub gaps: cue.Gaps
+    pub credits: Option<Vec<album.Credit>>
+}
+
+pub struct Options {
+    pub title: Option<str> = .None
+    pub span: sound.Span
+    pub pair: Option<(u64, u64)> = .None
+    pub map: Option<MapOptions> = .None
+    pub rehearsal: Option<RehearsalOptions> = .None
+    pub chapters: Option<ChapterOptions> = .None
+    pub art: Option<u64> = .None
+    pub ceiling: Option<f64> = .None
+}
+
+@derive(std.Json)
+pub struct MapNote {
+    pub channel: str
+    pub reference: u64
+    pub tune: bool
+}
+
+@derive(std.Json)
+pub struct Settings {
+    pub title: str
+    pub range: sound.Span
+    pub pair: Vec<u64>
+    pub map: Option<MapNote>
+}
+
+@derive(std.Json)
+pub struct FrameModel {
+    pub model: codec.Model
+    pub order: u64
+}
+
+@derive(std.Json)
+pub struct FrameNote {
+    pub start: u64
+    pub count: u64
+    pub at: u64
+    pub size: u64
+    pub layout: codec.Layout
+    pub models: Vec<FrameModel>
+}
+
+@derive(std.Json)
+pub struct Rehearsal {
+    pub bpm: u64
+    pub slot: u64
+    pub report: score.Coaching
+}
+
+@derive(std.Json)
+pub struct Study {
+    pub options: Settings
+    pub format: str
+    pub levels: level.Measurement
+    pub marks: level.Marks
+    pub frames: Vec<FrameNote>
+    pub preview: str
+    pub spectrum: Option<tone.Spectrogram>
+    pub image: Option<Image>
+    pub chapters: Vec<Chapter>
+    pub rehearsal: Option<Rehearsal>
+    pub review: Option<Review>
+}
+
+fn title(source: tape.Source, options: Options) -> str {
+    let text = options.title.clone() ?? (source.tags().first("TITLE") ?? "")
+    if text.trim().is_empty() || text.len() > LONGEST_TITLE { return "Listening study" }
+    meta.printable(text)
+}
+
+fn channels(source: tape.Source, options: Options) -> Vec<u64> fails { sound.Fault } {
+    let count = source.format.channels
+    if options.pair is .Some(pair) {
+        if pair.0 == pair.1 { fail .Refused("--pair needs two different channels") }
+        tone.Pick.Channel(pair.0).check(count)?
+        tone.Pick.Channel(pair.1).check(count)?
+        return [pair.0, pair.1]
+    }
+    if count == 1 { [0] } else { [0, 1] }
+}
+
+fn chosen(block: sound.Block, pair: [u64]) -> sound.Block { sound.Block { planes: [block.planes[channel].clone() for channel in pair] } }
+
+fn listening_copy(block: sound.Block, bits: u64) -> sound.Block {
+    let down = std.u64.saturating_sub(bits, LISTENING_BITS).to_i64()
+    let up = std.u64.saturating_sub(LISTENING_BITS, bits).to_i64()
+    sound.Block { planes: [[value >> down << up for value in plane] for plane in block.planes] }
+}
+
+fn place_in(pair: [u64], channel: u64) -> u64 fails { sound.Fault } {
+    pair.find_index({ monitored => monitored == channel }) ?? fail .Refused("channel $channel is not one of the channels this page plays")
+}
+
+fn draw_map(source: tape.Source, data: [u8], span: sound.Span, pair: [u64], options: MapOptions, reference: u64) -> tone.Spectrogram fails { sound.Fault } {
+    let pick = if options.pick is .Channel(channel) { tone.Pick.Channel(place_in(pair, channel)?) } else { options.pick }
+    pick.check(pair.len())?
+    let grid = tone.Grid.new(span, options.size, options.columns)?
+    if options.tune && grid.has_gaps() { fail .Refused("--tune needs a map without gaps, use more --columns, a larger --size or a shorter --range") }
+    let mapper = tone.Mapper.new(grid, source.format.rate, reference, options.tune)?
+    let reader = source.reader(data, span)
+    while reader.next(source, data)? is .Some(block) { mapper.add(pick.samples(chosen(block, pair), source.format.bits)) }
+    mapper.finish()
+}
+
+fn rehearse(source: tape.Source, data: [u8], span: sound.Span, pair: [u64], options: RehearsalOptions) -> Rehearsal fails { sound.Fault } {
+    let start = span.start + options.count_in.at(source.format.rate, 0)?
+    let chart = options.score.chart(source.format.rate, start)
+    if chart.end > span.end { fail .Refused("the score ends at sample ${chart.end}, the page at ${span.end}") }
+    let channel = options.take ?? pair[pair.len() - 1]
+    let slot = place_in(pair, channel)?
+    let report = score.listen(source, data, chart, score.Options { channel, tolerance: options.tolerance, partials: true })?
+    Rehearsal { bpm: chart.bpm, slot, report }
+}
+
+pub fn study(source: tape.Source, data: [u8], options: Options) -> Study fails { sound.Fault } {
+    let pair = channels(source, options)?
+    let span = options.span
+    if span.len() * pair.len() > MOST_SAMPLES { fail .Refused("a page holds $MOST_SAMPLES samples in all channels, choose a shorter --range") }
+    let heard = sound.Format.new(source.format.rate, pair.len(), source.format.bits, .None)?
+    let copy = sound.Format.new(source.format.rate, pair.len(), LISTENING_BITS, .None)?
+    let meter = level.Meter.new(heard, span, WAVEFORM_COLUMNS)
+    let marker = level.Marker.new(heard, span.start, level.MarkOptions { hold: (heard.rate + 9) / 10 })
+    let preview = wav.header(copy, span.len())?
+    let frames: Vec<FrameNote> = []
+    let reader = source.reader(data, span)
+    while reader.next(source, data)? is .Some(whole) {
+        let block = chosen(whole, pair)
+        meter.add(block)
+        marker.add(block)?
+        wav.push_block(mut preview, listening_copy(block, heard.bits), copy)
+        if reader.frame is .Some(frame) {
+            if frames.len() >= MOST_FRAMES { fail .Refused("a page shows up to $MOST_FRAMES frames, choose a shorter --range") }
+            let models = [FrameModel { model: coding.model, order: coding.order } for coding in frame.coding]
+            frames.push(FrameNote { start: frame.start, count: frame.header.count, at: frame.at, size: frame.size, layout: frame.header.layout, models })
+        }
+    }
+    let rehearsal: Option<Rehearsal> = .None
+    let reference = tone.CONCERT_PITCH
+    if options.rehearsal is .Some(asked) {
+        reference = asked.score.reference
+        rehearsal = .Some(rehearse(source, data, span, pair, asked)?)
+    }
+    let spectrum: Option<tone.Spectrogram> = .None
+    let map: Option<MapNote> = .None
+    if options.map is .Some(asked) {
+        spectrum = .Some(draw_map(source, data, span, pair, asked, reference)?)
+        map = .Some(MapNote { channel: asked.pick.label(), reference, tune: asked.tune })
+    }
+    let chapters: Vec<Chapter> = if options.chapters is .Some(asked) { find_chapters(source, data, span, asked)? } else { [] }
+    let review: Option<Review> = .None
+    if options.ceiling is .Some(ceiling) { review = .Some(review_mix(source, data, span, ceiling, chapters)?) }
+    Study {
+        options: Settings { title: title(source, options), range: span, pair, map },
+        format: if source.kind is .Flac(_) { "FLAC" } else { "WAVE" },
+        levels: meter.finish(),
+        marks: marker.finish()?,
+        frames,
+        preview: std.enc.base64_str(preview, .Standard),
+        spectrum,
+        image: if options.art is .Some(index) { .Some(cover(source, data, index)?) } else { .None },
+        chapters,
+        rehearsal,
+        review,
+    }
+}

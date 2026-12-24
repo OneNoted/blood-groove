@@ -1,0 +1,122 @@
+namespace tape
+
+@derive(std.Json)
+pub struct LayoutUse {
+    pub layout: codec.Layout
+    pub frames: u64 = 0
+}
+
+@derive(std.Json)
+pub struct ModelUse {
+    pub model: codec.Model
+    pub planes: u64 = 0
+    pub bits: u64 = 0
+}
+
+@derive(std.Json)
+pub struct Storage {
+    pub file_bytes: u64
+    pub metadata_bytes: u64
+    pub pcm_bits: u64
+    pub framing_bits: u64 = 0
+    pub padding_bits: u64 = 0
+    pub omitted_zeros: u64 = 0
+    pub partitions: u64 = 0
+    pub escapes: u64 = 0
+    pub layouts: Vec<LayoutUse>
+    pub models: Vec<ModelUse>
+}
+
+@derive(Copy, Eq, std.Json, std.Enum)
+@std.Json(rename_all: "kebab-case")
+pub enum Digest { Matches, NotStored }
+
+@derive(std.Json)
+pub struct Audit {
+    pub samples: u64
+    pub frames: u64
+    pub numbered_by_sample: bool
+    pub shortest_block: u64
+    pub longest_block: u64
+    pub shortest_frame: u64
+    pub longest_frame: u64
+    pub seek_points: u64
+    pub cue_tracks: u64
+    pub pictures: u64
+    pub digest: Digest
+    pub storage: Storage
+}
+
+fn Storage.add(mut storage: Storage, frame: codec.Frame) {
+    storage.layouts[frame.header.layout.index()].frames += 1
+    let coded: u64 = 0
+    for coding in frame.coding {
+        coded += coding.bits
+        storage.models[coding.model.index()].planes += 1
+        storage.models[coding.model.index()].bits += coding.bits
+        storage.omitted_zeros += coding.wasted * frame.header.count
+        storage.partitions += coding.partitions
+        storage.escapes += coding.escapes
+    }
+    let padding = (8 - coded % 8) % 8
+    storage.padding_bits += padding
+    storage.framing_bits += frame.size * 8 - coded - padding
+}
+
+fn check_points(points: [meta.SeekPoint], mut next: u64, frame: codec.Frame, audio: u64) fails { sound.Fault } {
+    if next == points.len() || points[next].sample >= frame.span().end { return }
+    let expected = meta.SeekPoint { sample: frame.start, offset: frame.at - audio, count: frame.header.count }
+    if points[next] != expected { fail .Refused("the seek point for sample ${points[next].sample} is wrong, 'groove reindex' makes a new table") }
+    next += 1
+}
+
+pub fn audit(source: Source, data: [u8]) -> Audit fails { sound.Fault } {
+    let header = source.header()?
+    for section in header.sections {
+        if section.kind == .Padding && section.body(data).any({ byte => byte != 0 }) { fail .Broken { what: "padding that is not empty", at: section.at } }
+    }
+    let format = source.format
+    let storage = Storage {
+        file_bytes: data.len(),
+        metadata_bytes: header.audio,
+        pcm_bits: source.total * format.bits * format.channels,
+        layouts: [LayoutUse { layout } for layout in std.Variants.values<codec.Layout>()],
+        models: [ModelUse { model } for model in std.Variants.values<codec.Model>()],
+    }
+    let blocks = Extent {}
+    let sizes = Extent {}
+    let md5 = codec.Md5 {}
+    let count: u64 = 0
+    let point: u64 = 0
+    let by_sample = false
+    let frames = Frames.first(header)
+    let pcm = std.bytes.Bytes.new()
+    while frames.next(data, header)? is .Some(frame) {
+        check_points(header.seek.points, mut point, frame, header.audio)?
+        storage.add(frame)
+        blocks.add(frame.header.count)
+        sizes.add(frame.size)
+        pcm.clear()
+        sound.interleave(mut pcm, frame.block, format.sample_bytes(), 0, 0)
+        md5.add(pcm)
+        by_sample = frame.header.numbering == .Samples
+        count += 1
+    }
+    if point != header.seek.points.len() { fail .Refused("a seek point lies beyond the end of the audio") }
+    if header.info.digest is .Some(digest) && !std.bytes.eq(digest, md5.digest()) { fail .Refused("the audio does not match its MD5 digest") }
+    let tracks = if header.find(.Cues).is_some() { cue.Sheet.find(header, data)?.pieces(format, source.total, .Next)?.len() } else { 0 }
+    Audit {
+        samples: frames.sample,
+        frames: count,
+        numbered_by_sample: by_sample,
+        shortest_block: blocks.least,
+        longest_block: blocks.most,
+        shortest_frame: sizes.least,
+        longest_frame: sizes.most,
+        seek_points: header.seek.points.len(),
+        cue_tracks: tracks,
+        pictures: header.pictures(data)?.len(),
+        digest: if header.info.digest.is_some() { .Matches } else { .NotStored },
+        storage,
+    }
+}

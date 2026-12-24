@@ -1,0 +1,129 @@
+namespace page
+
+const QUIETEST_TARGET: f64 = -26.0
+const TARGETS: u64 = 19
+const MOST_REPAIRS: u64 = 512
+
+@derive(Copy, Eq, std.Json, std.Enum)
+@std.Json(rename_all: "kebab-case")
+pub enum EventKind { Moment, Short, Peak, Silence, Restored }
+
+@derive(std.Json)
+pub struct ReviewEvent {
+    pub kind: EventKind
+    pub label: str
+    pub range: sound.Span
+    pub at: u64
+    pub detail: str
+}
+
+@derive(std.Json)
+pub struct Proposal {
+    pub target: f64
+    pub db: f64
+    pub multiplier: f64
+    pub estimate: f64
+    pub limited: bool
+}
+
+@derive(std.Json)
+pub struct ChapterLevel {
+    pub number: u64
+    pub level: Option<f64>
+    pub sample_peak: Option<f64>
+}
+
+@derive(std.Json)
+pub struct Review {
+    pub integrated: level.Integrated
+    pub span: Option<level.LoudnessRange>
+    pub peaks: level.Headroom
+    pub bars: Vec<level.Bar>
+    pub events: Vec<ReviewEvent>
+    pub proposals: Vec<Proposal>
+    pub cues: Vec<ChapterLevel>
+    pub csv: str
+}
+
+fn around(span: sound.Span, part: sound.Span, margin: u64) -> sound.Span {
+    sound.Span { start: std.num.max(std.u64.saturating_sub(part.start, margin), span.start), end: std.num.min(part.end + margin, span.end) }
+}
+
+fn loudest_events(levels: level.Loudness, bars: [level.Bar]) -> Vec<ReviewEvent> {
+    let events: Vec<ReviewEvent> = []
+    if levels.momentary_max is .Some(lufs) && bars.find_index({ bar => bar.momentary == .Some(lufs) }) is .Some(i) {
+        events.push(ReviewEvent { kind: .Moment, label: "Loudest 400 ms", range: bars[i].moment, at: bars[i].moment.start, detail: "${level.hundredths(lufs)} LUFS" })
+    }
+    if levels.short_term_max is .Some(lufs) && bars.find_index({ bar => bar.short_term == .Some(lufs) }) is .Some(i) && bars[i].short is .Some(span) {
+        events.push(ReviewEvent { kind: .Short, label: "Loudest 3 s", range: span, at: span.start, detail: "${level.hundredths(lufs)} LUFS" })
+    }
+    events
+}
+
+fn peak_events(peaks: level.Headroom) -> Vec<ReviewEvent> {
+    let events: Vec<ReviewEvent> = []
+    for channel in 0..peaks.planes.len() {
+        let plane = peaks.planes[channel]
+        let db = plane.sample_db ?? continue
+        let at = plane.sample_at
+        if plane.interpolated_db is .Some(higher) && higher > db {
+            db = higher
+            at = std.num.clamp((std.num.max(plane.at_eighth, 0) / 8).to_u64(), peaks.range.start, peaks.range.end - 1)
+        }
+        let range = around(peaks.range, sound.Span { start: at, end: at + 1 }, peaks.rate / 4)
+        events.push(ReviewEvent { kind: .Peak, label: "Ch $channel peak", range, at, detail: "${level.hundredths(db)} dBFS" })
+    }
+    events
+}
+
+fn repair_events(source: tape.Source, span: sound.Span) -> Vec<ReviewEvent> fails { sound.Fault } {
+    let events: Vec<ReviewEvent> = []
+    let kinds: Vec<(EventKind, str, str)> = [(.Silence, rescue.SILENCE_TAG, "Inserted silence"), (.Restored, rescue.RESTORED_TAG, "From backup")]
+    for (kind, tag, label) in kinds {
+        for repaired in rescue.tagged_spans(source.tags(), tag, source.total)? {
+            let part = repaired.meet(span) ?? continue
+            if events.len() >= MOST_REPAIRS { fail .Refused("a page shows up to $MOST_REPAIRS repairs, choose a shorter --range") }
+            events.push(ReviewEvent { kind, label: label.clone(), range: around(span, part, source.format.rate / 4), at: part.start, detail: "${part.len()} samples" })
+        }
+    }
+    events
+}
+
+fn proposals(programme: level.Programme) -> Vec<Proposal> {
+    let found: Vec<Proposal> = []
+    for step in 0..TARGETS {
+        let gain = programme.gain_to(QUIETEST_TARGET + step.to_f64()) ?? break
+        found.push(Proposal { target: gain.target_lufs, db: gain.applied_db, multiplier: gain.multiplier, estimate: gain.estimated_lufs, limited: gain.limited })
+    }
+    found
+}
+
+fn chapter_level(source: tape.Source, data: [u8], chapter: Chapter) -> ChapterLevel fails { sound.Fault } {
+    let span = sound.Span { start: chapter.start, end: chapter.end }
+    let meter = level.LoudnessMeter.new(source.format, span)?
+    let reader = source.reader(data, span)
+    while reader.next(source, data)? is .Some(block) { meter.add(block) }
+    let found = meter.finish(false)
+    ChapterLevel { number: chapter.number, level: found.integrated.lufs, sample_peak: found.sample_peak_db }
+}
+
+fn review_mix(source: tape.Source, data: [u8], span: sound.Span, ceiling: f64, chapters: [Chapter]) -> Review fails { sound.Fault } {
+    let meter = level.ProgrammeMeter.new(source.format, span, ceiling)?
+    let reader = source.reader(data, span)
+    while reader.next(source, data)? is .Some(block) { meter.add(block) }
+    let programme = meter.finish(true)
+    let bars = programme.levels.history()
+    let events = loudest_events(programme.levels, bars)
+    events.append_move(peak_events(programme.peaks))
+    events.append_move(repair_events(source, span)?)
+    Review {
+        proposals: proposals(programme),
+        csv: programme.levels.csv(),
+        cues: [chapter_level(source, data, chapter)? for chapter in chapters],
+        integrated: programme.levels.integrated,
+        span: programme.levels.range_lu,
+        peaks: programme.peaks,
+        bars,
+        events,
+    }
+}

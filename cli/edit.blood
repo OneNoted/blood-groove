@@ -1,0 +1,228 @@
+namespace groove
+
+fn encode(args: Encode, source: tape.Source, data: [u8]) needs { std.sys.Fs } fails { sound.Fault, std.sys.IoError } {
+    let span = part_of(source, args.range)?
+    if args.lpc > codec.MOST_ORDER { fail .Refused("--lpc goes up to ${codec.MOST_ORDER}, not ${args.lpc}") }
+    if args.partitions > codec.MOST_LEVEL { fail .Refused("--partitions goes up to ${codec.MOST_LEVEL}, not ${args.partitions}") }
+    let whole = span == source.whole()
+    let kept = if whole { edit.Kept.of(source, data)? } else { edit.Kept { tags: source.tags().without(edit.STALE_TAGS) } }
+    kept.tags.revise(meta.Revision { add: args.tag.clone() })?
+    let track = tape.Track.new(tape.Recipe {
+        format: source.format,
+        total: span.len(),
+        tags: kept.tags,
+        extra: kept.parts,
+        marks: kept.marks,
+        interval: .Some(args.seek.at(source.format.rate, 0)?),
+        block: .Some(args.block),
+        settings: codec.Settings { stereo: args.stereo, predict: !args.direct, order: args.lpc, level: args.partitions },
+    })?
+    tape.create(args.output) { file => encode_blocks(source, data, span, args.block, mut track, file)? }?
+}
+
+fn encode_blocks(source: tape.Source, data: [u8], span: sound.Span, size: u64, mut track: tape.Track, file: std.os.Fd) needs { std.sys.Fs } fails { sound.Fault, std.sys.IoError } {
+    let reader = source.reader(data, span)
+    let waiting = sound.Block { planes: [] }
+    while reader.next(source, data)? is .Some(block) {
+        waiting.append(block)
+        let from: u64 = 0
+        while waiting.len() - from >= size {
+            track.add(waiting.part(sound.Span { start: from, end: from + size }))?
+            from += size
+        }
+        waiting = waiting.part(sound.Span { start: from, end: waiting.len() })
+        track.flush(file)?
+    }
+    if waiting.len() > 0 { track.add(waiting)? }
+    track.close(file)?
+}
+
+fn decode(args: Decode, source: tape.Source, data: [u8]) needs { std.sys.Fs } fails { sound.Fault, std.sys.IoError } {
+    let span = part_of(source, args.range)?
+    tape.create(args.output) { file => write_wave(source, data, span, file)? }?
+}
+
+fn cut(args: Cut, source: tape.Source, data: [u8]) needs { std.sys.Fs, std.sys.Stdio } fails { sound.Fault, std.sys.IoError } {
+    let plan = edit.Plan {}
+    plan.push(0, sound.span_between(args.start, args.end, source.format.rate, source.total)?)?
+    let sources: Vec<tape.Source> = [source.clone()]
+    let outcome = tape.create(args.output) { file => edit.render(sources, [data], plan, file)? }?
+    say(outcome_text(plan.samples, outcome))?
+}
+
+fn outcome_text(samples: u64, outcome: edit.Outcome) -> str { "$samples samples, ${outcome.reused} frames copied unchanged, ${outcome.rebuilt} coded anew\n" }
+
+@derive(std.Json)
+struct JoinPlan {
+    rate: u64
+    channels: u64
+    bits: u64
+    samples: u64
+    pieces: Vec<edit.Piece>
+}
+
+fn join(args: Join, sources: [tape.Source], data: Vec<[u8]>) needs { std.sys.Fs, std.sys.Stdio } fails { sound.Fault, std.sys.IoError } {
+    edit.check_alike(sources)?
+    let plan = edit.Plan {}
+    for i in 0..args.pieces.len() { plan.push(i, sound.span_between(args.pieces[i].from, args.pieces[i].to, sources[i].format.rate, sources[i].total)?)? }
+    let format = sources[0].format
+    if args.output is .Some(path) {
+        let outcome = tape.create(path) { file => edit.render(sources, data, plan, file)? }?
+        if !args.json { say(outcome_text(plan.samples, outcome))? }
+    }
+    if args.json {
+        say_json(JoinPlan { rate: format.rate, channels: format.channels, bits: format.bits, samples: plan.samples, pieces: plan.pieces.clone() })?
+    } else if args.output.is_none() {
+        let table = Table.of(["Piece", "Start", "End", "Samples", "Output", "File"])
+        for piece in plan.pieces { table.row(["${piece.input + 1}", "${piece.start}", "${piece.end}", "${piece.end - piece.start}", "${piece.output}", args.pieces[piece.input].path.clone()]) }
+        say("${table.text()}\n${describe(format, plan.samples)}\n")?
+    }
+}
+
+@derive(std.Json)
+struct MontagePlan {
+    edit: mix.Montage
+    offsets: Vec<u64>
+    total: u64
+}
+
+fn montage(args: Montage, source: tape.Source, data: [u8]) needs { std.sys.Fs, std.sys.Stdio } fails { sound.Fault, std.sys.IoError } {
+    let path = args.edit.clone() ?? {
+        if args.output.is_some() { fail .Refused("-o needs an edit list to render") }
+        say_json(mix.Montage.of(source)?)?
+        return
+    }
+    let plan = mix.Montage.parse(tape.read_text(path, mix.LONGEST_LIST)?)?.plan(source.format, source.total)?
+    if args.slice is .Some(range) {
+        say_json(plan.slice(sound.span_between(range.0, range.1, source.format.rate, plan.total)?)?)?
+        return
+    }
+    if args.output is .Some(output) { tape.create(output) { file => mix.render(source, data, plan, file)? }? }
+    if args.json { say_json(MontagePlan { edit: plan.montage.clone(), offsets: plan.offsets.clone(), total: plan.total })? } else { say(montage_text(plan, source.format))? }
+}
+
+fn montage_text(plan: mix.Plan, format: sound.Format) -> str {
+    let table = Table.of(["Clip", "Start", "End", "Direction", "Gain", "Fade in", "Fade out", "Overlap", "Output"])
+    for i in 0..plan.offsets.len() {
+        let cut = plan.montage.cuts[i]
+        table.row([
+            "${i + 1}", "${cut.start}", "${cut.end}", if cut.reverse { "reverse" } else { "forward" }, "${cut.gain}",
+            "${cut.fade_in}", "${cut.fade_out}", "${cut.join}", "${plan.offsets[i]}",
+        ])
+    }
+    "${table.text()}\n${plan.montage.title}: ${describe(format, plan.total)}\n"
+}
+
+fn align(args: Align, sources: [tape.Source], data: Vec<[u8]>) needs { std.sys.Fs, std.sys.Stdio } fails { sound.Fault, std.sys.IoError } {
+    let pair = args.pair ?? (0, 0)
+    let common = std.num.min(sources[0].total, sources[1].total)
+    let span: Option<sound.Span> = .None
+    if args.range is .Some(range) { span = .Some(sound.span_between(range.0, range.1, sources[0].format.rate, common)?) }
+    let options = sync.Options { left: pair.0, right: pair.1, span, search: args.search, checks: args.checks, shift: args.shift }
+    let found = sync.align(sources[0], data[0], sources[1], data[1], options)?
+    if args.output is .Some(path) {
+        found.check()?
+        let inputs: Vec<sync.Input> = [
+            sync.Input { source: sources[0].clone(), span: found.reference, channel: found.left },
+            sync.Input { source: sources[1].clone(), span: found.take, channel: found.right },
+        ]
+        tape.create(path) { file => sync.render(inputs, data, file)? }?
+    }
+    if args.json { say_json(found)? } else { say(alignment_text(found))? }
+}
+
+fn alignment_text(found: sync.Alignment) -> str {
+    let out = std.text.Builder.new()
+    out.push_line("The take is ${found.shift} samples (${level.hundredths(found.milliseconds)} ms) late: ${found.status.name()}")
+    if found.survey is .Some(survey) {
+        let table = Table.of(["Start", "End", "Delay", "Match %", "Next delay", "Next %", "Result"])
+        for reading in survey.readings {
+            let best = reading.timing.best
+            let rival = reading.timing.rival
+            table.row([
+                "${reading.window.start}", "${reading.window.end}", "${best.shift}", level.hundredths(best.correlation * 100.0),
+                if rival is .Some(lag) { "${lag.shift}" } else { "–" }, if rival is .Some(lag) { level.hundredths(lag.correlation * 100.0) } else { "–" }, reading.timing.status.name(),
+            ])
+        }
+        out.push_str("\n${table.text()}")
+        if survey.change_ppm is .Some(change) && survey.readings.len() > 1 { out.push_line("\nThe delay varies by ${survey.spread} samples, ${level.hundredths(change)} ppm from first to last") }
+        if survey.readings[0].timing.best.correlation < 0.0 { out.push_line("\nThe polarity is inverted") }
+    }
+    out.push_line("\nIn common: ${found.samples} samples, reference from ${found.reference.start} and take from ${found.take.start}")
+    out.finish()
+}
+
+fn solo(args: Solo, source: tape.Source, data: [u8]) needs { std.sys.Fs } fails { sound.Fault, std.sys.IoError } {
+    let inputs: Vec<sync.Input> = [sync.Input { source: source.clone(), span: part_of(source, args.range)?, channel: args.channel }]
+    tape.create(args.output) { file => sync.render(inputs, [data], file)? }?
+}
+
+@derive(std.Json)
+struct ChannelDifference {
+    changed: u64 = 0
+    peak: u64 = 0
+}
+
+@derive(std.Json)
+struct Comparison {
+    equal: bool
+    left_samples: u64
+    right_samples: u64
+    compared: u64
+    changed: u64 = 0
+    first: Option<rescue.Conflict> = .None
+    channels: Vec<ChannelDifference>
+}
+
+fn Comparison.add(mut report: Comparison, left: sound.Block, right: sound.Block, at: u64) {
+    for i in 0..left.len() {
+        let differs = false
+        for channel in 0..left.planes.len() {
+            let a = left.planes[channel][i]
+            let b = right.planes[channel][i]
+            if a == b { continue }
+            differs = true
+            if report.first.is_none() { report.first = .Some(rescue.Conflict { at: at + i, channel, primary: a, backup: b }) }
+            report.channels[channel].changed += 1
+            report.channels[channel].peak = std.num.max(report.channels[channel].peak, (a - b).unsigned_abs())
+        }
+        if differs { report.changed += 1 }
+    }
+}
+
+fn compare(args: Compare, sources: [tape.Source], data: Vec<[u8]>) -> u8 needs { std.sys.Stdio } fails { sound.Fault, std.sys.IoError } {
+    sources[0].check_like(sources[1])?
+    let common = std.num.min(sources[0].total, sources[1].total)
+    let report = Comparison { equal: false, left_samples: sources[0].total, right_samples: sources[1].total, compared: common, channels: [ChannelDifference {} for _ in 0..sources[0].format.channels] }
+    let readers = [sources[i].reader(data[i], sources[i].whole()) for i in 0..2u64]
+    let held: Vec<sound.Block> = [sound.Block { planes: [] }, sound.Block { planes: [] }]
+    let at: u64 = 0
+    loop {
+        for side in 0..2u64 {
+            if held[side].len() == 0 && readers[side].next(sources[side], data[side])? is .Some(block) { held[side] = block }
+        }
+        let count = std.num.min(held[0].len(), held[1].len())
+        if count == 0 { break }
+        let part = sound.Span { start: 0, end: count }
+        report.add(held[0].part(part), held[1].part(part), at)
+        at += count
+        for side in 0..2u64 { held[side] = held[side].part(sound.Span { start: count, end: held[side].len() }) }
+    }
+    for side in 0..2u64 { while readers[side].next(sources[side], data[side])? is .Some(_) {} }
+    report.equal = report.changed == 0 && sources[0].total == sources[1].total
+    if args.json { say_json(report)? } else { say(comparison_text(report))? }
+    if report.equal { 0 } else { 1 }
+}
+
+fn comparison_text(report: Comparison) -> str {
+    if report.equal { return "Equal: ${report.compared} samples in ${report.channels.len()} channels\n" }
+    let out = std.text.Builder.from_str("Different: ${report.changed} of ${report.compared} samples\n")
+    if report.first is .Some(first) {
+        out.push_line("The first is sample ${first.at} of channel ${first.channel}, ${first.primary} against ${first.backup}")
+        let table = Table.of(["Channel", "Changed", "Largest error"])
+        for i in 0..report.channels.len() { table.row(["$i", "${report.channels[i].changed}", "${report.channels[i].peak}"]) }
+        out.push_str("\n${table.text()}")
+    }
+    if report.left_samples != report.right_samples { out.push_line("The lengths differ, ${report.left_samples} against ${report.right_samples} samples") }
+    out.finish()
+}

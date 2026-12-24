@@ -1,0 +1,1710 @@
+namespace groove
+
+const STUDY_HTML: str = r###"<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="color-scheme" content="dark">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; media-src data: blob:">
+<title>Groove • Listening room</title>
+<style>@STYLE@</style>
+</head>
+<body>
+<svg style="display:none" xmlns="http://www.w3.org/2000/svg">
+<symbol id="i-start" viewBox="0 0 24 24"><path d="M5 5v14M19 5 8 12l11 7z"/></symbol>
+<symbol id="i-loop" viewBox="0 0 24 24"><path d="M3 11V9a3 3 0 0 1 3-3h14m-3-3 3 3-3 3M21 13v2a3 3 0 0 1-3 3H4m3 3-3-3 3-3"/></symbol>
+<symbol id="i-save" viewBox="0 0 24 24"><path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4"/></symbol>
+<symbol id="i-copy" viewBox="0 0 24 24"><rect x="8" y="8" width="12" height="13" rx="2"/><path d="M4 16V4a1 1 0 0 1 1-1h11"/></symbol>
+<symbol id="i-left" viewBox="0 0 24 24"><path d="m15 6-6 6 6 6"/></symbol>
+<symbol id="i-right" viewBox="0 0 24 24"><path d="m9 6 6 6-6 6"/></symbol>
+<symbol id="i-audio" viewBox="0 0 24 24"><path d="M3 9h4l5-4v14l-5-4H3zM16 8a6 6 0 0 1 0 8m3-11a10 10 0 0 1 0 14"/></symbol>
+<symbol id="i-keys" viewBox="0 0 24 24"><rect x="2" y="5" width="20" height="14" rx="2"/><path d="M6 9h.1M10 9h.1M14 9h.1M18 9h.1M6 12h.1M10 12h.1M14 12h.1M18 12h.1M8 15h8"/></symbol>
+</svg>
+<header>
+<div class="frame bar">
+<div class="brand"><svg viewBox="0 0 32 32" aria-hidden="true"><path d="M3 13v6M9 8v16M15 4v24M21 10v12M27 6v20"/></svg>Groove</div>
+<span class="room">Listening room</span>
+<div class="grow"></div>
+<button id="shortcuts" aria-label="Keyboard shortcuts" title="Keyboard shortcuts"><svg><use href="#i-keys"/></svg></button>
+<a id="download" download="listening-copy.wav"><svg><use href="#i-save"/></svg>Save listening copy</a>
+</div>
+</header>
+<main class="frame">
+<section class="hero">
+<canvas id="sleeve" width="400" height="400" aria-hidden="true"></canvas>
+<button id="coverButton" aria-label="View artwork" hidden><img id="thumbnail" alt=""></button>
+<div class="identity">
+<div class="overline"><span class="dot"></span>Audio study</div>
+<h1 id="title"></h1>
+<div id="format"></div>
+</div>
+<div class="clock"><strong id="elapsed">0:00.000</strong><span> / </span><span id="duration"></span><small id="position"></small></div>
+</section>
+<section class="deck">
+<div class="transport">
+<button id="play" aria-label="Play" title="Play or pause (Space)"><svg viewBox="0 0 24 24"><path id="playIcon" d="M6 3l15 9-15 9z"/></svg><span id="playLabel">Play</span></button>
+<button id="restart" title="Return to selection start (Home)" aria-label="Return to selection start"><svg><use href="#i-start"/></svg></button>
+<button id="loop" aria-pressed="false" title="Loop selection (L)" aria-label="Loop selection"><svg><use href="#i-loop"/></svg></button>
+<div class="monitor" role="group" aria-label="Monitor">
+<button id="stereo" aria-pressed="true">Stereo</button><button id="soloA" aria-pressed="false">L</button><button id="soloB" aria-pressed="false">R</button>
+</div>
+<div class="grow"></div>
+<label class="volume"><svg><use href="#i-audio"/></svg><input id="volume" aria-label="Playback volume" type="range" min="0" max="100" value="75"></label>
+</div>
+<nav id="chapters" aria-label="Select track" hidden></nav>
+<div id="viewTools" hidden>
+<div class="monitor" role="group" aria-label="Timeline view"><button id="waveView" aria-pressed="false">Waveform</button><button id="mapView" aria-pressed="true">Spectrum</button></div>
+<span id="mapSource"></span>
+<div class="grow"></div>
+<div class="monitor" id="scaleTools" role="group" aria-label="Frequency axis"><button id="logView" aria-pressed="true">Log</button><button id="linearView" aria-pressed="false">Linear</button></div>
+<label id="contrast">Floor <input type="range" min="36" max="120" step="6" value="90" id="floor" aria-label="Spectrogram floor in decibels below full scale"><span id="floorValue">−90 dB</span></label>
+</div>
+<div class="waveArea">
+<div id="timeline" tabindex="0" role="slider" aria-label="Recording position in samples" aria-valuemin="0">
+<canvas id="wave"></canvas><div id="selection" hidden></div><div id="head"></div>
+</div>
+</div>
+<div id="reading" hidden>
+<div id="peaks"></div>
+<div id="probe"></div>
+<button id="slice">Select window</button>
+</div>
+<div class="selectionBar">
+<span class="caption">Selection</span>
+<label>In<input id="start" type="number" step="1" aria-label="Selection start sample"></label>
+<label>Out<input id="end" type="number" step="1" aria-label="Exclusive end sample"></label>
+<span id="length"></span>
+<div class="grow"></div>
+@TRIM@
+<button id="all">Select all</button>
+<button id="copy"><svg><use href="#i-copy"/></svg>Copy range</button>
+</div>
+</section>
+@REHEARSAL@
+@EDITOR@
+@REVIEW@
+<section id="notes" hidden>
+<div class="noteHeader"><h2>Intonation</h2><span id="tone"></span><div class="grow"></div><span id="mapRef" class="caption">A4 · 440 Hz</span></div>
+<div id="line" aria-label="Select a sustained note"></div>
+</section>
+<div class="panels">
+<section class="panel">
+<div class="panelHead"><h2>Signal</h2><span class="grow"></span><span class="caption">Source levels · dBFS</span></div>
+<div id="meters"></div>
+<div id="phase" class="footer"></div>
+</section>
+<section class="panel" id="packetPanel">
+<div class="panelHead"><h2 id="packetLabel">Frame</h2><span class="grow"></span><span id="packetCount"></span>
+<button id="prev" title="Previous frame" aria-label="Previous frame"><svg><use href="#i-left"/></svg></button>
+<button id="next" title="Next frame" aria-label="Next frame"><svg><use href="#i-right"/></svg></button></div>
+<div id="packetData"></div>
+<div class="footer"><span id="packetRange"></span><div class="grow"></div><button id="frameSelect">Select frame</button></div>
+</section>
+</div>
+<details id="events"><summary id="eventSummary">Markers</summary><div id="markerList"></div></details>
+<footer><span id="notice" role="status">Drag across the waveform to select a passage.</span><span>16-bit listening copy · Original sample positions</span></footer>
+</main>
+<dialog id="coverDialog"><form method="dialog"><button>Close</button></form><h2 id="imageSize"></h2><img id="fullArt" alt="Embedded recording artwork"></dialog>
+<dialog id="help"><form method="dialog"><button>Close</button></form>
+<h2>Keyboard shortcuts</h2>
+<dl><dt>Space</dt><dd>Play or pause</dd><dt>Home</dt><dd>Return to selection start</dd><dt>L</dt><dd>Loop the selected passage</dd>
+<dt>← / →</dt><dd>Move by 100 milliseconds</dd><dt>Shift + ← / →</dt><dd>Move by one source sample</dd>
+<dt id="trackKey" hidden>, / .</dt><dd id="trackHelp" hidden>Previous or next cue track</dd>
+<dt id="viewKey" hidden>V</dt><dd id="viewHelp" hidden>Switch between waveform and spectrum</dd>
+<dt>[ / ]</dt><dd>Set the selection start or end</dd><dt>A</dt><dd>Select the entire study</dd></dl>
+<p>Positions are zero-based. The end sample is excluded. Copy a range to use with Groove cut.</p></dialog>
+<script type="application/json" id="study">@DATA@</script>
+<script>@SCRIPT@</script>
+</body>
+</html>
+"###
+
+const STUDY_CSS: str = r###":root{--ink:#f3f5ef;--muted:#a4b0ac;--teal:#9addc8;--gold:#ffac68;--deep:#101518;--raised:#192124;--line:#334044;--mono:ui-monospace,"DejaVu Sans Mono",monospace;font:15px/1.45 system-ui,sans-serif;color:var(--ink);background:var(--deep)}
+*{box-sizing:border-box}
+body,h1,h2,p{margin:0}
+.frame{width:min(1216px,92vw);margin:auto}
+header{border-bottom:1px solid var(--line)}
+.bar,.brand,.transport,.monitor,.selectionBar,.panelHead,.footer,button,a,.volume,.hero,.overline,footer{display:flex;align-items:center}
+.grow{flex:1}
+.bar{height:68px;gap:14px}
+.brand{font-size:23px;font-weight:720;letter-spacing:-.9px;gap:9px}
+svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.75;stroke-linecap:round;stroke-linejoin:round;flex-shrink:0}
+.brand svg{height:30px;width:30px;color:var(--gold);stroke-width:3.7}
+.room{border-left:1px solid #485052;color:var(--muted);padding-left:16px;margin-left:4px;font-size:14px}
+button,a{cursor:pointer;justify-content:center;height:36px;border:1px solid transparent;border-radius:7px;background:transparent;color:inherit;text-decoration:none;font:600 13px system-ui;gap:7px;padding:0 10px;white-space:nowrap;transition:background .12s}
+button:hover,a:hover{background:#324045}
+a,#copy,dialog button{border-color:#465255;background:#20292c}
+a:hover,#copy:hover{background:#354346}
+button:disabled{opacity:.42;cursor:default}
+button:focus-visible,a:focus-visible,summary:focus-visible,input:focus-visible,#timeline:focus-visible{outline:2px solid var(--gold);outline-offset:3px}
+.hero{gap:24px;padding:30px 0}
+#sleeve{width:122px;height:122px;border-radius:8px;box-shadow:0 4px 12px #0004}
+.identity{min-width:0;flex:1}
+.overline,.caption{font-size:11px;text-transform:uppercase;letter-spacing:1.45px;font-weight:700;color:var(--muted)}
+.overline{color:var(--teal);gap:8px}
+.dot{width:7px;height:7px;background:var(--teal);border-radius:50%}
+h1{font-size:clamp(34px,4vw,55px);line-height:1.1;margin:7px 0 10px;letter-spacing:-.045em;overflow-wrap:anywhere;font-weight:650}
+#format{color:#bac6c2;word-spacing:3px;font-size:14px}
+.clock{text-align:right;font:16px var(--mono);color:var(--muted);align-self:flex-end;padding-bottom:7px}
+.clock strong{font:500 32px var(--mono);color:var(--ink);letter-spacing:-1.6px}
+.clock small{display:block;color:var(--muted);margin-top:5px;font-size:12px}
+.deck,.panel,details{border:1px solid var(--line);border-radius:13px;background:var(--raised);min-width:0}
+.transport{padding:14px 20px;gap:8px}
+.transport>button{height:40px}
+#play{background:var(--gold);color:#171717;font-size:15px;min-width:102px;gap:8px}
+#play:hover{background:#ffc08c}
+#play svg{stroke:none;fill:currentColor;width:18px}
+#loop[aria-pressed=true]{color:var(--gold);background:#ffac6817}
+.monitor{margin-left:10px;padding:3px;border-radius:8px;background:#0d1416}
+.monitor button{height:29px;font-size:12px;color:var(--muted);min-width:34px}
+.monitor [aria-pressed=true]{color:var(--ink);background:#354145}
+.volume{gap:10px;color:#c1cdca}
+#volume{width:100px;height:4px;accent-color:var(--teal)}
+.waveArea{padding:0 22px;background:#101719;border-block:1px solid var(--line)}
+#timeline{position:relative;cursor:crosshair;height:clamp(220px,29vh,316px);touch-action:none;user-select:none;outline-offset:0}
+#wave{display:block;width:100%;height:100%}
+#selection,#head{position:absolute;top:25px;bottom:15px;pointer-events:none}
+#selection{background:#fbb46c20;border-inline:1px solid #ffb77396}
+#head{background:var(--gold);width:2px;box-shadow:0 0 7px #ffac6844}
+#head:before{content:"";position:absolute;top:0;left:-4px;width:10px;height:11px;background:var(--gold);clip-path:polygon(0 0,100% 0,100% 65%,50% 100%,0 65%)}
+.selectionBar{gap:14px;min-height:64px;padding:12px 20px;flex-wrap:wrap}
+.selectionBar label,#length,#packetCount,.footer,.metrics{font-size:12px;color:var(--muted)}
+.selectionBar input{width:110px;margin-left:8px;padding:7px;border:1px solid var(--line);background:#0f1517;color:var(--ink);font:13px var(--mono);border-radius:5px;appearance:textfield}
+#length,#packetCount,#packetRange,.metrics{font-family:var(--mono)}
+#length{color:var(--teal)}
+#copy svg{width:16px}
+.panels{display:grid;grid-template-columns:1fr 1fr;gap:18px;margin:18px 0}
+.panel{padding:16px 21px 10px;display:flex;flex-direction:column}
+.panelHead{height:34px;gap:5px;margin-bottom:12px}
+h2{font-size:19px;font-weight:610;letter-spacing:-.5px}
+.panelHead button{padding:0 4px;height:28px;border-color:#404c50}
+#packetCount{margin-right:9px}
+#meters,#packetData{flex:1;display:grid;align-content:center;gap:13px;min-height:69px}
+.meter{display:grid;grid-template-columns:25px 1fr 62px 84px;gap:10px;align-items:center;font:12px var(--mono)}
+.meter b{text-align:right;font-weight:500}
+.meter span{color:var(--muted);text-align:right}
+.track{height:9px;background:#303b40;border-radius:2px;position:relative}
+.track i{position:absolute;top:0;bottom:0;left:0;background:var(--teal);border-radius:2px}
+.track:after{content:"";position:absolute;width:3px;background:var(--gold);top:-2px;bottom:-2px;left:var(--peak)}
+#phase,.footer{border-top:1px solid var(--line);margin-top:14px;min-height:43px;gap:12px}
+#frameSelect{color:var(--teal);font-size:12px;padding-right:0}
+.metrics{display:flex;gap:9px;flex-wrap:wrap;color:var(--ink)}
+.metrics span{color:var(--muted)}
+details{padding:13px 20px;font-size:13px}
+summary{cursor:pointer;color:#bdc9c6;font-weight:550}
+#markerList{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}
+#markerList button{font:12px var(--mono);border-color:#465255}
+footer{justify-content:space-between;font-size:12px;color:var(--muted);padding:17px 0 34px;gap:10px;flex-wrap:wrap}
+dialog{background:var(--raised);color:var(--ink);padding:28px;border:1px solid #52615f;border-radius:16px;width:min(460px,94vw)}
+dialog::backdrop{background:#0009}
+dialog form{float:right}
+dialog dl{display:grid;grid-template-columns:max-content auto;gap:12px 20px;clear:both;padding-top:20px}
+dt{font:13px var(--mono);color:var(--teal)}
+dd{margin:0;font-size:14px}
+dialog p{color:var(--muted);font-size:13px}
+[hidden]{display:none!important}
+@media(max-width:900px){.hero{gap:17px}.clock strong{font-size:24px}.clock{font-size:13px}.panels{grid-template-columns:1fr}.selectionBar .caption{display:none}.selectionBar{gap:8px}.selectionBar input{width:92px}#sleeve{width:100px;height:100px}}
+@media(max-width:680px){.frame{width:94vw}.room,.volume,.selectionBar .grow{display:none}.bar{height:57px;gap:5px}.brand{font-size:20px}.brand svg{width:24px}a{font-size:12px;padding:0 8px}#shortcuts{padding:0 6px}.hero{padding:20px 2px 12px;gap:12px;flex-wrap:wrap}#sleeve{width:79px;height:79px}.identity{width:calc(100% - 104px)}h1{font-size:30px;margin:3px 0 6px}.overline{font-size:9px}#format{font-size:11px;word-spacing:0}.clock{text-align:left;display:flex;align-items:baseline;gap:6px;flex-basis:100%;padding-bottom:0}.clock small{margin-left:auto;font-size:10px}.clock strong{font-size:21px}.transport{padding:10px;gap:2px}.transport>button{padding:0 7px}.monitor{margin-left:auto}.monitor button{padding:0 7px;min-width:26px}#play{min-width:79px}.transport .grow{display:none}.waveArea{padding:0 14px}.selectionBar{padding:12px}.selectionBar input{width:86px}.selectionBar #length{margin-right:auto}.selectionBar #all{margin-left:auto}.selectionBar button{padding:0 6px;font-size:12px}.panel{padding:11px 14px 7px}.panels{margin:12px 0;gap:12px}.meter{grid-template-columns:16px 1fr 52px 72px;font-size:11px;gap:7px}.footer,#packetRange,.metrics{font-size:11px}.caption{font-size:10px}#phase{gap:6px;flex-wrap:wrap}.panelHead{margin-bottom:5px}.selectionBar #length{font-size:11px}}
+@media(max-width:360px){.brand{font-size:17px;gap:4px}#download{font-size:11px;padding:0 6px}.room{display:none}.monitor button{font-size:11px;padding-inline:5px}#play{min-width:67px}.selectionBar{gap:7px}.selectionBar input{width:93px}.caption{font-size:9px;letter-spacing:1px}#phase,.footer{font-size:10px}#packetRange{overflow-wrap:anywhere}.footer{gap:6px}.metrics{overflow-wrap:anywhere}#sleeve{width:67px;height:67px}#format{font-size:10px}h1{font-size:27px}}
+#viewTools,#reading,.noteHeader,#contrast,#peaks,#line{display:flex;align-items:center;gap:12px}
+#viewTools,#reading{padding:9px 20px;flex-wrap:wrap;font-size:12px;color:var(--muted);gap:10px 16px}
+#viewTools{border-top:1px solid var(--line);background:#151c1f}
+#viewTools .monitor{margin-left:0}
+#floor{width:85px;height:5px;accent-color:var(--gold)}
+#floorValue,#mapSource,#probe,#tone{font:12px var(--mono)}
+#floorValue{min-width:52px}
+#reading{border-bottom:1px solid var(--line);min-height:53px}
+#peaks{flex:1;gap:8px 18px;font:12px var(--mono);flex-wrap:wrap;min-width:min(100%,350px)}
+#peaks b{color:var(--ink);font-weight:550}
+#peaks span{white-space:nowrap}
+#peaks b:first-child{color:#ffd69c}
+#probe{color:#ffd69c}
+#slice{color:var(--teal);height:30px;font-size:12px;padding:0}
+#notes{margin-top:18px;border:1px solid var(--line);background:var(--raised);border-radius:13px;padding:15px 20px}
+.noteHeader{flex-wrap:wrap}
+#tone{color:var(--teal)}
+#line{overflow-x:auto;gap:8px;margin-top:12px;padding:4px 3px 8px;scrollbar-color:#556365 transparent;font-size:13px;color:var(--muted)}
+#line button{display:grid;grid-template-columns:auto auto;gap:3px 12px;min-width:93px;font:12px var(--mono);height:51px;border-color:#465255;background:#151c1f}
+#line button:hover,#line button[aria-current=true]{border-color:var(--teal);color:var(--teal);background:#233734}
+#line b{font-size:14px;color:var(--ink);text-align:left}
+#line small{grid-column:span 2;color:var(--muted);text-align:left}
+@media(max-width:850px){#peaks span:nth-child(3){display:none}#mapSource{order:5;flex-basis:100%}#viewTools,#reading{padding:10px 13px}}
+@media(max-width:680px){#viewTools,#reading{gap:7px;justify-content:space-between}#viewTools .grow,.noteHeader .caption{display:none}#viewTools .monitor button{font-size:11px;padding-inline:5px}#mapSource,#floorValue,#peaks,#probe,#tone{font-size:10px}#mapSource{flex-basis:auto;order:3}#contrast{order:4;gap:3px;font-size:10px}#floor{width:48px}#floorValue{min-width:42px}#peaks{gap:10px}#notes{margin-top:12px;padding:10px 12px}#line{margin-top:8px}.noteHeader{gap:6px}#slice{height:25px}}
+#coverButton{height:auto;width:122px;padding:0;border:0;flex-shrink:0;cursor:zoom-in}
+#thumbnail{display:block;width:100%;aspect-ratio:1;object-fit:cover;border-radius:8px}
+#coverDialog{width:fit-content;padding:20px;max-width:96vw}
+#coverDialog h2{line-height:36px;font-size:16px}
+#fullArt{display:block;max-width:min(83vw,1200px);max-height:72vh;margin:16px auto 0}
+@media(max-width:900px){#coverButton{width:100px}}
+@media(max-width:680px){#coverButton{width:79px}}
+@media(max-width:360px){#coverButton{width:67px}}
+#chapters{display:flex;align-items:center;gap:8px;overflow-x:auto;padding:10px 20px;border-top:1px solid var(--line);scrollbar-color:#556365 transparent}
+#chapters button{font-weight:550;background:#101719;padding:0 12px;gap:9px}
+#chapters button span{font:11px var(--mono);color:var(--muted)}
+#chapters button b{font:12px var(--mono);color:var(--teal)}
+#chapters button:hover,#chapters button[aria-current=true]{background:#293b3a;border-color:#62998c}
+@media(max-width:680px){#chapters{padding:9px 12px}#chapters button{font-size:12px}}
+"###
+
+const STUDY_JS: str = r###""use strict"
+const byId=id=>document.getElementById(id)
+const show=(id,text)=>byId(id).textContent=text
+const data=JSON.parse(byId("study").textContent)
+const {options,levels,packets,marks}=data
+const {range,pair,title}=options
+const {rate,bits,channels,waveform}=levels
+const count=range.end-range.start
+const stereo=channels.length===2
+const timeline=byId("timeline")
+const number=n=>n.toLocaleString("en-US")
+const fixed=n=>n===null?"−∞":n.toFixed(2)
+const clamp=(n,lo,hi)=>Math.min(hi,Math.max(lo,n))
+const percent=n=>(n-range.start)*100/count+"%"
+const labels=pair.map((channel,i)=>stereo&&pair[0]===0&&pair[1]===1?["L","R"][i]:channel+"")
+const time=sample=>{
+    const ms=Math.round(1000*sample/rate)
+    return Math.floor(ms/60000)+":"+String(Math.floor(ms/1000)%60).padStart(2,"0")+"."+String(ms%1000).padStart(3,"0")
+}
+const element=(tag,text,klass)=>{
+    const node=document.createElement(tag)
+    node.textContent=text
+    if(klass) node.className=klass
+    return node
+}
+const listen=(id,event,handler)=>byId(id).addEventListener(event,handler)
+const describe=message=>show("notice",message)
+let start=range.start,end=range.end,cursor=start,index=-1,loop=false,monitor=0
+let auditionGain=1,reviewProgress=()=>{},rehearsalProgress=()=>{}
+let context,buffer,source,volume,origin,initial,raf,request=0
+
+function sleeve(){
+    if(data.image){
+        const thumb=byId("thumbnail")
+        thumb.onload=()=>{byId("coverButton").hidden=false;byId("sleeve").hidden=true}
+        thumb.onerror=()=>describe("The embedded picture could not be displayed.")
+        thumb.src="data:"+data.image.media+";base64,"+data.image.bytes
+        listen("coverButton","click",()=>{
+            byId("fullArt").src=thumb.src
+            show("imageSize",data.image.width+" × "+data.image.height)
+            byId("coverDialog").showModal()
+        })
+    }
+    const ctx=byId("sleeve").getContext("2d")
+    ctx.fillStyle="#ffab61"
+    ctx.fillRect(0,0,400,400)
+    ctx.fillStyle="#f5643f"
+    ctx.beginPath()
+    ctx.arc(283,108,170,0,Math.PI*2)
+    ctx.fill()
+    ctx.save()
+    ctx.translate(167,247)
+    ctx.rotate(-0.49)
+    ctx.fillStyle="#102a2a"
+    ctx.beginPath()
+    ctx.ellipse(0,0,212,159,0,0,Math.PI*2)
+    ctx.fill()
+    for(let i=0;i<32;i++){
+        ctx.beginPath()
+        ctx.strokeStyle=i%4?"#397770":"#a8e4ba"
+        ctx.lineWidth=i%4?1.6:2.1
+        ctx.ellipse(0,0,207-i*4,154-i*3,0,0,Math.PI*2)
+        ctx.stroke()
+    }
+    ctx.fillStyle="#f6e8aa"
+    ctx.beginPath()
+    ctx.ellipse(0,0,77,57,0,0,Math.PI*2)
+    ctx.fill()
+    ctx.fillStyle="#172427"
+    ctx.beginPath()
+    ctx.arc(0,0,8,0,Math.PI*2)
+    ctx.fill()
+    ctx.restore()
+    ctx.fillStyle="#d4eaa4"
+    ctx.beginPath()
+    ctx.moveTo(252,39)
+    ctx.quadraticCurveTo(340,48,384,145)
+    ctx.quadraticCurveTo(279,140,252,39)
+    ctx.fill()
+    let seed=1
+    for(let i=0;i<39000;i++){
+        seed=seed*16807%2147483647
+        const x=seed%400
+        seed=seed*16807%2147483647
+        ctx.fillStyle=i%2?"#fff1c427":"#092a3021"
+        ctx.fillRect(x,seed%400,1.3,1.3)
+    }
+}
+
+function draw(){
+    const canvas=byId("wave"),ctx=canvas.getContext("2d")
+    const w=timeline.clientWidth,h=timeline.clientHeight
+    const scale=Math.min(3,window.devicePixelRatio||1)
+    canvas.width=w*scale
+    canvas.height=h*scale
+    ctx.scale(scale,scale)
+    const top=30,bottom=packets.length?36:14,lane=(h-top-bottom)/channels.length
+    const ticks=w>=960?8:w>=480?4:2
+    ctx.font="11px monospace"
+    for(let i=0;i<=ticks;i++){
+        const x=i*w/ticks
+        ctx.fillStyle="#91a4a1"
+        ctx.textAlign=i===0?"left":i===ticks?"right":"center"
+        ctx.fillText(time(count*i/ticks),x,16)
+        ctx.fillStyle="#263237"
+        ctx.fillRect(Math.floor(x),top,1,h-top-14)
+    }
+    const full=2**(bits-1)
+    if(mapVisible) renderMap(ctx,w,top,h-bottom)
+    else waveform.forEach((columns,c)=>{
+        const mid=top+lane*(c+.5)
+        ctx.fillStyle="#384549"
+        ctx.fillRect(0,Math.floor(mid),w,1)
+        const height=lane*.485/full
+        for(const [color,rms] of [[c?"#499998":"#60b59e",false],[c?"#98dcd8":"#b9ecd3",true]]){
+            ctx.fillStyle=color
+            for(const col of columns){
+                const x=Math.floor(w*(col.start-range.start)/count)
+                const x2=Math.ceil(w*(col.end-range.start)/count)
+                const y1=mid-height*(rms?col.rms:col.maximum)
+                const y2=mid-height*(rms?-col.rms:col.minimum)
+                ctx.fillRect(x,y1,Math.max(1,x2-x),Math.max(1,y2-y1))
+            }
+        }
+        ctx.fillStyle="#bdd2cf"
+        ctx.textAlign="left"
+        ctx.fillText(labels[c],6,top+lane*c+13)
+    })
+    for(const entry of marks.endpoints){
+        ctx.fillStyle="#ff805f"
+        ctx.fillRect((entry.start-range.start)*w/count,top+entry.channel*lane,2,7)
+    }
+    if(packets.length){
+        for(const {packet:p} of packets){
+            const a=Math.max(0,(p.start-range.start)*w/count)
+            const b=Math.min(w,(p.start+p.count-range.start)*w/count)
+            ctx.fillStyle=p.assignment<8?"#415d62":p.assignment===10?"#a48b6c":"#567972"
+            ctx.fillRect(a,h-26,Math.max(.5,b-a-1),10)
+        }
+    }
+}
+
+function levelsPanel(){
+    const width=db=>clamp(100+(db??-60)*100/60,0,100)+"%"
+    channels.forEach((ch,c)=>{
+        const line=element("div","","meter")
+        const track=element("div","","track")
+        const bar=element("i","")
+        bar.style.width=width(ch.rms_db)
+        track.style.setProperty("--peak",width(ch.peak_db))
+        track.append(bar)
+        track.title="First peak at sample "+number(ch.peak_at)
+        line.append(element("strong",labels[c]),track,element("b",fixed(ch.peak_db)),element("span",fixed(ch.rms_db)+" RMS"))
+        byId("meters").append(line)
+    })
+    const s=levels.stereo
+    show("phase",s?"Correlation  "+(s.correlation===null?"—":s.correlation.toFixed(3))+"   ·   Mid  "+fixed(s.mid_db)+"   ·   Side  "+fixed(s.side_db):"Mono   ·   "+number(channels[0].crossings)+" zero crossings")
+}
+
+function packetPanel(n){
+    if(n===index) return
+    index=n
+    const info=byId("packetData")
+    info.replaceChildren()
+    const {packet:p,coding}=packets[n]
+    const mode=p.assignment>=8?["Left-side","Side-right","Mid-side"][p.assignment-8]:p.assignment?"Independent":"Mono"
+    show("packetCount",number(n+1)+" / "+number(packets.length))
+    byId("prev").disabled=n===0
+    byId("next").disabled=n===packets.length-1
+    const row=element("div","","metrics")
+    row.append(element("b",mode),element("span",number(p.count)+" samples"),element("span",number(p.length)+" B"))
+    const detail=element("div","","metrics")
+    const models=coding.map(c=>c.kind==="lpc"?"LPC "+c.order:c.kind==="fixed"?"Fixed "+c.order:c.kind)
+    detail.append(element("span","Predictors"),element("b",models.join(" / ")))
+    info.append(row,detail)
+    show("packetRange","Samples "+number(p.start)+" – "+number(p.start+p.count-1))
+    byId("packetPanel").title="Byte offset "+number(p.offset)
+}
+
+function move(next){
+    cursor=clamp(Math.round(next),range.start,range.end)
+    byId("head").style.left=percent(cursor)
+    markChapter(cursor)
+    reviewProgress(cursor)
+    rehearsalProgress(cursor)
+    if(mapVisible) updateReading(cursor)
+    show("elapsed",time(cursor-range.start))
+    show("position","Sample "+number(cursor))
+    timeline.setAttribute("aria-valuenow",cursor)
+    if(packets.length){
+        let lo=0,hi=packets.length
+        while(lo<hi){
+            const mid=(lo+hi)>>1
+            if(packets[mid].packet.start<=cursor) lo=mid+1
+            else hi=mid
+        }
+        packetPanel(Math.max(0,lo-1))
+    }
+}
+
+function halt(){
+    request++
+    if(source){source.onended=null;source.stop();source.disconnect();source=null}
+    if(volume){volume.disconnect();volume=null}
+    cancelAnimationFrame(raf)
+    show("playLabel","Play")
+    byId("play").setAttribute("aria-label","Play")
+    byId("playIcon").setAttribute("d","M6 3l15 9-15 9z")
+}
+
+function tick(){
+    if(!source) return
+    let pos=initial+(context.currentTime-origin)*rate
+    if(loop&&pos>=end) pos=start+(pos-start)%(end-start)
+    move(Math.min(end,pos))
+    raf=requestAnimationFrame(tick)
+}
+
+async function play(){
+    byId("mixAudio")?.pause()
+    halt()
+    const token=request
+    try{
+        if(!context) context=new AudioContext()
+        await context.resume()
+        if(!buffer){
+            const bytes=Uint8Array.from(atob(data.preview),x=>x.charCodeAt(0))
+            buffer=await context.decodeAudioData(bytes.buffer)
+        }
+        if(request!==token) return
+        if(cursor<start||cursor>=end) move(start)
+        source=context.createBufferSource()
+        source.buffer=buffer
+        volume=context.createGain()
+        volume.gain.value=Number(byId("volume").value)*auditionGain/100
+        if(monitor){
+            const split=context.createChannelSplitter(2)
+            source.connect(split)
+            split.connect(volume,monitor-1)
+        }else source.connect(volume)
+        volume.connect(context.destination)
+        initial=cursor
+        origin=context.currentTime
+        source.loop=loop
+        source.loopStart=(start-range.start)/rate
+        source.loopEnd=(end-range.start)/rate
+        source.onended=()=>{halt();move(end)}
+        if(loop) source.start(0,(cursor-range.start)/rate)
+        else source.start(0,(cursor-range.start)/rate,(end-cursor)/rate)
+        show("playLabel","Pause")
+        byId("play").setAttribute("aria-label","Pause")
+        byId("playIcon").setAttribute("d","M5 4h5v16H5zM14 4h5v16h-5z")
+        tick()
+    }catch(error){halt();describe("Playback unavailable. Save the listening copy to use another player.")}
+}
+
+function select(a,b){
+    halt()
+    start=clamp(Math.round(a),range.start,range.end-1)
+    end=clamp(Math.round(b),start+1,range.end)
+    byId("start").value=start
+    byId("end").value=end
+    show("length",time(end-start))
+    const selection=byId("selection")
+    selection.hidden=start===range.start&&end===range.end
+    selection.style.left=percent(start)
+    selection.style.width=100*(end-start)/count+"%"
+    move(start)
+}
+
+function seek(to){
+    const wasPlaying=!!source
+    if(to<start||to>end) select(range.start,range.end)
+    halt()
+    move(to)
+    if(wasPlaying) play()
+}
+
+function jump(delta){
+    const n=clamp(index+delta,0,packets.length-1)
+    seek(Math.max(range.start,packets[n].packet.start))
+}
+
+function events(){
+    const list=byId("markerList")
+    function marker(label,a,b){
+        const button=element("button",label+"  "+number(a))
+        button.onclick=()=>select(a,b)
+        list.append(button)
+    }
+    channels.forEach((ch,i)=>marker("Peak "+labels[i],ch.peak_at,Math.min(range.end,ch.peak_at+Math.ceil(rate/3))))
+    for(const item of marks.endpoints.slice(0,64)) marker("Endpoint "+labels[item.channel],item.start,item.end)
+    for(const item of marks.quiet.slice(0,64)) marker("Quiet",item.start,item.end)
+    show("eventSummary","Markers   ·   "+channels.length+" peaks   /   "+marks.endpoints.length+" endpoint runs   /   "+marks.quiet.length+" quiet intervals")
+    if(marks.endpoints.length>64||marks.quiet.length>64) list.append(element("span","Showing the first 64 of each kind."))
+}
+
+let currentChapter=-1
+
+function markChapter(sample){
+    const ix=data.chapters.findIndex(c=>sample>=c.start&&sample<c.end)
+    if(currentChapter===ix) return
+    const buttons=byId("chapters").children
+    if(currentChapter>=0) buttons[currentChapter].removeAttribute("aria-current")
+    if(ix>=0) buttons[ix].setAttribute("aria-current","true")
+    currentChapter=ix
+}
+
+function openChapter(ix){
+    const chapter=data.chapters[ix]
+    const wasPlaying=!!source
+    select(chapter.start,chapter.end)
+    const nav=byId("chapters"),button=nav.children[ix]
+    nav.scrollLeft+=button.getBoundingClientRect().left-nav.getBoundingClientRect().left-10
+    describe("Track "+chapter.number+" · "+chapter.title+(chapter.partial?" · Excerpt":""))
+    if(wasPlaying) play()
+}
+
+function stepChapter(direction){
+    const chapters=data.chapters
+    let at=currentChapter+direction
+    if(currentChapter<0){
+        at=chapters.findIndex(c=>c.start>cursor)
+        if(at<0) at=chapters.length
+        if(direction<0) at--
+    }
+    openChapter(clamp(at,0,chapters.length-1))
+}
+
+function setupChapters(){
+    if(!data.chapters.length) return
+    for(const id of ["chapters","trackKey","trackHelp"]) byId(id).hidden=false
+    data.chapters.forEach((c,i)=>{
+        const btn=element("button","")
+        btn.append(element("b",String(c.number).padStart(2,"0")),c.title,element("span",time(c.end-c.start)+(c.partial?" · excerpt":"")))
+        btn.onclick=()=>openChapter(i)
+        byId("chapters").append(btn)
+    })
+}
+
+function setup(){
+    document.title=title+" • Groove"
+    show("title",title)
+    const layout=stereo?(labels[0]==="L"?"Stereo":"Channels "+pair.join(" + ")):"Mono"
+    show("format",data.format+"   /   "+(rate/1000)+" kHz   /   "+bits+" bit   /   "+layout)
+    show("duration",time(count))
+    byId("download").href="data:audio/wav;base64,"+data.preview
+    timeline.setAttribute("aria-valuemin",range.start)
+    timeline.setAttribute("aria-valuemax",range.end)
+    for(const id of ["start","end"]){
+        byId(id).min=range.start+(id==="end"?1:0)
+        byId(id).max=range.end-(id==="start"?1:0)
+        listen(id,"change",()=>{
+            const a=byId("start").valueAsNumber,b=byId("end").valueAsNumber
+            if(Number.isInteger(a)&&Number.isInteger(b)&&a>=range.start&&a<b&&b<=range.end) select(a,b)
+            else {select(start,end);describe("Choose a start before the end, within the recording.")}
+        })
+    }
+    byId("stereo").parentElement.hidden=!stereo
+    show("soloA",labels[0])
+    if(stereo) show("soloB",labels[1])
+    for(const [n,id] of ["stereo","soloA","soloB"].entries()){
+        listen(id,"click",()=>{
+            monitor=n
+            for(const button of byId(id).parentElement.children) button.setAttribute("aria-pressed",button.id===id)
+            if(source) play()
+        })
+    }
+    if(!packets.length){
+        show("packetLabel","Source")
+        for(const id of ["prev","next","frameSelect"]) byId(id).hidden=true
+        show("packetData","Integer PCM · "+number(count)+" samples per channel")
+        show("packetRange","Samples "+number(range.start)+" – "+number(range.end-1))
+    }
+    listen("play","click",()=>source?halt():play())
+    listen("restart","click",()=>seek(start))
+    listen("volume","input",()=>{if(volume) volume.gain.value=Number(byId("volume").value)*auditionGain/100})
+    listen("loop","click",()=>{
+        loop=!loop
+        byId("loop").setAttribute("aria-pressed",loop)
+        if(source) play()
+    })
+    listen("prev","click",()=>jump(-1))
+    listen("next","click",()=>jump(1))
+    listen("frameSelect","click",()=>{
+        const p=packets[index].packet
+        select(Math.max(range.start,p.start),Math.min(range.end,p.start+p.count))
+    })
+    listen("all","click",()=>select(range.start,range.end))
+    listen("shortcuts","click",()=>byId("help").showModal())
+    listen("copy","click",async()=>{
+        const text=start+" "+end
+        try{await navigator.clipboard.writeText(text);describe("Copied range  "+text)}
+        catch{describe("Range to copy  "+text)}
+    })
+    let drag
+    const at=e=>clamp(Math.round(range.start+(e.clientX-timeline.getBoundingClientRect().left)*count/timeline.clientWidth),range.start,range.end)
+    timeline.onpointerdown=e=>{
+        if(e.button!==0) return
+        timeline.setPointerCapture(e.pointerId)
+        drag={base:at(e),x:e.clientX,active:false}
+    }
+    timeline.onpointermove=e=>{
+        if(!drag) return
+        if(Math.abs(e.clientX-drag.x)>3) drag.active=true
+        if(drag.active) select(Math.min(drag.base,at(e)),Math.max(drag.base,at(e)))
+    }
+    timeline.onpointerup=e=>{
+        if(drag&&!drag.active) seek(at(e))
+        drag=null
+    }
+    timeline.onpointercancel=()=>{drag=null}
+    timeline.addEventListener("pointermove",e=>{
+        if(!drag) timeline.title="Sample "+number(at(e))+" · "+time(at(e)-range.start)
+    })
+    document.addEventListener("keydown",event=>{
+        if(event.metaKey||event.ctrlKey||event.altKey||byId("help").open||!(event.target instanceof Element)||event.target.matches("input,select")) return
+        const k=event.key.toLowerCase()
+        if(k===" "&&event.target.matches("button,summary,a")) return
+        if(k===" ") byId("play").click()
+        else if(k==="l") byId("loop").click()
+        else if((k===","||k===".")&&data.chapters.length) stepChapter(k===","?-1:1)
+        else if(k==="v"&&mapData) toggleView(!mapVisible)
+        else if(k==="home") seek(start)
+        else if(k==="a") byId("all").click()
+        else if(k==="[") select(cursor,end)
+        else if(k==="]") select(start,cursor)
+        else if(k==="arrowleft"||k==="arrowright") seek(cursor+(event.shiftKey?1:Math.round(rate*.1))*(k==="arrowleft"?-1:1))
+        else return
+        event.preventDefault()
+    })
+    setupChapters()
+    initializeMap()
+    sleeve()
+    draw()
+    levelsPanel()
+    events()
+    select(start,end)
+    new ResizeObserver(draw).observe(timeline)
+}
+
+const mapData=data.spectrum
+let mapVisible=!!mapData,logarithmic=true,reading=-1,mapPixels,mapLayout
+const tones=[[15,21,29],[25,32,55],[42,47,85],[91,66,113],[165,80,110],[242,120,88],[255,198,115],[255,251,203]]
+const signed=value=>(value>0?"+":"")+value.toFixed(1)
+const binName=hz=>hz>=1000?(hz/1000).toFixed(2)+" kHz":hz.toFixed(1)+" Hz"
+
+function colorTable(){
+    const floor=Number(byId("floor").value)
+    const table=[]
+    for(let i=0;i<256;i++){
+        const pos=clamp(1+(i-240)/(2*floor),0,1)*(tones.length-1)
+        const k=Math.floor(pos),mix=pos-k
+        const a=tones[k],b=tones[Math.min(k+1,tones.length-1)]
+        table.push(a.map((x,j)=>Math.round(x+(b[j]-x)*mix)))
+    }
+    return table
+}
+
+function nearestColumn(sample){
+    const {grid,columns}=mapData
+    let lo=0,hi=columns.length-1
+    while(lo<hi){
+        const mid=(lo+hi)>>1
+        const border=Math.floor((columns[mid].center+columns[mid+1].center)/2)
+        if(sample<border) hi=mid
+        else lo=mid+1
+    }
+    const start=columns[lo].center-Math.floor(grid.length/2)
+    if(sample<start||sample>=start+grid.length&&sample!==range.end) return -1
+    return lo
+}
+
+function renderMap(ctx,w,top,bottom){
+    const {columns,grid,step}=mapData
+    const rows=grid.size/2+1,height=bottom-top
+    const axis=t=>logarithmic?(rows-1)**t:t*(rows-1)
+    const yFor=bin=>bottom-height*(logarithmic?Math.log(bin)/Math.log(rows-1):bin/(rows-1))
+    mapLayout={top,bottom,axis,rows}
+    const palette=colorTable()
+    const plot=document.createElement("canvas")
+    plot.width=columns.length
+    plot.height=height
+    const layer=plot.getContext("2d"),im=layer.createImageData(columns.length,height)
+    for(let y=0;y<height;y++){
+        const low=Math.round(axis(1-(y+1)/height)),high=Math.round(axis(1-y/height))
+        for(let x=0;x<columns.length;x++){
+            let intensity=0
+            for(let k=low;k<=high;k++) intensity=Math.max(intensity,mapPixels[x*rows+k])
+            const [r,g,b]=palette[intensity]
+            const at=(y*columns.length+x)*4
+            im.data[at]=r
+            im.data[at+1]=g
+            im.data[at+2]=b
+            im.data[at+3]=255
+        }
+    }
+    layer.putImageData(im,0,0)
+    ctx.imageSmoothingEnabled=false
+    const horizontal=n=>(n-range.start)*w/count
+    columns.forEach((col,i)=>{
+        const left=Math.max(col.center-Math.floor(grid.length/2),i?0.5*(col.center+columns[i-1].center):range.start)
+        const right=Math.min(col.center+Math.ceil(grid.length/2),i+1<columns.length?0.5*(col.center+columns[i+1].center):range.end)
+        const a=Math.floor(horizontal(left)),b=Math.ceil(horizontal(right))
+        ctx.drawImage(plot,i,0,1,height,a,top,Math.max(1,b-a),height)
+    })
+    ctx.imageSmoothingEnabled=true
+    ctx.textAlign="left"
+    for(let i=1;i<=5;i++){
+        const y=bottom-i*height/5
+        ctx.fillStyle="#ede7ff25"
+        ctx.fillRect(0,y,w,1)
+        const label=binName(axis(i/5)*step)
+        ctx.fillStyle="#101620cf"
+        ctx.fillRect(0,y,ctx.measureText(label).width+10,17)
+        ctx.fillStyle="#ecedf4"
+        ctx.fillText(label,5,y+12)
+    }
+    ctx.lineWidth=2
+    ctx.strokeStyle="#c6ffdd"
+    ctx.beginPath()
+    let last=false
+    for(const column of columns){
+        const bin=column.tone?.hz/step
+        if(!bin||bin<axis(0)){last=false;continue}
+        const x=horizontal(column.center),y=yFor(bin)
+        if(last) ctx.lineTo(x,y)
+        else ctx.moveTo(x,y)
+        last=true
+    }
+    ctx.stroke()
+}
+
+function updateReading(at){
+    const ix=nearestColumn(at)
+    if(ix===reading) return
+    reading=ix
+    const col=mapData.columns[ix]
+    if(col) byId("slice").title="Centered at sample "+number(col.center)
+    byId("slice").disabled=!col
+    const peaks=byId("peaks")
+    peaks.replaceChildren()
+    if(col?.peaks.length){
+        for(const p of col.peaks){
+            const item=element("span","")
+            item.append(element("b",p.note.name)," "+binName(p.hz))
+            item.title=fixed(p.db)+" dBFS · "+signed(p.note.cents)+" cents"
+            peaks.append(item)
+        }
+    }else peaks.textContent=col?"No spectral peaks":"Between sampled windows"
+    if(!options.map.tune) return
+    const p=col?.tone
+    show("tone",p?.note?p.note.name+"   "+signed(p.note.cents)+" cents · "+(100*p.clarity).toFixed(0)+"% clarity":p?.reason||"")
+    const buttons=byId("line").children
+    for(const [i,n] of mapData.notes.entries()){
+        const active=!!col&&col.center>=n.start&&col.center<n.end
+        if(buttons[i].getAttribute("aria-current")!==String(active)) buttons[i].setAttribute("aria-current",String(active))
+    }
+}
+
+function toggleView(enabled){
+    mapVisible=enabled
+    byId("waveView").setAttribute("aria-pressed",!enabled)
+    byId("mapView").setAttribute("aria-pressed",enabled)
+    for(const id of ["scaleTools","contrast","reading"]) byId(id).hidden=!enabled
+    byId("notes").hidden=!enabled||!options.map.tune
+    show("mapSource",enabled?(options.map.channel.match(/^\d+$/)?"Channel ":"")+options.map.channel+" · "+fixed(mapData.step)+" Hz/bin":"")
+    describe(enabled?"Point at the spectrum to inspect a bin. Drag to select.":"Drag across the waveform to select a passage.")
+    show("probe","")
+    reading=-2
+    if(enabled) updateReading(cursor)
+    draw()
+}
+
+function initializeMap(){
+    show("mapRef","A4 · "+options.map.reference+" Hz")
+    if(!mapData) return
+    mapPixels=Uint8Array.from(atob(mapData.pixels),s=>s.charCodeAt(0))
+    for(const id of ["viewTools","viewKey","viewHelp"]) byId(id).hidden=false
+    listen("waveView","click",()=>toggleView(false))
+    listen("mapView","click",()=>toggleView(true))
+    for(const id of ["linearView","logView"]){
+        listen(id,"click",()=>{
+            logarithmic=id==="logView"
+            byId("linearView").setAttribute("aria-pressed",!logarithmic)
+            byId("logView").setAttribute("aria-pressed",logarithmic)
+            draw()
+        })
+    }
+    listen("floor","input",()=>{
+        show("floorValue","−"+byId("floor").value+" dB")
+        draw()
+    })
+    listen("slice","click",()=>{
+        const a=mapData.columns[reading].center-Math.floor(mapData.grid.length/2)
+        select(a,a+mapData.grid.length)
+    })
+    for(const n of mapData.notes){
+        const btn=element("button","")
+        btn.append(element("b",n.name),signed(n.cents)+"¢",element("small",time(n.start-range.start)))
+        btn.title="Spread "+fixed(n.spread)+" cents · "+number(n.end-n.start)+" samples"
+        btn.onclick=()=>select(n.start,n.end)
+        byId("line").append(btn)
+    }
+    if(!mapData.notes.length) show("line","No sustained notes in this passage.")
+    listen("timeline","pointermove",e=>{
+        if(!mapVisible) return
+        const rect=timeline.getBoundingClientRect()
+        const {top,bottom,axis,rows}=mapLayout
+        const col=nearestColumn(range.start+count*(e.clientX-rect.left)/rect.width)
+        const ratio=(bottom-e.clientY+rect.top)/(bottom-top)
+        if(col<0||ratio<0||ratio>1) return show("probe","")
+        const bin=Math.round(axis(ratio)),value=mapPixels[col*rows+bin]
+        show("probe",binName(bin*mapData.step)+" · "+(value===0?"≤−120":(value/2-120).toFixed(1))+" dBFS")
+    })
+    listen("timeline","pointerleave",()=>show("probe",""))
+    toggleView(true)
+}
+setup()
+"###
+
+const EDITOR_HTML: str = r###"<section id="editor" class="deck" aria-label="Montage">
+<div class="editBar">
+<h2>Montage</h2>
+<input type="text" id="mixTitle" aria-label="Montage title">
+<div class="grow"></div>
+<button id="undo">Undo</button><button id="redo">Redo</button>
+<input type="file" id="openFile" accept=".json,application/json" hidden>
+<button id="openEdit">Open list</button>
+<a id="saveEdit" download="montage.json">Save list</a>
+<a id="saveMix" download="montage-preview.wav">Preview WAV</a>
+</div>
+<div class="editTransport">
+<audio id="mixAudio" preload="auto"></audio>
+<button id="mixPlay">Play mix</button>
+<button id="mixLoop" aria-label="Loop mix" title="Loop mix" aria-pressed="false"><svg><use href="#i-loop"/></svg></button>
+<span id="mixClock"></span>
+<label class="stamp">At <input id="mixAt" type="number" min="0" aria-label="Mix sample"></label>
+<button id="splitHere">Split</button>
+<button id="trimStart" title="Remove earlier samples">Start here</button>
+<button id="trimEnd" title="Remove this sample and everything after it">End here</button>
+<span class="grow"></span>
+<span id="mixOrigin"></span>
+</div>
+<div id="mixStrip" tabindex="0" role="slider" aria-label="Montage position in samples" aria-valuemin="0">
+<canvas id="mixWave"></canvas><div id="mixHead"></div>
+</div>
+<nav id="clipList" aria-label="Select a clip"></nav>
+<div class="editControls">
+<div class="editTools">
+<b id="clipName"></b>
+<button id="moveEarlier" aria-label="Move earlier" title="Move earlier"><svg><use href="#i-left"/></svg></button>
+<button id="moveLater" aria-label="Move later" title="Move later"><svg><use href="#i-right"/></svg></button>
+<button id="duplicate">Duplicate</button>
+<button id="removeClip">Remove</button>
+</div>
+<div class="editFields">
+<label>Gain / 1000<input id="gain" type="number" min="0" max="1000"></label>
+<label>Fade in<input id="fade_in" type="number" min="0"></label>
+<label>Fade out<input id="fade_out" type="number" min="0"></label>
+<label>Overlap<input id="join" type="number" min="0"></label>
+<button id="reverse" aria-pressed="false">Reverse</button>
+</div>
+</div>
+<div class="editFoot">
+<span id="editMessage" role="status">Drag over the source to add or replace a clip.</span>
+<span id="mixInfo"></span>
+</div>
+</section>
+"###
+
+const EDITOR_CSS: str = r###".hero{padding-block:18px;gap:18px}
+#sleeve,#coverButton{width:84px;height:84px}
+h1{font-size:clamp(29px,3vw,42px);margin:3px 0}
+#timeline{height:clamp(160px,24vh,240px)}
+#editor{margin-top:16px;overflow:hidden}
+.editBar,.editTransport,.editTools,.editFields,.editControls,.editFoot{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.editBar,.editTransport,.editControls,.editFoot{padding:10px 20px}
+.editBar{border-bottom:1px solid var(--line)}
+#mixTitle{flex:1;min-width:120px;max-width:400px;margin-left:10px;color:var(--ink);font:500 15px system-ui}
+#editor input{border-radius:5px;border:1px solid var(--line);background:#101618;color:var(--ink);padding:7px 8px}
+#saveEdit,#appendClip{background:var(--teal);color:#08241c}
+#saveEdit:hover,#appendClip:hover{background:#c9f8e1}
+.editTransport{padding-block:8px}
+#mixClock,#mixOrigin,.editFoot{font:12px var(--mono);color:var(--muted)}
+#mixClock{color:var(--ink)}
+#mixPlay{border:1px solid var(--teal);color:var(--teal);min-width:102px}
+#mixStrip{height:96px;position:relative;cursor:crosshair;margin-inline:20px;touch-action:none}
+#mixStrip:focus-visible{outline:2px solid var(--gold)}
+#mixWave{width:100%;height:100%;display:block}
+#mixHead{width:2px;height:100%;background:#fff;position:absolute;left:0;top:0;pointer-events:none}
+#clipList{display:flex;gap:7px;overflow-x:auto;padding:9px 20px 11px;scrollbar-color:#586769 transparent}
+#clipList button{padding:0 12px;color:#c2d0cb;background:#111719;height:34px;gap:10px;font:12px var(--mono)}
+#clipList b{color:var(--teal)}
+#clipList button[aria-current=true]{border-color:var(--gold);background:#ffad6810;color:#ffce9d}
+#clipList button[aria-current=true] b{color:var(--gold)}
+#clipList button:hover{background:#324045}
+.editControls,.editFoot{justify-content:space-between;border-top:1px solid var(--line)}
+.editControls{gap:15px}
+.editFields{align-items:flex-end;gap:12px}
+.editFields label{display:flex;flex-direction:column;gap:3px;font-size:12px;color:var(--muted)}
+.editFields input{font:13px var(--mono);width:105px;appearance:textfield}
+#clipName{margin-right:5px;font:600 14px system-ui;color:var(--gold)}
+#editor button[aria-pressed=true]{color:var(--gold);background:#ffac6817}
+#reverse,.editTools button,#replaceClip{border-color:var(--line)}
+.editTools svg{width:14px}
+.editFoot{line-height:1.55}
+#editMessage{color:var(--teal);font:13px system-ui}
+#editMessage[data-error=true]{color:#ffb496}
+#mixInfo{font-size:11px}
+@media(max-width:850px){
+.editBar,.editTransport,.editControls,.editFoot,#clipList{padding-inline:12px}
+#mixStrip{margin-inline:12px}
+.editTools,.editFields,.selectionBar{gap:6px}
+#mixTitle{margin:0}
+.editBar .grow{display:none}
+.editFields label{flex:1;min-width:78px}
+.editFields input{width:100%;min-width:0}
+.editTools button,.editBar button,.editBar a,.selectionBar button{padding-inline:6px}
+#clipName{flex-basis:100%}
+}
+@media(max-width:520px){
+#sleeve,#coverButton{width:64px;height:64px}
+#mixOrigin{flex-basis:100%}
+.editBar h2{width:100%}
+#mixTitle{flex-basis:100%}
+.editBar,.editTools{gap:5px}
+.editFields{display:grid;grid-template-columns:1fr 1fr;width:100%}
+.editFields label{min-width:0}
+.editBar button,.editBar a{font-size:12px}
+}
+#clipList{position:relative}
+.stamp{font-size:12px;color:var(--muted)}
+#mixAt{margin-left:4px;width:94px;font:12px var(--mono);appearance:textfield}
+#splitHere,#trimStart,#trimEnd{border:1px solid var(--line);height:32px}
+"###
+
+const EDITOR_JS: str = r###"function initializeEditor(project){
+    const engine=createMontageEngine(project,data.preview)
+    const audio=byId("mixAudio"),strip=byId("mixStrip"),list=byId("clipList")
+    const past=[],future=[],fields=["gain","fade_in","fade_out","join"]
+    let mix,active=0,frame=0
+    const note=(message,error=false)=>{
+        show("editMessage",message)
+        byId("editMessage").dataset.error=String(error)
+    }
+    const click=(id,fn)=>listen(id,"click",fn)
+    const pressed=(id,state)=>byId(id).setAttribute("aria-pressed",state)
+    const setURL=(id,blob)=>{
+        const link=byId(id)
+        if(link.href) URL.revokeObjectURL(link.href)
+        link.href=URL.createObjectURL(blob)
+    }
+    function drawMix(){
+        const canvas=byId("mixWave"),ctx=canvas.getContext("2d")
+        const scale=Math.min(3,devicePixelRatio||1)
+        const width=canvas.width=strip.clientWidth*scale,height=canvas.height=strip.clientHeight*scale
+        const x=position=>width*position/mix.length
+        const cuts=mix.edit.cuts
+        for(let i=0;i<cuts.length;i++){
+            const l=x(mix.clock[i]),r=x(mix.clock[i+1])
+            ctx.fillStyle=i===active?"#463328":i%2?"#1f3938":"#152d2d"
+            ctx.fillRect(l,0,r-l,height)
+            ctx.fillStyle="#f1ca9f20"
+            ctx.fillRect(l,0,x(cuts[i].join),height)
+        }
+        ctx.fillStyle="#a9dbc9"
+        const step=2*width/mix.peaks.length
+        for(let i=0;i<mix.peaks.length;i+=2){
+            const hi=mix.peaks[i+1],lo=mix.peaks[i]
+            const at=step*i/2
+            ctx.fillStyle=at>=x(mix.clock[active])&&at<x(mix.clock[active+1])?"#ffc482":"#96dbcd"
+            ctx.fillRect(at,height*(.5-hi/71000),Math.max(1,step),Math.max(1,(hi-lo)*height/71000))
+        }
+        for(let i=0;i<cuts.length;i++){
+            const l=x(mix.clock[i]),r=x(mix.clock[i+1])
+            ctx.fillStyle=i===active?"#ffac68":"#7bbeb5"
+            ctx.fillRect(l,0,r-l,2*scale)
+            ctx.fillRect(l,0,scale,height)
+            if(r-l<32*scale) continue
+            ctx.fillStyle="#0f171b"
+            ctx.fillRect(l+scale,2*scale,26*scale,16*scale)
+            ctx.fillStyle=i===active?"#ffbc81":"#d0ece2"
+            ctx.font=11*scale+"px monospace"
+            ctx.fillText(String(i+1).padStart(2,"0"),l+5*scale,14*scale)
+        }
+    }
+    function progress(){
+        const at=Math.min(mix.length,Math.round(audio.currentTime*rate))
+        byId("mixHead").style.left=100*at/mix.length+"%"
+        strip.setAttribute("aria-valuenow",at)
+        if(document.activeElement!==byId("mixAt")) byId("mixAt").value=at
+        show("mixClock",time(at)+" / "+time(mix.length))
+        const trace=engine.trace(at)
+        show("mixOrigin",trace?"Clip "+(trace.index+1)+" · Source "+number(trace.sample):"End of mix")
+    }
+    function tickMix(){
+        progress()
+        if(!audio.paused) frame=requestAnimationFrame(tickMix)
+    }
+    function seekMix(sample){
+        audio.currentTime=clamp(sample,0,mix.length)/rate
+        progress()
+    }
+    function inspect(index,focus){
+        active=index
+        const cuts=mix.edit.cuts,clip=cuts[index]
+        show("clipName","Clip "+(index+1)+" of "+cuts.length)
+        for(const id of fields) byId(id).value=clip[id]
+        byId("mixTitle").value=mix.edit.title
+        byId("join").disabled=byId("moveEarlier").disabled=index===0
+        byId("moveLater").disabled=index===cuts.length-1
+        byId("removeClip").disabled=cuts.length===1
+        byId("undo").disabled=!past.length
+        byId("redo").disabled=!future.length
+        pressed("reverse",clip.reverse)
+        Array.from(list.children).forEach((el,i)=>el.setAttribute("aria-current",i===index))
+        const item=list.children[index]
+        if(item.offsetLeft<list.scrollLeft||item.offsetLeft+item.offsetWidth>list.scrollLeft+list.clientWidth)
+            list.scrollLeft=item.offsetLeft-20
+        if(focus){
+            audio.pause()
+            seekMix(mix.clock[index])
+            select(clip.start,clip.end)
+        }
+        drawMix()
+    }
+    function display(result,index,focus){
+        audio.pause()
+        mix=result
+        setURL("saveMix",mix.audio)
+        setURL("saveEdit",new Blob([JSON.stringify(mix.edit,null,2)+"\n"],{type:"application/json"}))
+        audio.src=byId("saveMix").href
+        strip.setAttribute("aria-valuemax",mix.length)
+        byId("mixAt").max=mix.length
+        list.replaceChildren()
+        mix.edit.cuts.forEach((clip,i)=>{
+            const button=element("button","")
+            button.append(element("b",String(i+1).padStart(2,"0")),element("span",(clip.reverse?"← ":"")+time(clip.end-clip.start)))
+            button.title="Source "+clip.start+" to "+clip.end+" · Output "+mix.clock[i]
+            button.onclick=()=>inspect(i,true)
+            list.append(button)
+        })
+        show("mixInfo",number(mix.length)+" samples · "+pair.length+" ch preview · "+project.channels+" ch master")
+        inspect(index,focus)
+        progress()
+    }
+    const snapshot=()=>({edit:mix.edit,index:active})
+    function update(edit,index,message){
+        try{
+            const next=engine.render(edit)
+            past.push(snapshot())
+            if(past.length>64) past.shift()
+            future.length=0
+            display(next,index,true)
+            note(message)
+        }catch(error){
+            inspect(active,false)
+            note(error.message,true)
+        }
+    }
+    function change(next,index=active,message="Clip updated."){
+        const edit=structuredClone(mix.edit)
+        next(edit.cuts,edit.cuts[active],edit)
+        update(edit,index,message)
+    }
+    function restore(from,to){
+        if(!from.length) return
+        to.push(snapshot())
+        const {edit,index}=from.pop()
+        display(engine.render(edit),index,true)
+        note("Previous decisions restored.")
+    }
+    function reorder(step){
+        const index=active+step
+        change((cuts,c)=>{
+            cuts.splice(active,1)
+            cuts.splice(index,0,c)
+            cuts[0].join=0
+        },index,"Moved clip. The first clip always starts without overlap.")
+    }
+    function scrub(event){
+        const rect=strip.getBoundingClientRect()
+        seekMix(Math.round((event.clientX-rect.left)*mix.length/rect.width))
+    }
+    strip.onpointerdown=e=>{strip.setPointerCapture(e.pointerId);scrub(e)}
+    strip.onpointermove=e=>{if(strip.hasPointerCapture(e.pointerId)) scrub(e)}
+    strip.onkeydown=e=>{
+        const at=Math.round(audio.currentTime*rate),step=e.shiftKey?1:Math.round(rate*.1)
+        if(e.key===" ") byId("mixPlay").click()
+        else if(e.key==="ArrowLeft") seekMix(at-step)
+        else if(e.key==="ArrowRight") seekMix(at+step)
+        else if(e.key==="Home") seekMix(0)
+        else return
+        e.preventDefault()
+        e.stopPropagation()
+    }
+    audio.volume=Number(byId("volume").value)/100
+    listen("volume","input",()=>audio.volume=Number(byId("volume").value)/100)
+    click("mixPlay",async()=>{
+        if(!audio.paused) return audio.pause()
+        halt()
+        try{await audio.play()}catch(e){if(e.name!=="AbortError") note("Playback unavailable. Download Preview WAV.",true)}
+    })
+    audio.onplay=()=>{show("mixPlay","Pause mix");cancelAnimationFrame(frame);tickMix()}
+    audio.onpause=()=>{show("mixPlay","Play mix");cancelAnimationFrame(frame);progress()}
+    audio.onseeked=progress
+    audio.ontimeupdate=progress
+    click("mixLoop",()=>{audio.loop=!audio.loop;pressed("mixLoop",audio.loop)})
+    listen("mixAt","focus",()=>audio.pause())
+    listen("mixAt","change",()=>{
+        const at=byId("mixAt").valueAsNumber
+        if(Number.isInteger(at)&&at>=0&&at<=mix.length) seekMix(at)
+        else note("Use a whole sample inside the mix.",true)
+    })
+    for(const action of ["splitHere","trimStart","trimEnd"]){
+        click(action,()=>{
+            audio.pause()
+            const at=byId("mixAt").valueAsNumber
+            if(!(at>0&&at<mix.length)) return note("Choose a point inside the mix.",true)
+            try{
+                const cuts=engine.slice(action==="trimEnd"?0:at,action==="trimStart"?mix.length:at)
+                if(cuts.length===mix.edit.cuts.length&&action==="splitHere") return note("There is already a split here.")
+                const index=action==="splitHere"?Math.min(engine.trace(at).index+1,cuts.length-1):0
+                update({...mix.edit,cuts},index,action==="splitHere"?"Split at sample "+number(at)+".":"Trimmed the mix.")
+            }catch(error){note(error.message,true)}
+        })
+    }
+    click("appendClip",()=>change(cuts=>cuts.push({start,end}),mix.edit.cuts.length,"Selection appended."))
+    click("replaceClip",()=>change((cuts,c)=>Object.assign(c,{start,end}),active,"Replaced from source selection."))
+    click("quietEdges",()=>{
+        const radius=Math.ceil(rate*.003),mid=Math.floor((start+end-1)/2)
+        const a=engine.quiet(start,Math.max(range.start,start-radius),Math.min(mid,start+radius),false)
+        const b=engine.quiet(end,Math.max(mid+1,end-radius),Math.min(range.end,end+radius),true)
+        select(a,b)
+        note("Selection snapped to quiet edges within 3 ms. Replace or append to keep it.")
+    })
+    for(const id of fields) listen(id,"change",()=>change((cuts,c)=>c[id]=byId(id).valueAsNumber))
+    listen("mixTitle","change",()=>change((cuts,c,edit)=>edit.title=byId("mixTitle").value,active,"Title updated."))
+    click("reverse",()=>change((cuts,c)=>c.reverse=!c.reverse))
+    click("moveEarlier",()=>reorder(-1))
+    click("moveLater",()=>reorder(1))
+    click("duplicate",()=>change((cuts,c)=>cuts.splice(active+1,0,{...c}),active+1,"Duplicated clip."))
+    click("removeClip",()=>change(cuts=>{
+        cuts.splice(active,1)
+        cuts[0].join=0
+    },Math.min(active,mix.edit.cuts.length-2),"Removed clip."))
+    click("undo",()=>restore(past,future))
+    click("redo",()=>restore(future,past))
+    click("openEdit",()=>byId("openFile").click())
+    listen("openFile","change",async e=>{
+        const file=e.target.files[0]
+        if(!file) return
+        e.target.value=""
+        if(file.size>1048576) return note("Use an edit list up to 1 MiB.",true)
+        try{update(JSON.parse(await file.text()),0,"Opened list.")}
+        catch{note("Could not read the edit list. Choose a JSON file.",true)}
+    })
+    display(engine.render(project.edit),0,false)
+    new ResizeObserver(drawMix).observe(strip)
+}
+
+try{initializeEditor(data.editor)}
+catch(error){show("editor","Mixing is unavailable. Use a browser with WebAssembly support.")}
+"###
+
+const REVIEW_HTML: str = r###"<section id="review" class="panel">
+<div class="reviewHead">
+<h2>Mastering</h2>
+<span class="caption" id="reviewSource"></span>
+<div class="grow"></div>
+<a id="historyDownload" download="loudness.csv"><svg><use href="#i-save"/></svg>History CSV</a>
+</div>
+<div class="loudCards" id="loudCards"></div>
+<div id="history">
+<div class="historyLegend"><b>400 ms</b><b>3 s</b><span>Dimmed bars fell below gate</span><div class="grow"></div><output id="historyTime"></output></div>
+<div id="levelPlot">
+<canvas id="historyChart" aria-hidden="true"></canvas>
+<div id="historyCursor"></div>
+<input id="historySlider" type="range" min="0" step="1" value="0" aria-label="Inspect loudness window">
+</div>
+<div class="historyActions"><span id="historyReading"></span><div class="grow"></div><button id="pickMoment">Select 400 ms</button><button id="pickShort">Select 3 s</button></div>
+</div>
+<div id="audition">
+<label for="target">Target</label><select id="target"></select>
+<div class="monitor" role="group" aria-label="Audition gain">
+<button id="original" aria-pressed="true">Original</button>
+<button id="preview" aria-pressed="false">Preview gain</button>
+</div>
+<span id="applied"></span>
+</div>
+<div id="reviewMarks"></div>
+</section>
+"###
+
+const REVIEW_CSS: str = r###"#review{margin-top:18px;padding:17px 21px 16px}
+.reviewHead,.historyLegend,.historyActions,#audition,#reviewMarks{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+.reviewHead a{height:30px;font-size:12px}
+.reviewHead svg{width:15px}
+.loudCards{display:grid;grid-template-columns:repeat(4,1fr);margin:18px 0}
+.loudCards div{padding:0 12px 0 22px;border-left:1px solid var(--line)}
+.loudCards div:first-child{padding-left:0;border-left:none}
+.loudCards strong{display:block;font:23px var(--mono);letter-spacing:-.7px;line-height:1.55}
+.loudCards div:first-child strong{color:var(--teal)}
+.loudCards small{color:var(--muted);font:11px var(--mono);letter-spacing:0;margin-left:6px}
+.loudCards span{color:var(--muted);font-size:12px}
+#history{background:#101719;padding:12px 14px 5px;border:1px solid #2b383b;border-radius:8px}
+.historyLegend,#historyReading,#applied{font:12px var(--mono);color:var(--muted)}
+.historyLegend b{font-weight:500;display:flex;gap:6px;align-items:center}
+.historyLegend b:first-child{color:var(--teal)}
+.historyLegend b:nth-child(2){color:var(--gold)}
+.historyLegend b::before{content:"";width:13px;border-top:3px solid currentColor}
+.historyLegend span{font:12px system-ui}
+#historyTime{color:var(--ink)}
+#levelPlot{position:relative;height:138px;margin:9px 0 0 33px}
+#historyChart{position:absolute;left:-33px;top:0;width:calc(100% + 33px);height:100%}
+#historyCursor{position:absolute;background:var(--ink);width:1px;top:0;bottom:0}
+#historySlider{position:absolute;left:-7px;top:0;opacity:0;width:calc(100% + 14px);height:100%;margin:0;cursor:crosshair}
+#levelPlot:focus-within{outline:2px solid var(--gold);outline-offset:3px}
+.historyActions{gap:4px;padding-top:5px}
+.historyActions button{height:30px;color:var(--teal);font-size:12px}
+#audition{font-size:13px;padding:15px 0 0;gap:9px}
+#audition .monitor{margin-left:4px}
+#preview[aria-pressed=true]{color:#10221f;background:var(--teal)}
+#target{border:1px solid #4b5c5b;border-radius:6px;color:var(--ink);padding:8px 10px;background:#101719;font:12px var(--mono)}
+#applied{margin-left:6px}
+#reviewMarks{margin-top:14px;flex-wrap:nowrap;overflow-x:auto;gap:8px;scrollbar-color:#556365 transparent}
+#reviewMarks:empty{display:none}
+#reviewMarks button{display:grid;gap:3px;text-align:left;background:#141c1f;border-color:#36484b;height:auto;justify-content:start;padding:9px 13px;font-size:12px}
+#reviewMarks button:hover{border-color:var(--teal)}
+#reviewMarks button[data-kind=silence],#reviewMarks button[data-kind=restored]{color:var(--gold)}
+#reviewMarks small{font:11px var(--mono);color:var(--muted)}
+@media(max-width:750px){
+#review{margin-top:12px;padding:12px}
+.reviewHead{gap:6px}
+#reviewSource{order:4;flex-basis:100%}
+.loudCards{grid-template-columns:repeat(2,1fr);gap:10px 0;margin:13px 0}
+.loudCards strong{font-size:19px}
+.loudCards div:nth-child(odd){padding-left:0;border-left:none}
+.loudCards div{padding:0 0 0 12px}
+.loudCards small{font-size:10px}
+.historyLegend span{display:none}
+#history{padding:10px 10px 4px}
+#levelPlot{height:110px}
+.historyActions .grow{display:none}
+.historyActions{justify-content:space-between}
+.historyActions button{padding-inline:3px}
+#historyReading{flex-basis:100%;font-size:11px;margin-top:3px}
+#audition{gap:8px}
+#audition .monitor{margin-left:0}
+#applied{flex-basis:100%;font-size:11px;line-height:1.6;margin:0}
+}
+"###
+
+const REVIEW_JS: str = r###"function initializeReview(review){
+    const {bars,peaks,integrated,span,events,proposals,cues}=review
+    const db=x=>x==null?"—":x.toFixed(2)
+    const metric=(name,value,unit)=>{
+        const card=element("div",""),reading=element("strong",db(value))
+        reading.append(element("small",unit))
+        card.append(element("span",name),reading)
+        byId("loudCards").append(card)
+    }
+    const peak=peaks.max_gain_db===null?null:peaks.ceiling-peaks.max_gain_db
+    metric("Integrated",integrated.lufs,"LUFS")
+    metric("Range",span?.lu,"LU")
+    metric("Peak · 4× + PCM",peak,"dBFS")
+    metric("Headroom",peaks.max_gain_db,"dB")
+    show("reviewSource",peaks.planes.length+" ch · ceiling "+db(peaks.ceiling)+" dBFS")
+    byId("historyDownload").href=URL.createObjectURL(new Blob([review.csv],{type:"text/csv"}))
+    for(const [i,c] of cues.entries()){
+        const chip=byId("chapters").children[i]
+        chip.querySelector("span").append(" · "+db(c.level)+" LUFS")
+        chip.title="Sample peak "+db(c.sample_peak)+" dBFS"
+    }
+    for(const item of events){
+        const button=element("button",item.label)
+        button.append(element("small",item.detail+" · "+time(item.at-range.start)))
+        button.dataset.kind=item.kind
+        button.onclick=()=>{
+            select(item.range.start,item.range.end)
+            describe(item.label+" at sample "+number(item.at)+" · "+item.detail)
+        }
+        byId("reviewMarks").append(button)
+    }
+    byId("history").hidden=!bars.length
+    if(bars.length) initializeHistory(bars)
+    byId("audition").hidden=!proposals.length
+    if(proposals.length) initializeGain(proposals)
+}
+
+function initializeGain(proposals){
+    const input=byId("target")
+    for(const [i,p] of proposals.entries()){
+        const option=element("option",p.target+" LUFS")
+        option.value=i
+        option.selected=p.target===-16
+        input.append(option)
+    }
+    let enabled=false
+    const change=on=>{
+        enabled=on
+        const plan=proposals[Number(input.value)]
+        auditionGain=enabled?plan.multiplier:1
+        if(volume) volume.gain.setTargetAtTime(Number(byId("volume").value)*auditionGain/100,context.currentTime,.015)
+        byId("original").setAttribute("aria-pressed",!enabled)
+        byId("preview").setAttribute("aria-pressed",enabled)
+        const gain=(plan.db>0?"+":"")+plan.db.toFixed(2)
+        show("applied",gain+" dB → "+plan.estimate.toFixed(2)+" LUFS"+(plan.limited?" · peak limited":"")+(enabled?" · listening only":""))
+    }
+    listen("target","change",()=>change(enabled))
+    listen("original","click",()=>change(false))
+    listen("preview","click",()=>change(true))
+    change(false)
+}
+
+function initializeHistory(bars){
+    const slider=byId("historySlider")
+    const canvas=byId("historyChart")
+    slider.max=bars.length-1
+    let inspected=-1
+    function inspect(idx){
+        if(inspected===idx) return
+        inspected=idx
+        slider.value=idx
+        const row=bars[idx]
+        const when=time(row.moment.end-range.start)
+        const read="M "+fixed(row.momentary)+" · S "+(row.short?fixed(row.short_term):"—")+" LUFS"
+        show("historyTime",when)
+        show("historyReading",read)
+        byId("pickShort").disabled=!row.short
+        byId("historyCursor").style.left=100*(idx+.5)/bars.length+"%"
+        slider.setAttribute("aria-valuetext",when+" · "+read)
+    }
+    function choose(span){
+        select(span.start,span.end)
+        describe("Selected "+number(span.end-span.start)+" samples from "+number(span.start))
+    }
+    listen("historySlider","input",()=>inspect(slider.valueAsNumber))
+    listen("pickMoment","click",()=>choose(bars[inspected].moment))
+    listen("pickShort","click",()=>choose(bars[inspected].short))
+    reviewProgress=at=>{
+        if(!source||slider.matches(":active")) return
+        let lo=0,hi=bars.length-1
+        while(lo<hi){
+            const mid=(lo+hi)>>1
+            if(bars[mid].moment.end<at) lo=mid+1
+            else hi=mid
+        }
+        inspect(lo)
+    }
+    function paint(){
+        const w=canvas.clientWidth,h=canvas.clientHeight,r=devicePixelRatio||1
+        if(w<=33||h===0) return
+        canvas.width=w*r
+        canvas.height=h*r
+        const ctx=canvas.getContext("2d")
+        ctx.scale(r,r)
+        const top=Math.max(0,Math.ceil(Math.max(...bars.map(b=>b.momentary??-90))/12)*12)
+        const low=Math.max(-72,Math.min(-36,Math.floor(Math.min(...bars.map(b=>b.retained?b.momentary:0))/12)*12))
+        const y=value=>7+(h-14)*(top-clamp(value??low,low,top))/(top-low)
+        const step=(w-33)/bars.length
+        ctx.fillStyle="#91a4a0"
+        ctx.font="10px monospace"
+        for(let level=low;level<=top;level+=12){
+            ctx.fillText(level,0,y(level)+3)
+            ctx.fillStyle="#2a373a"
+            ctx.fillRect(33,y(level),w-33,1)
+            ctx.fillStyle="#91a4a0"
+        }
+        bars.forEach((b,i)=>{
+            ctx.fillStyle=b.retained?"#65bea4":"#485e5c"
+            ctx.fillRect(33+i*step,y(b.momentary),Math.max(1,step-.8),Math.max(1,y(low)-y(b.momentary)))
+        })
+        ctx.strokeStyle="#ffb16e"
+        ctx.lineWidth=2
+        ctx.beginPath()
+        let active=false
+        bars.forEach((b,i)=>{
+            if(b.short_term===null){active=false;return}
+            const x=33+(i+.5)*step
+            if(active) ctx.lineTo(x,y(b.short_term))
+            else ctx.moveTo(x,y(b.short_term))
+            active=true
+        })
+        ctx.stroke()
+    }
+    inspect(0)
+    paint()
+    new ResizeObserver(paint).observe(canvas)
+}
+
+initializeReview(data.review)
+"###
+
+const REHEARSAL_HTML: str = r###"<section id="rehearsal" class="deck">
+<div class="lessonHead"><h2>Rehearsal</h2><span id="grade"></span><span class="grow"></span>
+<span id="takeInfo"></span>
+<a id="performanceCSV" download="rehearsal.csv"><svg><use href="#i-save"/></svg>Notes CSV</a></div>
+<nav id="passages" aria-label="Score notes"></nav>
+<div class="lessonDetail">
+<div class="pitchRead">
+<div class="lessonHead"><strong id="pitchName"></strong><strong id="pitchVerdict"></strong><span class="grow"></span><span id="targetLine"></span></div>
+<div class="tuningRail"><span id="passBand"></span><span id="pitchPin" hidden></span></div>
+<div class="lessonHead"><span id="pitchTarget"></span><span class="grow"></span><span id="pitchBeats"></span></div>
+</div>
+<div class="partialsRead">
+<div class="lessonHead"><b>Center window</b><span id="fundamental"></span><span class="grow"></span><output id="harmonicRead"></output></div>
+<div id="harmonicBars" aria-label="Relative partial levels in dB"></div>
+</div>
+</div>
+<div class="lessonFoot">
+<button id="loopTake">Loop take</button>
+<button id="loopOther"></button>
+<button id="loopBoth">Loop both</button>
+<span class="grow"></span>
+<button id="stopLoop">Stop</button>
+<button id="flagNext">Next flag <svg><use href="#i-right"/></svg></button>
+</div>
+</section>
+"###
+
+const REHEARSAL_CSS: str = r###"#rehearsal{margin-block:16px;overflow:hidden}
+.lessonHead,.lessonFoot,#passages{display:flex;align-items:center;gap:12px}
+.lessonHead,.lessonFoot{flex-wrap:wrap}
+#rehearsal>.lessonHead,.lessonFoot{padding:10px 20px}
+#rehearsal .lessonHead{color:var(--muted);font-size:13px}
+#rehearsal h2,.lessonHead b{color:var(--ink)}
+#grade,#pitchTarget,#pitchBeats,#targetLine,#fundamental,#harmonicRead{font:12px var(--mono)}
+#grade{color:var(--teal)}
+#performanceCSV{height:31px;font-size:12px}
+#performanceCSV svg{width:15px}
+#passages{overflow:auto;gap:6px;position:relative;padding:12px 20px;scrollbar-color:#586769 transparent;border-block:1px solid var(--line);background:#101719}
+#passages button{height:56px;display:grid;grid-template-rows:1fr 1fr;gap:1px;flex-shrink:0;min-width:56px;padding:4px 8px;justify-items:center;border:1px solid transparent;background:#1f3434;color:var(--teal)}
+#passages button[data-flag=true]{color:#ffbc83;background:#3c2f26}
+#passages button b{font:600 14px var(--mono)}
+#passages button span{font:11px var(--mono)}
+#passages button:hover{border-color:currentColor}
+#passages button[aria-current=true]{border-color:#dae6df;box-shadow:0 2px 0 #dae6df}
+.lessonDetail{display:grid;grid-template-columns:4fr 5fr;padding:16px 21px;gap:32px}
+#pitchName{font:600 24px var(--mono);color:var(--ink)}
+#pitchVerdict{color:var(--teal);font:15px var(--mono)}
+#pitchVerdict[data-flag=true]{color:#ffbc83}
+.tuningRail{position:relative;border-radius:4px;background:repeating-linear-gradient(90deg,#61716e 0 1px,#11191b 1px 5%);height:12px;margin:12px 0}
+#passBand,#pitchPin{position:absolute;height:100%;background:#90e6bf45}
+#pitchPin{top:-4px;height:20px;width:3px;transform:translateX(-1px);background:#ffbc83}
+#harmonicBars{display:flex;gap:6px;margin-top:8px;align-items:center;color:var(--muted);font-size:13px}
+#harmonicBars button{padding:0 4px;flex:1;display:grid;gap:1px;height:56px;align-items:end;justify-items:center;justify-content:stretch;font:11px var(--mono)}
+#harmonicBars i{display:block;width:100%;height:34px;background:linear-gradient(to top,#9addc8 var(--level),#0f1719 var(--level));border-radius:3px}
+#harmonicBars [aria-pressed=true]{color:var(--gold)}
+#harmonicBars [aria-pressed=true] i{background:linear-gradient(to top,#ffbc83 var(--level),#0f1719 var(--level))}
+.lessonFoot{border-top:1px solid var(--line);gap:8px}
+.lessonFoot button{border-color:#485654}
+#loopTake{background:var(--teal);color:#08241c}
+#flagNext{color:var(--gold)}
+#flagNext svg{width:15px}
+@media(max-width:850px){
+.lessonDetail{grid-template-columns:1fr;gap:18px}
+#rehearsal>.lessonHead,.lessonDetail,.lessonFoot,#passages{padding-inline:13px}
+.lessonHead,.lessonFoot{gap:7px}
+.lessonFoot button{font-size:12px;padding:0 7px}
+#passages button{height:49px}
+#harmonicBars{gap:2px}
+}
+"###
+
+const REHEARSAL_JS: str = r###"function initializeRehearsal({bpm,slot,report}){
+    const {results,measured,centered,reference,tolerance}=report
+    const lane=byId("passages")
+    const field=v=>v==null?"":v
+    const missing=v=>v==null?"—":Math.abs(v)<.05?"0.0¢":signed(v)+"¢"
+    let current=-1
+    const csv=["line,note,start,end,target_hz,cents,spread_cents,beats_hz,verdict,center_hz,h1_db,h2_db,h3_db,h4_db,h5_db,h6_db,h7_db,h8_db"]
+    function harmonics(profile){
+        const row=byId("harmonicBars")
+        row.replaceChildren()
+        show("fundamental",profile?fixed(profile.fundamental)+" Hz":"")
+        show("harmonicRead","")
+        if(!profile) return show("harmonicBars","Insufficient stable cycles.")
+        for(const [i,band] of profile.bands.entries()){
+            const button=element("button",""),bar=element("i","")
+            const level=band.relative===null?"< −120":fixed(band.relative)
+            button.title="H"+(i+1)+" · "+fixed(band.hz)+" Hz · "+level+" dB"
+            button.setAttribute("aria-label",button.title)
+            bar.style.setProperty("--level",clamp(100+(band.relative??-120)/.6,0,100)+"%")
+            button.append(bar,element("span","H"+(i+1)))
+            button.onclick=()=>{
+                for(const child of row.children) child.setAttribute("aria-pressed",child===button)
+                show("harmonicRead",button.title)
+            }
+            row.append(button)
+        }
+        row.children[profile.dominant-1].click()
+    }
+    function focusNote(i){
+        if(i===current) return
+        current=i
+        const {target,verdict,cents,beats,profile}=results[i]
+        show("pitchName",target.name)
+        show("pitchVerdict",verdict+"  "+missing(cents))
+        byId("pitchVerdict").dataset.flag=String(verdict!=="centered")
+        show("targetLine","Line "+target.line)
+        show("pitchTarget","Target "+fixed(target.hz)+" Hz")
+        show("pitchBeats",beats===null?"":"Beat "+fixed(beats)+" Hz")
+        const pin=byId("pitchPin")
+        pin.hidden=cents===null
+        pin.style.left=clamp(50+cents/2,0,100)+"%"
+        harmonics(profile)
+        for(const [n,b] of Array.from(lane.children).entries()) b.setAttribute("aria-current",n===i)
+        const button=lane.children[i]
+        if(button.offsetLeft<lane.scrollLeft||button.offsetLeft+button.offsetWidth>lane.scrollLeft+lane.clientWidth)
+            lane.scrollLeft=button.offsetLeft-lane.clientWidth/3
+    }
+    function choose(i){
+        byId("mixAudio")?.pause()
+        const {target}=results[i]
+        select(target.start,target.end)
+        focusNote(i)
+    }
+    function audition(id){
+        choose(current)
+        byId(id).click()
+        if(!loop) byId("loop").click()
+        play()
+    }
+    for(const [i,item] of results.entries()){
+        const {target,profile,verdict,cents,span,beats}=item
+        const button=element("button","")
+        button.dataset.flag=String(verdict!=="centered")
+        button.append(element("b",target.name),element("span",missing(cents)))
+        button.title="Line "+target.line+" · "+verdict+" · "+time(target.start-range.start)
+        button.onclick=()=>choose(i)
+        lane.append(button)
+        const bands=Array.from({length:8},(_,n)=>field(profile?.bands[n]?.relative))
+        csv.push([target.line,target.name,target.start,target.end,target.hz,field(cents),field(span),field(beats),verdict,field(profile?.fundamental),...bands].join(","))
+    }
+    byId("performanceCSV").href=URL.createObjectURL(new Blob([csv.join("\r\n")+"\r\n"],{type:"text/csv"}))
+    byId("passBand").style.left=50-tolerance/2+"%"
+    byId("passBand").style.width=tolerance+"%"
+    show("grade",centered+" / "+results.length+" centered · ±"+tolerance+"¢")
+    show("takeInfo",measured+" measured · Ch "+report.channel+" · "+bpm+" BPM · A4 "+reference+" Hz")
+    byId("loopOther").hidden=byId("loopBoth").hidden=!stereo
+    if(stereo) show("loopOther","Loop "+labels[1-slot])
+    listen("loopTake","click",()=>audition(stereo?(slot?"soloB":"soloA"):"stereo"))
+    listen("loopOther","click",()=>audition(slot?"soloA":"soloB"))
+    listen("loopBoth","click",()=>audition("stereo"))
+    listen("stopLoop","click",()=>{
+        halt()
+        if(loop) byId("loop").click()
+    })
+    byId("flagNext").disabled=results.length===centered
+    listen("flagNext","click",()=>{
+        for(let offset=1;offset<=results.length;offset++){
+            const i=(current+offset)%results.length
+            if(results[i].verdict!=="centered") return choose(i)
+        }
+    })
+    rehearsalProgress=position=>{
+        const i=results.findIndex(({target})=>target.start<=position&&target.end>position)
+        if(i>=0) focusNote(i)
+    }
+    focusNote(0)
+}
+
+initializeRehearsal(data.rehearsal)
+"###
+
+const TRIM_HTML: str = r###"<button id="quietEdges" title="Find the nearest low-energy sample within 3 ms of each edge">Quiet edges</button>
+<button id="appendClip">Append</button>
+<button id="replaceClip">Replace</button>
+"###
+
+const TIMELINE_JS: str = r###"function createMontageEngine(project,preview){
+    const unpack=value=>Uint8Array.from(atob(value),c=>c.charCodeAt(0))
+    const module=new WebAssembly.Module(unpack(project.wasm))
+    const w=new WebAssembly.Instance(module).exports
+    const reserve=n=>w.blood_alloc(n,8)
+    const source=unpack(preview),channels=source[22]
+    const {rate,samples,region}=project.edit
+    const input=reserve(source.length-44),values=(source.length-44)/2
+    const output=reserve(4000000*2*channels)
+    const columns=1440,peaks=reserve(columns*4)
+    const words=reserve(256*56),offsets=reserve(257*8)
+    const scratch=reserve(256*56),positions=reserve(257*8)
+    const bytes=(p,n)=>new Uint8Array(w.memory.buffer,p,n)
+    const wide=(p,n)=>new BigUint64Array(w.memory.buffer,p,n)
+    bytes(input,source.length-44).set(source.subarray(44))
+    let length=0,clips=0
+    const invalid=message=>{throw new Error(message)}
+    const reasons=[
+        "", "Choose a range inside the source.", "Use a gain from 0 to 1000.",
+        "Shorten the fades to fit.", "Shorten the overlap or use zero on the first clip.",
+        "The mix exceeds four million samples.", "Invalid clip list."
+    ]
+    const integer=x=>{
+        if(!Number.isSafeInteger(x)||x<0) invalid("Sample positions and gains must be nonnegative integers.")
+        return x
+    }
+    function normalize(item){
+        if(!item||typeof item!=="object") invalid("Missing clip.")
+        const {start,end,join=0,gain=1000,fade_in=0,fade_out=0,reverse=false}=item
+        if(typeof reverse!=="boolean") invalid("Reverse must be true or false.")
+        return {start:integer(start),end:integer(end),join:integer(join),gain:integer(gain),
+                fade_in:integer(fade_in),fade_out:integer(fade_out),reverse}
+    }
+    function prepare(edit){
+        if(edit?.version!==1||edit.rate!==rate||edit.samples!==samples) invalid("This list has a different version, sample rate or length.")
+        if(edit.region?.start!==region.start||edit.region.end!==region.end) invalid("Open this list with the matching source region.")
+        const {title,cuts}=edit
+        if(typeof title!=="string"||!title.trim()||/[\x00-\x1f\x7f]/.test(title)||new TextEncoder().encode(title).length>240)
+            invalid("Choose a single-line title of 1 to 240 bytes.")
+        if(!Array.isArray(cuts)||!cuts.length||cuts.length>256) invalid("Use between 1 and 256 clips.")
+        const list=cuts.map(normalize)
+        const packed=wide(scratch,list.length*7)
+        list.forEach((c,i)=>packed.set([c.start,c.end,c.join,c.gain,c.fade_in,c.fade_out,+c.reverse].map(BigInt),7*i))
+        const issue=w.arrange(scratch,packed.length,BigInt(region.start),BigInt(region.end),positions,list.length+1)
+        if(issue) invalid("Clip "+(1+Math.floor(issue/100))+" · "+reasons[issue%100])
+        return {version:1,title,rate,samples,region:{...region},cuts:list}
+    }
+    function render(edit){
+        const clean=prepare(edit)
+        clips=clean.cuts.length
+        wide(words,clips*7).set(wide(scratch,clips*7))
+        wide(offsets,clips+1).set(wide(positions,clips+1))
+        const clock=Array.from(wide(offsets,clips+1),Number)
+        length=clock[clips]
+        const size=length*channels
+        if(w.render(words,clips*7,BigInt(region.start),channels,input,values,output,size)!==length)
+            invalid("Could not render the mix.")
+        if(w.extrema(output,size,channels,peaks,columns*2)!==columns) invalid("Could not draw the waveform.")
+        const header=source.slice(0,44),fields=new DataView(header.buffer)
+        fields.setUint32(4,size*2+36,true)
+        fields.setUint32(40,size*2,true)
+        const audio=new Blob([header,bytes(output,size*2)],{type:"audio/wav"})
+        return {edit:clean,clock,length,audio,peaks:new Int16Array(w.memory.buffer,peaks,columns*2)}
+    }
+    function trace(sample){
+        const index=w.clip(offsets,clips+1,sample)
+        return index>=clips?null:{index,sample:Number(w.origin(words,clips*7,offsets,clips+1,sample))}
+    }
+    function quiet(target,first,last,trailing){
+        const p=w.quiet(input,values,channels,target-region.start,first-region.start,last-region.start,+trailing)
+        if(p===4294967295) invalid("Select a range inside the source.")
+        return region.start+p
+    }
+    function slice(left,right){
+        integer(left)
+        integer(right)
+        if(left>right||right>length) invalid("Choose a sample inside the mix.")
+        const count=w.slice(words,clips*7,BigInt(region.start),BigInt(region.end),left,right,scratch,256*7)
+        if(!count) invalid("Choose an interior point outside fades and overlaps. Use at most 256 clips.")
+        return Array.from({length:count},(_,i)=>{
+            const [start,end,join,gain,fade_in,fade_out,direction]=Array.from(wide(scratch+i*56,7),Number)
+            return {start,end,join,gain,fade_in,fade_out,reverse:!!direction}
+        })
+    }
+    return {render,trace,quiet,slice}
+}
+"###
+
+const MIXER_WASM: str = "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gIAAAAsgAhCUgICAAAALIAIQlYCAgAAACyACEJaAgIAAAAsgAhCXgICAAAALIAIQmICAgAAACyACEJmAgIAAAAsgAhCagICAAAALIAIQm4CAgAAACyACEJyAgIAAAAsgAhCdgICAAAALIAIQnoCAgAAACyACEJ+AgIAAAAsgAhCggICAAAALIAIQoYCAgAAACyACEKKAgIAAAAsgAhCFgICAAAALIAIQo4CAgAAACyACEKSAgIAAAAsNAEEBIAAQj4CAgAAACw0AQQIgABCPgICAAAALDQBBAyAAEI+AgIAAAAsNAEEEIAAQj4CAgAAACw0AQQUgABCPgICAAAALDQBBBiAAEI+AgIAAAAsNAEEHIAAQj4CAgAAACw0AQQggABCPgICAAAALDQBBCSAAEI+AgIAAAAsNAEEKIAAQj4CAgAAACw0AQQsgABCPgICAAAALDQBBDCAAEI+AgIAAAAsNAEENIAAQj4CAgAAACw0AQQ4gABCPgICAAAALDQBBDyAAEI+AgIAAAAsNAEEQIAAQj4CAgAAACw0AQREgABCPgICAAAALDQBBEiAAEI+AgIAAAAsNAEEUIAAQj4CAgAAACw0AQRUgABCPgICAAAALLwBBAEEBNgLAisCAAEEAIAE2AsSKwIAAQQAgADYCyIrAgABBAEEANgLMisCAAAALLwBBAEECNgLAisCAAEEAIAE2AsSKwIAAQQAgADYCyIrAgABBAEEANgLMisCAAAALLwBBAEEENgLAisCAAEEAIAE2AsSKwIAAQQAgADYCyIrAgABBAEEANgLMisCAAAALLwBBAEEGNgLAisCAAEEAIAE2AsSKwIAAQQAgADYCyIrAgABBAEEANgLMisCAAAALLwBBAEEJNgLAisCAAEEAIAE2AsSKwIAAQQAgADYCyIrAgABBAEEANgLMisCAAAALVwEBfwJAA0BBACgC8IrAgAAiAUUNASABKQMIIABUDQFBACABKAIANgLwisCAACABKAIQIAEpAxggASgCIBGAgICAAICAgIAADAALC0EAIAA3A+iKwIAACzMBAX8CQEEAKALgisCAACIARQ0AQQBCADcD6IrAgABBAEEANgLgisCAACAAEISAgIAACwspACAAQQAoAviKwIAANgIAIAAgATYCICAAIAI3AxhBACAANgL4isCAAAsQAEEAIAAoAgA2AviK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+AIiH30iICAefSIhICBWISIgAiAQQQN0aiEGIA9Cf3wiIyAPViEkICAgD1YhJSANQn98IiYgDVYhJyAKKQP4ASAKKQPwASIoQj+HUiEpIBNQISogAUEBcSErIAotAKgDQQFxISwDQCAdIQ8CQAJAAkACQAJAAkACQAJAAkACQAJAAkACQAJAAkACQAJAAkACQAJAICtFDQAgJw0DICYgD30iEyAmWA0BQZy24IUGQQMQpYCAgAAACyAYIA98IhMgGFQNAQsgEyAEfSINIBNWDQIgCkHgAWogDUIAIBFCABCNgICAACAKKQPoAVBFDQMgD0IBfCEdIAopA+ABISACQCAeIA9YDQAgJQ0FICINBiAPICF8IS0CQAJAICxFDQAgJA0KICMgLX0iDSAjWA0BQZy24IUGQQMQpYCAgAAACyAfIC18Ig0gH1QNCAsgDSAEfSIuIA1WDQkgCkGgAWogLkIAIBFCABCNgICAACAKKQOoAVBFDREgCikDoAEhLiAeIA99IS8CQCAqRQ0AIC4gEloNCyAgIBJaDQwgBSAgp0EBdGoyAQAhDSAKQRhqIApB+AJqIC0gBSAup0EBdGoyAQAgLxCugICAACAKIAkgDyANIB0QroCAgABBz+XriQFBOBClgICAAAALAkAgKQ0AQgAgEiAufSIuIC4gElYbITAgBSAVIBYgDadqbGohECAFIBUgFiATp2psaiEBQgAhDQNAIDAgDVENDCAgIA18IBJaDQ0gATIBACETIApBiAFqIApB+AJqIC0gEDIBACAvEK6AgIAAIAogCikDmAE3A4gEIAogCv0AA4gB/QsD+AMgCkHwAGogCSAPIBMgHRCugICAACAKIAopA4ABNwPAAyAKIAr9AANw/QsDsAMgCkH4A2ogCkGwA2ogKBCvgICAACExIAYpAwAiEyAPfCIuIBNUDQ8gCkHgAGogLkIAIBFCABCNgICAACAKKQNoQgBSDRAgCikDYCIuIA18IhMgLlQNESATIBRaDRIgCCATp0EBdGogMac7AQAgEEECaiEQIAFBAmohASARIA1CAXwiDVENFAwACwsgLiASWg0KICAgEloNCyAFICCnQQF0ajIBACENIApByABqIApB+AJqIC0gBSAup0EBdGoyAQAgLxCugICAACAKQTBqIAkgDyANIB0QroCAgABBz+XriQFBNhClgICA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VBshBQJAAkACQAJAAkACQCACUA0AAkACQCAFIAJWDQAgAUIAIAUQuYCAgAAhBQwBCyABQgAgAhC5gICAACADQgAgBSACfRC5gICAACACQgOGhoQhBQsgB0IJWg0BQgAhCEIAIQIMBQtCACEIIANCACAFELmAgIAAIQUCQCAHQglaDQBCACECDAULIAdCECAHQhBUG0J4fCEIDAELIAdCECAHQhBUGyIJQnh8IQggAkIIVg0BCyADQgggAn0gCBC5gICAACEIDAELAkAgCSACVg0AIAFCCCAIELmAgIAAIQgMAQsgAUIIIAJCeHwQuYCAgAAgA0IAIAkgAn0QuYCAgAAgAkIDhoaEIQgLAkAgB0IRWg0AQgAhAgwBCyAHQnB8IQkCQCACQhBWDQAgA0IQIAJ9IAkQuYCAgAAhAgwBCwJAIARCAFINACABQhAgCRC5gICAACECDAELIAFCECACQnB8ELmAgIAAIANCACAEELmAgIAAIAJCA4aGhCECC0IAIAggBVAgB0I4hiAChEKAgICAgICAgIB/hCIHQv//////////n39WcSIKGyECAkAgB0KAgICAgICAgKB/VA0AIAJCgICAgAhaDQULQgAgByAKGyEEDAULIAYgByAFEMWAgIAAIAYpAwghCCAGKQMAIQUCQCACQiFUDQAgAqciCkUNAyAFpyABpyAK/AoAAAwDCwJAIAJCEFQNACAFpyIKIAGnIgspAAA3AAAgCiALKQAINwAIIAKnIQwCQCACQhhYDQAgCiAMQXBqIg1qIAsgDWopAAA3AAALIAogDEF4aiIMaiALIAxqKQAANwAADAMLIAJCB1YNAQJAIAJCA1YNACACUA0DIAWnIgogAaciCy0AADoAACACQgFRDQMgCiALLQABOgABIAJCAlENAyAKIAstAAI6AAIMAwsgBaciCiABpyILKAAANgAAIAogAqdBfGoiDGogCyAMaigAADYAAAwCC0EHIAUQkICAgAAACyAFpyIKIAGnIgspAAA3AAAgCiACp0F4aiIMaiALIAxqKQAANwAACwJAAkACQAJAIAUgAnwiAiAFVA0AAkAgBEIhVA0AIASnIgpFDQQgAqcgA6cgCvwKAAAMBAsCQCAEQhBUDQAgAqciCiADpyILKQAANwAAIAogCykACDcACCAEpyEMAkAgBEIYWA0AIAogDEFwaiINaiALIA1qKQAANwAACyAKIAxBeGoiDGogCyAMaikAADcAAAwECyAEQgdWDQIgBEIDVg0BIARQDQMgAqciCiADpyILLQAAOgAAIARCAVENAyAKIAstAAE6AAEgBEICUQ0DIAogCy0AAjoAAgwDC0GmrZzbA0EtEKWAgIAAAAsgAqciCiADpyILKAAANgAAIAogBKdBfGoiDGogCyAMaigAADYAAAwBCyACpyIKIAOnIgspAAA3AAAgCiAEp0F4aiIMaiALIAxqKQAANwAAC0IAIAggBVAgCEL//////////59/VXEiChshBEIAIAcgChshAiAIQoCAgICAgICAoH9TDQEgAkL/////B1YgBEL/////B1VyRQ0BCwALIAAgBDcDECAAIAI3AwggAEHwgcCAACAFpyAKGzYCACAAQQAgBUIgiKcgChs2AgQgBkEQaiSAgICAAAu2AwIHfgF/AkAgAkIIVA0AIACnIAGnaikAAA8LAkAgAlBFDQBCAA8LAkACQAJAAkACQAJAAkAgAkIEVA0AIAFCAXwiA0IAUQ0BIAFCAnwiBCABVA0CIAFCA3wiBSABVA0DIAEgAnwiBkJ9fCIHQgBRDQQgBkJ8fCIGQgJ8IgggBlQNBSAGQgN8IgkgBlQNBiAApyIKIAOnajEAAEIIhiAKIAGnajEAAIQgCiAEp2oxAABCEIaEIAogBadqMQAAQhiGhCAKIAenajEAAEIIhiAKIAanajEAAIQgCiAIp2oxAABCEIaEIAogCadqMQAAQhiGhCACQgOGQmB8hoQPCyAApyABp2oiCjEAACEBAkAgAkJ+fCICQgFWDQACQAJAIAKnDgIBAAELIApBAWoxAABCCIYgCkECajEAAEIQhoQgAYQPCyAKQQFqMQAAQgiGIAGEIQELIAEPC0GBh5+0AUELEKWAgIAAAAtBgYeftAFBExClgICAAAALQYGHn7QBQRsQpYCAgAAAC0GBh5+0AUELEKWAgIAAAAtBgYeftAFBExClgICAAAALQYGHn7QBQRsQpYCAgAAAC7MHBAJ/An4DfwF+I4CAgIAAQTBrIgUkgICAgAACQAJAAkACQCABpyIGKQAQIgdCgICAgICAgICgf1MNACAGKQAIIQggBikAACEBDAELIAdCOIhCH4MiCEIXVg0AIANCFyAIfVYNACAIIAF8IQECQAJAAkAgA0IPVg0AAkAgA0IHWA0AIAGnIgkgAqciCikAADcAACAJIAOnQXhqIgtqIAogC2opAAA3AAAMAwsgA0IDVg0BIANQDQIgAaciCSACpyIKLQAAOgAAIANCAVENAiAJIAotAAE6AAEgA0ICUQ0CIAkgCi0AAjoAAgwCCyABpyIJIAKnIgopAAA3AAAgCSAKKQAINwAIIAkgA6dBeGoiC2ogCiALaikAADcAAAwBCyABpyIJIAKnIgooAAA2AAAgCSADp0F8aiILaiAKIAtqKAAANgAAC0IAIAYpAAggCCADfEI4hkKAgICAgICAgIB/hCIBQv//////////n39WIAYpAAAiA1BxIgsbIQwCQCABQoCAgICAgICAoH9UDQAgDEKAgICACFoNAgtB8IHAgAAgA6cgCxshCUEAIANCIIinIAsbIQpCACAGKQAQQv//////////AIMgAYQgCxshCAwCC0IAIQwCQAJAIAhCAFINAAJAIANCAVYNAEEAIQpB8IHAgAAhCUIAIQgCQCADpw4CAwADCyACpy0AACEJQoCAgICAgICAgX8hCAwCCwJAIANCF1YNACACQgAgA0IIIANCCFQbELmAgIAAIQRCACEIQgAhDAJAIANCCVQNACACQgggA0IQIANCEFQbQnh8ELmAgIAAIQgCQCADQhFaDQBCACEMDAELIAJCECADQnB8ELmAgIAAIQwLQgAgCCAEUCADQjiGIAyEQoCAgICAgICAgH+EIgNC//////////+ff1ZxIgYbIQwCQCADQoCAgICAgICAoH9UDQAgDEKAgICACFoNBAtCACADIAYbIQhB8IHAgAAgBKcgBhshCUEAIARCIIinIAYbIQoMAgsgBSACIAMgBBDGgICAACAFKQMQIQggBSkDCCEMIAUoAgQhCiAFKAIAIQkMAQsgBUEYaiABIAggAiADIAQQuICAgAAgBSkDKCEIIAUpAyAhDCAFKAIcIQogBSgCGCEJCyAHQgFTDQEgAVANAQJAIAFCB4NQRQ0AIAGnEIqAgIAADAILQRNCABCQgICAAAsACyAAIAk2AgAgACAKNgIEIAAgDDcDCCAAIAg3AxAgBUEwaiSAgICAAAuHAQECfyOAgICAAEEQayIDJICAgIAAAkACQCABQhBWDQBBfyAApyAAQv////8HVhsQiYCAgACtIQEMAQsgA0IANwMIIANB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"

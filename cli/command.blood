@@ -1,0 +1,554 @@
+namespace groove
+
+@derive(cli.Command)
+pub struct Demo {
+    @cli.Command(positional: true, help: "New WAVE file")
+    output: str
+    @cli.Command(help: "Length, 1 to 8 bars", default: "8")
+    bars: u64
+    @cli.Command(help: "Part of the arrangement", default: "mix")
+    stem: synth.Stem
+}
+
+@derive(cli.Command)
+pub struct Duet {
+    @cli.Command(positional: true, help: "Practice score")
+    score: str
+    @cli.Command(short: "o", value_name: "FILE", help: "Render guide and player to this WAVE file")
+    output: Option<str>
+    @cli.Command(help: "Instrument of the player", default: "reed")
+    voice: synth.Voice
+    @cli.Command(help: "Print the chart as JSON", conflicts: "output")
+    json: bool
+}
+
+@derive(cli.Command)
+pub struct Coach {
+    @cli.Command(positional: true, help: "Practice score")
+    score: str
+    @cli.Command(positional: true, help: "Recording of the performance")
+    take: str
+    @cli.Command(help: "Channel to judge, by default the last of a stereo pair")
+    channel: Option<u64>
+    @cli.Command(help: "Where the score begins", default: "0", value_name: "POSITION")
+    start: sound.Position
+    @cli.Command(help: "Cents that still count as centered", default: "12", value_name: "CENTS")
+    tolerance: u64
+    @cli.Command(help: "Measure eight harmonics of each note")
+    partials: bool
+    @cli.Command(help: "Print the report as JSON")
+    json: bool
+}
+
+@derive(cli.Command)
+pub struct PageOptions {
+    @cli.Command(arity: 2, value_name: "START END", help: "Part of the recording")
+    range: Option<(sound.Position, sound.Position)>
+    @cli.Command(arity: 2, value_name: "LEFT RIGHT", help: "Channels to play")
+    pair: Option<(u64, u64)>
+    @cli.Command(help: "Title, by default the TITLE tag")
+    title: Option<str>
+    @cli.Command(help: "Show a spectrogram of a channel, mid or side", value_name: "CHANNEL")
+    map: Option<tone.Pick>
+    @cli.Command(help: "Window of the spectrogram, 256 to 4096", default: "1024")
+    size: u64
+    @cli.Command(help: "Columns of the spectrogram, 2 to 512", default: "256")
+    columns: u64
+    @cli.Command(help: "Draw the pitch over the spectrogram", require: "map")
+    tune: bool
+    @cli.Command(help: "Judge a performance of this practice score", value_name: "FILE")
+    score: Option<str>
+    @cli.Command(help: "Time before the score begins", default: "0", value_name: "POSITION")
+    count_in: sound.Position
+    @cli.Command(help: "Channel of the performance", require: "score", value_name: "CHANNEL")
+    take: Option<u64>
+    @cli.Command(help: "Cents that still count as centered", default: "12", value_name: "CENTS")
+    tolerance: u64
+    @cli.Command(help: "Add loudness, peaks and a gain audition")
+    review: bool
+    @cli.Command(help: "Peak ceiling of the review in dBFS", default: "-1", value_name: "DB", allow_hyphen_values: true)
+    ceiling: f64
+    @cli.Command(help: "Show this embedded picture", value_name: "INDEX")
+    art: Option<u64>
+    @cli.Command(help: "Show the tracks of the cue sheet")
+    tracks: bool
+    @cli.Command(help: "Track names from an album manifest or a list of credits", require: "tracks", value_name: "FILE")
+    credits: Option<str>
+    @cli.Command(help: "Track that owns the gaps", default: "next")
+    gaps: cue.Gaps
+}
+
+@derive(cli.Command)
+pub struct Study {
+    @cli.Command(positional: true, help: "Recording")
+    input: str
+    @cli.Command(positional: true, help: "New HTML file")
+    output: str
+    page: PageOptions
+}
+
+@derive(cli.Command)
+pub struct Editor {
+    @cli.Command(positional: true, help: "Recording")
+    input: str
+    @cli.Command(positional: true, help: "New HTML file")
+    output: str
+    @cli.Command(help: "Start with this edit list", value_name: "FILE", conflicts: "range")
+    edit: Option<str>
+    page: PageOptions
+}
+
+@derive(cli.Command)
+pub struct Encode {
+    @cli.Command(positional: true, help: "WAVE or FLAC file")
+    input: str
+    @cli.Command(positional: true, help: "New FLAC file")
+    output: str
+    @cli.Command(arity: 2, value_name: "START END", help: "Part of the recording")
+    range: Option<(sound.Position, sound.Position)>
+    @cli.Command(help: "Tag to add, may be repeated", value_name: "NAME=VALUE")
+    tag: Vec<meta.Tag>
+    @cli.Command(help: "Channel coding of stereo recordings", default: "auto")
+    stereo: codec.Stereo
+    @cli.Command(help: "Longest linear predictor, 0 to 12", default: "8", value_name: "ORDER")
+    lpc: u64
+    @cli.Command(help: "Finest residual partitioning, 0 to 8", default: "6", value_name: "LEVEL")
+    partitions: u64
+    @cli.Command(help: "Store plain samples without prediction")
+    direct: bool
+    @cli.Command(help: "Samples in a block, 16 to 65535", default: "4096", value_name: "SAMPLES")
+    block: u64
+    @cli.Command(help: "Distance of seek points, 0 for none", default: "0:10", value_name: "POSITION")
+    seek: sound.Position
+}
+
+@derive(cli.Command)
+pub struct Decode {
+    @cli.Command(positional: true, help: "FLAC file")
+    input: str
+    @cli.Command(positional: true, help: "New WAVE file")
+    output: str
+    @cli.Command(arity: 2, value_name: "START END", help: "Part of the recording")
+    range: Option<(sound.Position, sound.Position)>
+}
+
+@derive(cli.Command)
+pub struct Compare {
+    @cli.Command(positional: true, help: "Recording")
+    left: str
+    @cli.Command(positional: true, help: "Recording to compare with it")
+    right: str
+    @cli.Command(help: "Print the report as JSON")
+    json: bool
+}
+
+@derive(cli.Command)
+pub struct Look {
+    @cli.Command(positional: true, help: "Recording")
+    input: str
+    @cli.Command(help: "Print the report as JSON")
+    json: bool
+}
+
+@derive(cli.Command)
+pub struct Frames {
+    @cli.Command(positional: true, help: "FLAC file")
+    input: str
+    @cli.Command(arity: 2, value_name: "START END", help: "Part of the recording")
+    range: Option<(sound.Position, sound.Position)>
+    @cli.Command(help: "Show the predictor of every channel")
+    models: bool
+    @cli.Command(help: "Print the frames as JSON")
+    json: bool
+}
+
+@derive(cli.Command)
+pub struct Locate {
+    @cli.Command(positional: true, help: "FLAC file")
+    input: str
+    @cli.Command(positional: true, help: "Sample number or time")
+    position: sound.Position
+    @cli.Command(help: "Print the place as JSON")
+    json: bool
+}
+
+@derive(cli.Command)
+pub struct Reindex {
+    @cli.Command(positional: true, help: "FLAC file")
+    input: str
+    @cli.Command(positional: true, help: "New FLAC file")
+    output: str
+    @cli.Command(help: "Distance of seek points, 0 for none", default: "0:10", value_name: "POSITION")
+    seek: sound.Position
+}
+
+@derive(cli.Command)
+pub struct Cut {
+    @cli.Command(positional: true, help: "Recording")
+    input: str
+    @cli.Command(positional: true, help: "New FLAC file")
+    output: str
+    @cli.Command(positional: true, help: "First sample or time")
+    start: sound.Position
+    @cli.Command(positional: true, help: "Sample or time after the last one, or end")
+    end: sound.Position
+}
+
+@derive(cli.Command)
+pub struct Join {
+    @cli.Command(positional: true, help: "Recording, or a part of one: FILE@START-END", value_name: "PIECE")
+    pieces: Vec<Slice>
+    @cli.Command(short: "o", value_name: "FILE", help: "Write this FLAC file")
+    output: Option<str>
+    @cli.Command(help: "Print the plan as JSON")
+    json: bool
+}
+
+@derive(cli.Command)
+pub struct Montage {
+    @cli.Command(positional: true, help: "Source recording, or a finished montage")
+    source: str
+    @cli.Command(positional: true, help: "Edit list, omit it to print the one a montage carries")
+    edit: Option<str>
+    @cli.Command(short: "o", value_name: "FILE", help: "Render to this FLAC file")
+    output: Option<str>
+    @cli.Command(arity: 2, value_name: "START END", help: "Print the edit list of a part of the mix", conflicts: "output", require: "edit")
+    slice: Option<(sound.Position, sound.Position)>
+    @cli.Command(help: "Print the plan as JSON")
+    json: bool
+}
+
+@derive(cli.Command)
+pub struct Align {
+    @cli.Command(positional: true, help: "Recording that sets the clock")
+    reference: str
+    @cli.Command(positional: true, help: "Second recording of the same sound")
+    take: str
+    @cli.Command(short: "o", value_name: "FILE", help: "Write the two channels as one stereo FLAC file")
+    output: Option<str>
+    @cli.Command(arity: 2, value_name: "LEFT RIGHT", help: "Channel of each recording")
+    pair: Option<(u64, u64)>
+    @cli.Command(arity: 2, value_name: "START END", help: "Part to compare")
+    range: Option<(sound.Position, sound.Position)>
+    @cli.Command(help: "Largest shift to look for in samples", value_name: "SAMPLES")
+    search: Option<u64>
+    @cli.Command(help: "Places to compare, 1 to 16", default: "1", value_name: "COUNT")
+    checks: u64
+    @cli.Command(help: "Use this shift instead of searching", value_name: "SAMPLES", allow_hyphen_values: true, conflicts: "range")
+    shift: Option<i64>
+    @cli.Command(help: "Print the result as JSON")
+    json: bool
+}
+
+@derive(cli.Command)
+pub struct Solo {
+    @cli.Command(positional: true, help: "Recording")
+    input: str
+    @cli.Command(positional: true, help: "New mono FLAC file")
+    output: str
+    @cli.Command(positional: true, help: "Channel number, from 0")
+    channel: u64
+    @cli.Command(arity: 2, value_name: "START END", help: "Part of the recording")
+    range: Option<(sound.Position, sound.Position)>
+}
+
+@derive(cli.Command)
+pub struct Measure {
+    @cli.Command(positional: true, help: "Recording")
+    input: str
+    @cli.Command(arity: 2, value_name: "START END", help: "Part of the recording")
+    range: Option<(sound.Position, sound.Position)>
+    @cli.Command(help: "Add a waveform of up to 8192 columns", default: "0", value_name: "COUNT")
+    columns: u64
+    @cli.Command(help: "Print the report as JSON")
+    json: bool
+}
+
+@derive(cli.Command)
+pub struct Marks {
+    @cli.Command(positional: true, help: "Recording")
+    input: str
+    @cli.Command(arity: 2, value_name: "START END", help: "Part of the recording")
+    range: Option<(sound.Position, sound.Position)>
+    @cli.Command(help: "Level of silence below full scale", default: "60", value_name: "DB")
+    quiet: u64
+    @cli.Command(help: "Shortest silence", default: "0:00.1", value_name: "POSITION")
+    hold: sound.Position
+    @cli.Command(help: "Longest noise inside a silence", default: "0", value_name: "POSITION")
+    bridge: sound.Position
+    @cli.Command(help: "Shortest run at full scale", default: "3", value_name: "SAMPLES")
+    rails: u64
+    @cli.Command(help: "Print the report as JSON")
+    json: bool
+}
+
+@derive(cli.Command)
+pub struct Loudness {
+    @cli.Command(positional: true, help: "Recording")
+    input: str
+    @cli.Command(arity: 2, value_name: "START END", help: "Part of the recording")
+    range: Option<(sound.Position, sound.Position)>
+    @cli.Command(help: "List every tenth of a second")
+    timeline: bool
+    @cli.Command(help: "Print the history as CSV", conflicts: "json")
+    csv: bool
+    @cli.Command(help: "Print the report as JSON")
+    json: bool
+}
+
+@derive(cli.Command)
+pub struct Headroom {
+    @cli.Command(positional: true, help: "Recording")
+    input: str
+    @cli.Command(arity: 2, value_name: "START END", help: "Part of the recording")
+    range: Option<(sound.Position, sound.Position)>
+    @cli.Command(help: "Peak ceiling in dBFS, -60 to 0", default: "-1", value_name: "DB", allow_hyphen_values: true)
+    ceiling: f64
+    @cli.Command(help: "Print the report as JSON")
+    json: bool
+}
+
+@derive(cli.Command)
+pub struct Normalize {
+    @cli.Command(positional: true, help: "Recording")
+    input: str
+    @cli.Command(help: "Loudness to reach, such as -16", value_name: "LUFS", allow_hyphen_values: true)
+    target: f64
+    @cli.Command(help: "Peak ceiling in dBFS, -60 to 0", default: "-1", value_name: "DB", allow_hyphen_values: true)
+    ceiling: f64
+    @cli.Command(short: "o", value_name: "FILE", help: "Write this FLAC file")
+    output: Option<str>
+    @cli.Command(help: "Print the plan as JSON")
+    json: bool
+}
+
+@derive(cli.Command)
+pub struct Pitch {
+    @cli.Command(positional: true, help: "Recording of one voice")
+    input: str
+    @cli.Command(arity: 2, value_name: "START END", help: "Part of the recording")
+    range: Option<(sound.Position, sound.Position)>
+    @cli.Command(help: "Channel number, mid or side", default: "0")
+    channel: tone.Pick
+    @cli.Command(help: "Window in samples, a power of two", value_name: "SAMPLES")
+    size: Option<u64>
+    @cli.Command(help: "Samples from one window to the next", value_name: "SAMPLES")
+    hop: Option<u64>
+    @cli.Command(help: "Lowest pitch", default: "40", value_name: "HZ")
+    low: u64
+    @cli.Command(help: "Highest pitch", value_name: "HZ")
+    high: Option<u64>
+    @cli.Command(help: "Pitch of A4", default: "440", value_name: "HZ")
+    reference: u64
+    @cli.Command(help: "Level of silence below full scale", default: "60", value_name: "DB")
+    gate: u64
+    @cli.Command(help: "Least clarity of a pitch, 50 to 100", default: "85", value_name: "PERCENT")
+    clarity: u64
+    @cli.Command(help: "Windows a note has to last", default: "2", value_name: "COUNT")
+    minimum: u64
+    @cli.Command(help: "Print every window as JSON")
+    json: bool
+}
+
+@derive(cli.Command)
+pub struct Spectrum {
+    @cli.Command(positional: true, help: "Recording")
+    input: str
+    @cli.Command(arity: 2, value_name: "START END", help: "Part of the recording")
+    range: Option<(sound.Position, sound.Position)>
+    @cli.Command(help: "Channel number, mid or side", default: "0")
+    channel: tone.Pick
+    @cli.Command(help: "Window in samples, a power of two", default: "4096", value_name: "SAMPLES")
+    size: u64
+    @cli.Command(help: "Strongest peaks to list, 1 to 32", default: "8", value_name: "COUNT")
+    top: u64
+    @cli.Command(help: "Pitch of A4", default: "440", value_name: "HZ")
+    reference: u64
+    @cli.Command(help: "Print all amplitudes as JSON")
+    json: bool
+}
+
+@derive(cli.Command)
+pub struct Tags {
+    @cli.Command(positional: true, help: "FLAC file")
+    input: str
+    @cli.Command(help: "Replace all tags with the list in this JSON file", value_name: "FILE", conflicts: "clear")
+    load: Option<str>
+    @cli.Command(help: "Remove all tags")
+    clear: bool
+    @cli.Command(help: "Remove a tag, may be repeated", value_name: "NAME")
+    drop: Vec<str>
+    @cli.Command(help: "Replace a tag, may be repeated", value_name: "NAME=VALUE")
+    set: Vec<meta.Tag>
+    @cli.Command(help: "Add a tag, may be repeated", value_name: "NAME=VALUE")
+    add: Vec<meta.Tag>
+    @cli.Command(help: "Room for later edits: auto, keep or bytes", value_name: "ROOM")
+    pad: Option<meta.Padding>
+    @cli.Command(short: "o", value_name: "FILE", help: "Write this FLAC file")
+    output: Option<str>
+    @cli.Command(help: "Print as JSON")
+    json: bool
+}
+
+@derive(cli.Command)
+pub struct Art {
+    @cli.Command(positional: true, help: "FLAC file")
+    input: str
+    @cli.Command(help: "Set the front cover from a PNG or JPEG file", value_name: "FILE", conflicts: "add")
+    front: Option<str>
+    @cli.Command(arity: 2, value_name: "ROLE FILE", help: "Add a picture with a FLAC role, 0 to 20", conflicts: "drop")
+    add: Option<(u64, str)>
+    @cli.Command(help: "Remove a picture, or all", value_name: "INDEX", conflicts: "front")
+    drop: Option<Which>
+    @cli.Command(help: "Description of the new picture", default: "")
+    description: str
+    @cli.Command(help: "Save a picture as a file of its own", value_name: "INDEX", conflicts: "front")
+    extract: Option<u64>
+    @cli.Command(help: "Room for later edits: auto, keep or bytes", default: "auto", value_name: "ROOM")
+    pad: meta.Padding
+    @cli.Command(short: "o", value_name: "FILE", help: "Write this file")
+    output: Option<str>
+    @cli.Command(help: "Print the list as JSON")
+    json: bool
+}
+
+@derive(cli.Command)
+pub struct Cues {
+    @cli.Command(positional: true, help: "FLAC file")
+    input: str
+    @cli.Command(help: "Track that owns the gaps", default: "next")
+    gaps: cue.Gaps
+    @cli.Command(help: "Print as a cue file", conflicts: "json")
+    text: bool
+    @cli.Command(help: "Set the cue sheet from a cue file or from JSON", value_name: "FILE", conflicts: "drop")
+    load: Option<str>
+    @cli.Command(help: "Remove the cue sheet")
+    drop: bool
+    @cli.Command(help: "Room for later edits: auto, keep or bytes", default: "auto", value_name: "ROOM")
+    pad: meta.Padding
+    @cli.Command(short: "o", value_name: "FILE", help: "Write this FLAC file")
+    output: Option<str>
+    @cli.Command(help: "Print as JSON")
+    json: bool
+}
+
+@derive(cli.Command)
+pub struct Album {
+    @cli.Command(positional: true, help: "Album manifest")
+    manifest: str
+    @cli.Command(positional: true, help: "Recordings, in the order the manifest counts them")
+    inputs: Vec<str>
+    @cli.Command(short: "o", value_name: "FILE", help: "Write this FLAC file")
+    output: Option<str>
+    @cli.Command(help: "Print the plan as JSON")
+    json: bool
+}
+
+@derive(cli.Command)
+pub struct Split {
+    @cli.Command(positional: true, help: "FLAC file with a cue sheet")
+    input: str
+    @cli.Command(short: "o", value_name: "PREFIX", help: "Write PREFIX-01.flac, PREFIX-02.flac and so on")
+    output: Option<str>
+    @cli.Command(help: "Track that owns the gaps", default: "next")
+    gaps: cue.Gaps
+    @cli.Command(help: "Track names from an album manifest or a list of credits", value_name: "FILE")
+    credits: Option<str>
+    @cli.Command(help: "Print the tracks as JSON")
+    json: bool
+}
+
+@derive(cli.Command)
+pub struct Salvage {
+    @cli.Command(positional: true, help: "Damaged FLAC file")
+    input: str
+    @cli.Command(short: "o", value_name: "FILE", help: "Write the intact audio to this FLAC file")
+    output: Option<str>
+    @cli.Command(help: "Most silence to put in for lost audio", default: "0", value_name: "POSITION")
+    silence: sound.Position
+    @cli.Command(help: "Print the report as JSON")
+    json: bool
+}
+
+@derive(cli.Command)
+pub struct Reconcile {
+    @cli.Command(positional: true, help: "Damaged FLAC file")
+    primary: str
+    @cli.Command(positional: true, help: "Another copy of the same recording")
+    backup: str
+    @cli.Command(short: "o", value_name: "FILE", help: "Write the repaired FLAC file")
+    output: Option<str>
+    @cli.Command(help: "Print the report as JSON")
+    json: bool
+}
+
+@derive(cli.Command)
+@cli.Command(name: "groove", version: "0.28.0", about: "A lossless audio workstation for FLAC and WAVE files", after_help: "Commands with -o only show their plan until you name an output file.\nPositions are sample numbers from 0 or times such as 0:02.5, and end. The end of a range is excluded.\nGroove never replaces a file. It exits with 0, with 1 when compare finds a difference, and with 2 on an error.")
+pub enum Command {
+    @cli.Command(help: "Write the demo song, Citrus FM")
+    Demo { args: Demo }
+    @cli.Command(help: "Show a practice score or render it as a duet")
+    Duet { args: Duet }
+    @cli.Command(help: "Compare the tuning of a performance with its score")
+    Coach { args: Coach }
+    @cli.Command(help: "Make a web page to listen to a recording and inspect it")
+    Study { args: Study }
+    @cli.Command(help: "Make a web page to rearrange a recording")
+    Editor { args: Editor }
+    @cli.Command(help: "Compress a recording to FLAC")
+    Encode { args: Encode }
+    @cli.Command(help: "Unpack a FLAC file to WAVE")
+    Decode { args: Decode }
+    @cli.Command(help: "Compare two recordings sample by sample")
+    Compare { args: Compare }
+    @cli.Command(help: "Show format, metadata and tags")
+    Info { args: Look }
+    @cli.Command(help: "Check every frame, seek point and the MD5 digest")
+    Verify { args: Look }
+    @cli.Command(help: "Show where the bits of a FLAC file go")
+    Stats { args: Look }
+    @cli.Command(help: "List the frames of a FLAC file")
+    Frames { args: Frames }
+    @cli.Command(help: "Find the frame that holds a sample")
+    Locate { args: Locate }
+    @cli.Command(help: "Write a new seek table")
+    Reindex { args: Reindex }
+    @cli.Command(help: "Copy a part of a recording to a new FLAC file")
+    Cut { args: Cut }
+    @cli.Command(help: "Join recordings and parts of recordings")
+    Join { args: Join }
+    @cli.Command(help: "Render an edit list with fades, gains and crossfades")
+    Montage { args: Montage }
+    @cli.Command(help: "Find the delay between two recordings of the same sound")
+    Align { args: Align }
+    @cli.Command(help: "Copy one channel to a mono file")
+    Solo { args: Solo }
+    @cli.Command(help: "Measure peaks, RMS, offset and stereo image")
+    Measure { args: Measure }
+    @cli.Command(help: "Find silence, takes and clipped passages")
+    Marks { args: Marks }
+    @cli.Command(help: "Measure loudness after EBU R 128")
+    Loudness { args: Loudness }
+    @cli.Command(help: "Measure the peaks between the samples")
+    Headroom { args: Headroom }
+    @cli.Command(help: "Bring a recording to a loudness")
+    Normalize { args: Normalize }
+    @cli.Command(help: "Track the pitch of one voice")
+    Pitch { args: Pitch }
+    @cli.Command(help: "Show the strongest frequencies")
+    Spectrum { args: Spectrum }
+    @cli.Command(help: "Show or change the tags")
+    Tags { args: Tags }
+    @cli.Command(help: "Show, save or change the pictures")
+    Art { args: Art }
+    @cli.Command(help: "Show or change the cue sheet")
+    Cues { args: Cues }
+    @cli.Command(help: "Make one FLAC file with tracks from a manifest")
+    Album { args: Album }
+    @cli.Command(help: "Cut an album into its tracks")
+    Split { args: Split }
+    @cli.Command(help: "Recover the intact audio of a damaged file")
+    Salvage { args: Salvage }
+    @cli.Command(help: "Repair a recording with a second copy")
+    Reconcile { args: Reconcile }
+}

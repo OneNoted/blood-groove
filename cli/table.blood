@@ -1,0 +1,35 @@
+namespace groove
+
+struct Table { rows: Vec<Vec<str>> }
+
+fn Table.of(names: [str]) -> Table { Table { rows: [[name.clone() for name in names]] } }
+
+fn Table.row(mut table: Table, move cells: Vec<str>) { table.rows.push(cells) }
+
+fn is_number(cell: str) -> bool { cell == "–" || cell.is_empty() || (std.text.is_ascii_digit(cell.byte(cell.len() - 1)) && !std.text.is_ascii_alpha(cell.byte(0))) }
+
+fn Table.text(table: Table) -> str {
+    let widths = std.text.column_widths(table.rows)
+    let numeric = [table.rows.len() > 1 && table.rows.view_of()[1..].all({ row => is_number(row[column]) }) for column in 0..widths.len()]
+    let out = ""
+    for row in table.rows {
+        let line = ""
+        for column in 0..row.len() {
+            if column > 0 { line.push("  ") }
+            let space = std.text.Char(' ')
+            if numeric[column] { line.push_pad_start(row[column], widths[column], space) } else { line.push_pad_end(row[column], widths[column], space) }
+        }
+        out.push(line.trim_end())
+        out.push("\n")
+    }
+    out
+}
+
+fn decibels(value: Option<f64>) -> str { if value is .Some(db) { level.hundredths(db) } else { "–" } }
+
+fn quantity(value: Option<f64>, unit: str) -> str { if value is .Some(number) { "${level.hundredths(number)} $unit" } else { "none" } }
+
+fn describe(format: sound.Format, samples: u64) -> str {
+    let channels = if format.channels == 1 { "1 channel" } else { "${format.channels} channels" }
+    "$samples samples, ${format.rate} Hz, ${format.bits} bits, $channels"
+}

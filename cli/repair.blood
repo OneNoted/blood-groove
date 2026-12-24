@@ -1,0 +1,45 @@
+namespace groove
+
+fn salvage(args: Salvage, source: tape.Source, header: meta.Header, data: [u8]) needs { std.sys.Fs, std.sys.Stdio } fails { sound.Fault, std.sys.IoError } {
+    let report = rescue.survey(data, header)?
+    if args.output is .Some(path) {
+        report.check_budget(args.silence.at(source.format.rate, source.total)?)?
+        tape.create(path) { file => rescue.salvage(source, data, report, file)? }?
+    }
+    if args.json { say_json(report)? } else { say(damage_text(report))? }
+}
+
+fn damage_text(report: rescue.Report) -> str {
+    let head = "${report.intact} of ${report.total} samples are intact in ${report.frames} frames, ${report.missing} are missing\n"
+    let seek = if report.stale_seek > 0 { "${report.stale_seek} seek points no longer fit\n" } else { "" }
+    if report.damage.is_empty() { return "$head$seek" }
+    let table = Table.of(["First byte", "End byte", "First sample", "End sample", "Missing", "Reason"])
+    for damage in report.damage { table.row(["${damage.start_byte}", "${damage.end_byte}", "${damage.start}", "${damage.end}", "${damage.end - damage.start}", damage.reason.clone()]) }
+    "$head$seek\n${table.text()}"
+}
+
+fn reconcile(args: Reconcile, sources: [tape.Source], data: Vec<[u8]>) needs { std.sys.Fs, std.sys.Stdio } fails { sound.Fault, std.sys.IoError } {
+    let report = rescue.compare_copies(sources[0], data[0], sources[1], data[1])?
+    if args.output is .Some(path) {
+        report.check()?
+        tape.create(path) { file => rescue.reconcile(sources[0], data[0], sources[1], data[1], report, file)? }?
+    }
+    if args.json { say_json(report)? } else { say(pair_text(report))? }
+}
+
+fn pair_text(report: rescue.PairReport) -> str {
+    let out = std.text.Builder.from_str(if report.ready { "The copies complete each other.\n\n" } else { "The copies cannot be joined.\n\n" })
+    let table = Table.of(["Samples", "Count"])
+    table.row(["in both copies", "${report.shared}"])
+    table.row(["only in the first", "${report.primary_only}"])
+    table.row(["only in the backup", "${report.borrowed}"])
+    table.row(["in neither", "${report.missing}"])
+    table.row(["different", "${report.conflicting}"])
+    out.push_str(table.text())
+    if report.first is .Some(conflict) { out.push_line("\nThe first difference is sample ${conflict.at} of channel ${conflict.channel}, ${conflict.primary} against ${conflict.backup}") }
+    let spans = Table.of(["Start", "End", "Source"])
+    for span in report.holes { spans.row(["${span.start}", "${span.end}", "missing"]) }
+    for span in report.repairs { spans.row(["${span.start}", "${span.end}", "backup"]) }
+    if spans.rows.len() > 1 { out.push_str("\n${spans.text()}") }
+    out.finish()
+}

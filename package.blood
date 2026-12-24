@@ -1,7 +1,7 @@
 Package {
     name: "groove"
     version: "0.28.0"
-    src: "src"
+    src: "cli"
     entry: "groove.main"
     ffi: Ffi { symbols: ["arrange", "render", "slice", "quiet", "clip", "origin", "extrema"] }
 }

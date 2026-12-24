@@ -1,0 +1,38 @@
+namespace level
+
+@derive(std.Json)
+pub struct Bar {
+    pub moment: sound.Span
+    pub short: Option<sound.Span>
+    pub momentary: Option<f64>
+    pub short_term: Option<f64>
+    pub retained: bool
+}
+
+pub fn hundredths(value: f64) -> str {
+    let text = std.text.fmt_f64_fixed(value, 2)
+    if text == "-0.00" { "0.00" } else { text }
+}
+
+pub fn Loudness.history(loudness: Loudness) -> Vec<Bar> {
+    let rate = loudness.rate
+    let gate = loudness.integrated.gate ?? ABSOLUTE_GATE
+    [Bar {
+        moment: sound.Span { start: moment.end - rate * 2 / 5, end: moment.end },
+        short: if moment.end >= loudness.range.start + 3 * rate { .Some(sound.Span { start: moment.end - 3 * rate, end: moment.end }) } else { .None },
+        momentary: moment.momentary,
+        short_term: moment.short_term,
+        retained: moment.momentary is .Some(lufs) && lufs > gate,
+    } for moment in loudness.timeline]
+}
+
+pub fn Loudness.csv(loudness: Loudness) -> str {
+    let out = std.text.Builder.from_str("rate,moment_start,end,moment_lufs,short_start,short_lufs,retained\r\n")
+    for bar in loudness.history() {
+        let momentary = if bar.momentary is .Some(lufs) { hundredths(lufs) } else { "" }
+        let short = if bar.short is .Some(span) { "${span.start}" } else { "" }
+        let short_term = if bar.short_term is .Some(lufs) { hundredths(lufs) } else { "" }
+        out.push_str("${loudness.rate},${bar.moment.start},${bar.moment.end},$momentary,$short,$short_term,${if bar.retained { "1" } else { "0" }}\r\n")
+    }
+    out.finish()
+}

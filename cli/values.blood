@@ -1,0 +1,41 @@
+namespace groove
+
+pub struct Slice {
+    pub path: str
+    pub from: sound.Position = .Sample(0)
+    pub to: sound.Position = .End
+}
+
+fn split_range(text: str) -> Option<(sound.Position, sound.Position)> {
+    let at = text.find("-") ?? return .None
+    let from = if at == 0 { sound.Position.Sample(0) } else { sound.Position.parse(text[..at])? }
+    let to = if at + 1 == text.len() { sound.Position.End } else { sound.Position.parse(text[at + 1..])? }
+    .Some((from, to))
+}
+
+impl cli.Value for Slice {
+    fn kind() -> cli.Kind { .One }
+    fn choices() -> Vec<str> { [] }
+    fn read(move texts: Vec<str>) -> Slice fails { cli.ValueError } {
+        let text = texts[texts.len() - 1].clone()
+        let at = text.rfind("@") ?? return Slice { path: text }
+        let (from, to) = split_range(text[at + 1..]) ?? return Slice { path: text }
+        Slice { path: text[..at].clone(), from, to }
+    }
+}
+
+@derive(Copy, Eq)
+pub enum Which {
+    One(u64)
+    All
+}
+
+impl cli.Value for Which {
+    fn kind() -> cli.Kind { .One }
+    fn choices() -> Vec<str> { [] }
+    fn read(move texts: Vec<str>) -> Which fails { cli.ValueError } {
+        let text = texts[texts.len() - 1].clone()
+        if text == "all" { return .All }
+        .One(sound.parse_number(text, std.u32.MAX.to_u64()) ?? fail cli.ValueError { text, expected: "a number or all" })
+    }
+}

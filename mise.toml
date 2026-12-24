@@ -4,7 +4,7 @@ run = "blood check"
 
 [tasks.lint]
 description = "Lint every package"
-run = "blood lint cli sound mixer"
+run = "blood lint cli sound mixer viewer"
 
 [tasks.test]
 description = "Run all tests"
@@ -18,6 +18,18 @@ run = ["mkdir -p build", "blood build -o build/groove"]
 description = "Put the pages and the mixer library into the program, after a change in studio/, mixer/ or sound/mix/"
 wait_for = ["build"]
 run = "sh studio/pack.sh"
+
+[tasks.site]
+description = "Build the website into build/site"
+depends = ["build"]
+run = [
+    "blood build viewer --target wasm32-unknown-unknown --emit cdylib --opt z -o build/viewer.wasm",
+    "sh site/build.sh",
+]
+
+[tasks.site-test]
+description = "Use the website in Chromium (needs Bun, and CHROME if the browser has another path)"
+run = "bun tests/site.mjs"
 
 [tasks.oracle]
 description = "Compare with flac, metaflac and FFmpeg, and use the pages in Chromium (needs Python, and CHROME if the browser has another name)"

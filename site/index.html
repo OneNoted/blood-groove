@@ -1,0 +1,227 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; img-src 'self' blob:; font-src 'self'; connect-src 'self'; worker-src 'self'; base-uri 'none'; form-action 'none'">
+<title>FLAC spectrogram and lossless cutter online: Groove</title>
+<meta name="description" content="Open a FLAC or WAV in your browser to see its spectrogram, check every frame, spot the gap an MP3 leaves and cut a passage without loss. No upload.">
+<link rel="canonical" href="https://onenoted.github.io/blood-groove/">
+<meta name="color-scheme" content="only light">
+<meta name="theme-color" content="#0f151d">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Groove">
+<meta property="og:title" content="Look inside a FLAC file">
+<meta property="og:description" content="See the spectrogram of a recording, check every frame, and save any passage as FLAC without coding it again. It runs in your browser and uploads nothing.">
+<meta property="og:url" content="https://onenoted.github.io/blood-groove/">
+<meta property="og:image" content="https://onenoted.github.io/blood-groove/card.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="The spectrogram of a song in dark blue, plum, coral and yellow, under the words Look inside a FLAC file">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="touch.png">
+<link rel="preload" href="shrikhand.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="viewer.wasm" as="fetch" type="application/wasm" crossorigin>
+<link rel="preload" href="citrus.flac" as="fetch" type="audio/flac" crossorigin>
+<link rel="stylesheet" href="style.css">
+<link rel="modulepreload" href="picture.js">
+<link rel="modulepreload" href="player.js">
+<link rel="modulepreload" href="frames.js">
+<link rel="modulepreload" href="sleeve.js">
+<link rel="modulepreload" href="clock.js">
+<script type="module" src="page.js"></script>
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@graph": [
+    {
+      "@type": "SoftwareApplication",
+      "@id": "https://onenoted.github.io/blood-groove/#groove",
+      "name": "Groove",
+      "description": "Shows the spectrogram of FLAC and WAVE recordings, checks their frames and MD5 digest, measures loudness, and cuts, joins, repairs and tags them without loss.",
+      "url": "https://onenoted.github.io/blood-groove/",
+      "image": "https://onenoted.github.io/blood-groove/card.png",
+      "applicationCategory": "MultimediaApplication",
+      "operatingSystem": "Linux, macOS, Web",
+      "offers": { "@type": "Offer", "price": 0, "priceCurrency": "USD" }
+    },
+    {
+      "@type": "SoftwareSourceCode",
+      "name": "blood-groove",
+      "codeRepository": "https://github.com/OneNoted/blood-groove",
+      "programmingLanguage": "Blood",
+      "targetProduct": { "@id": "https://onenoted.github.io/blood-groove/#groove" }
+    }
+  ]
+}
+</script>
+</head>
+<body>
+<header class="top">
+<a class="mark" href="./"><svg viewBox="0 0 32 32" width="30" height="30" aria-hidden="true"><path d="M3 13v6M9 8v16M15 4v24M21 10v12M27 6v20"/></svg>Groove</a>
+<nav aria-label="Groove">
+<a href="studio/">Studio</a>
+<a href="practice/">Practice</a>
+<a href="#install">Install</a>
+<a href="https://github.com/OneNoted/blood-groove/tree/main/docs">Guides</a>
+<a href="https://github.com/OneNoted/blood-groove">Source</a>
+</nav>
+</header>
+
+<main>
+<section class="hero" aria-labelledby="title">
+<div class="words">
+<h1 id="title">Look inside a FLAC file</h1>
+<div class="lead">
+<p>See the spectrogram of a recording, check every frame, and save any passage as FLAC without coding it again. Your file stays in this browser.</p>
+<p class="open"><label class="button" for="file">Open a recording</label><input id="file" type="file" accept=".flac,.wav,.wave,audio/flac,audio/x-flac,audio/wav,audio/x-wav"> <span>or drop a FLAC or WAV here</span></p>
+</div>
+</div>
+
+<div class="deck" id="deck">
+<div class="now">
+<canvas id="sleeve" width="400" height="400" aria-hidden="true"></canvas>
+<div class="name"><h2 id="name">Citrus FM</h2><p id="format">FLAC, 24 kHz, 16 bit, stereo</p></div>
+<div class="examples switch" role="group" aria-label="Examples">
+<button type="button" data-example="citrus.flac" data-name="Citrus FM" aria-pressed="true">Citrus FM</button>
+<button type="button" data-example="after-mp3.flac" data-name="Citrus FM, after an MP3" data-prefer="linear" aria-pressed="false">The same, after an MP3</button>
+<button type="button" data-example="cairn.flac" data-name="Cairn" aria-pressed="false">Six strings</button>
+</div>
+</div>
+<div class="sound" id="timeline" role="slider" tabindex="0" aria-label="Position in the recording" aria-valuemin="0" aria-valuemax="16" aria-valuenow="0" aria-valuetext="0:00.000">
+<img class="still" id="still" src="citrus.webp" width="1600" height="400" alt="Spectrogram of the song Citrus FM: bass and chords glow yellow at the bottom, a melody climbs in steps above them, and every drum stroke is a column up to the top">
+<canvas id="picture" width="2" height="2" aria-hidden="true"></canvas>
+<div class="passage" id="passage" hidden><i></i><i></i></div>
+<div class="hertz" id="hertz" aria-hidden="true"></div>
+<div class="head" id="head"></div>
+<output class="probe" id="probe" hidden></output>
+</div>
+<canvas class="frames" id="frames" width="2" height="2" aria-hidden="true"></canvas>
+<div class="tools">
+<button type="button" class="button play" id="play"><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path id="playShape" d="M6 3l15 9-15 9z"/></svg><span id="playWord">Play</span></button>
+<p class="time"><b id="clock">0:00.000</b> of <span id="length">0:16.000</span></p>
+<p class="ends"><label>From <input id="from" inputmode="decimal" size="8" autocomplete="off" spellcheck="false" value="0:00.000"></label> <label>To <input id="to" inputmode="decimal" size="8" autocomplete="off" spellcheck="false" value="0:16.000"></label></p>
+<div class="switch" role="group" aria-label="Frequency scale"><button type="button" data-scale="log" aria-pressed="true">Log</button><button type="button" data-scale="linear" aria-pressed="false">Linear</button></div>
+<div class="acts">
+<button type="button" id="zoom" disabled>Zoom in</button>
+<button type="button" id="whole" hidden>Zoom out</button>
+<button type="button" id="saveFlac">Save FLAC</button>
+<button type="button" id="saveWav">Save WAV</button>
+</div>
+</div>
+<p class="story" id="story" role="status">Each bar under the picture is one FLAC frame. Drag across the picture to choose a passage.</p>
+<noscript><p class="story">Opening your own file needs JavaScript and WebAssembly. The rest of this page works without them.</p></noscript>
+</div>
+
+<dl class="facts" id="facts" aria-label="What was found in the recording">
+<div><dt>Audio checksum</dt><dd id="factDigest">matches</dd></div>
+<div><dt>Frames</dt><dd id="factFrames">94, all intact</dd></div>
+<div><dt>Size</dt><dd id="factSize">49 % of the WAV</dd></div>
+<div><dt>Sound up to</dt><dd id="factTop">12.0 of 12.0 kHz</dd></div>
+<div><dt>Bits in use</dt><dd id="factBits">16 of 16</dd></div>
+<div><dt>Loudness</dt><dd id="factLoudness">−18.9 LUFS</dd></div>
+<div><dt>Highest peak</dt><dd id="factPeak">−3.1 dBFS</dd></div>
+<div><dt>Written by</dt><dd id="factVendor">Groove</dd></div>
+</dl>
+</section>
+
+<div class="key" role="img" aria-label="Color key of the spectrogram, from −90 decibels in dark blue to full scale in pale yellow"><span>−90 dB</span><span>−75</span><span>−60</span><span>−45</span><span>−30</span><span>−15</span><span>0 dBFS</span></div>
+
+<div class="page">
+<section class="lossless" aria-labelledby="lossless">
+<div>
+<h2 id="lossless">Is it really lossless?</h2>
+<p>FLAC keeps exactly what it was given. If that was an MP3, the top of the picture is missing: an MP3 of 128 kbit/s usually ends near 16 or 17 kHz, and above that line there is nothing.</p>
+<p>Here is the demo song twice, first as it was made, then after a trip through an MP3 of 48 kbit/s. Both files are FLAC, and both pass every check.</p>
+<p>Take a missing top as a hint and not as proof. Old tapes and quiet music have no treble either, and a good MP3 of 320 kbit/s only ends near 20 kHz.</p>
+<p><button type="button" class="button" data-example="after-mp3.flac" data-name="Citrus FM, after an MP3" data-prefer="linear">Look at the second one above</button></p>
+</div>
+<figure>
+<img src="before.webp" width="720" height="240" loading="lazy" alt="Spectrogram of the original song. The drum strokes reach up to 12 kHz">
+<figcaption>The original</figcaption>
+<img src="after.webp" width="720" height="240" loading="lazy" alt="Spectrogram of the same song after an MP3. Everything above 7.6 kHz is dark">
+<figcaption>After an MP3 of 48 kbit/s</figcaption>
+</figure>
+</section>
+
+<section class="cut" aria-labelledby="cut">
+<h2 id="cut">Cut a passage and keep every sample</h2>
+<div>
+<p>A FLAC file is a row of short frames, often 4,096 samples each. When you save a passage, Groove copies the frames inside it and only gives them new numbers. The two frames that your cut goes through are coded again, without loss like all the others. So a cut never costs quality, and a long one is done in a moment.</p>
+<p>Open a WAV, press <b>Save FLAC</b>, and you have a converter. <b>Save WAV</b> goes the other way.</p>
+</div>
+<pre><code>@@CUT@@</code></pre>
+</section>
+
+<section class="rooms" aria-labelledby="rooms">
+<h2 id="rooms">Two pages Groove can write for you</h2>
+<div class="room">
+<a href="studio/" tabindex="-1"><img src="studio.webp" width="1200" height="750" loading="lazy" alt="The montage studio with the waveform of Citrus FM and an arrangement of six overlapping clips"></a>
+<h3><a href="studio/">Rearrange a song in the studio</a></h3>
+<p>Cut a recording into clips, turn them around, let them overlap and hear the result at once. The list you save there is what <code>groove montage</code> renders, sample for sample.</p>
+</div>
+<div class="room">
+<a href="practice/" tabindex="-1"><img src="practice.webp" width="1200" height="750" loading="lazy" alt="The practice page with the spectrogram of plucked strings and a row of notes, some in tune and some not"></a>
+<h3><a href="practice/">Hear which notes are out of tune</a></h3>
+<p>Groove compares a recording with its score and shows, note by note, how many cents each one is off. Choose a note to hear it beside the guide.</p>
+</div>
+<p class="aside">Both are single HTML files with the recording inside. You can mail them or open them without a network.</p>
+</section>
+
+<section class="commands" aria-labelledby="commands">
+<h2 id="commands">The rest is a program for the terminal</h2>
+<dl>
+<div><dt>Check a whole collection</dt><dd><code>groove verify song.flac</code> decodes every frame and compares checksums, seek points and the MD5 digest. It exits with 2 when something is wrong.</dd></div>
+<div><dt>Rescue a damaged file</dt><dd><code>groove salvage</code> keeps every intact frame and puts silence where one is lost. With a second damaged copy, <code>groove reconcile</code> fills the gaps from there.</dd></div>
+<div><dt>Join takes, build an album</dt><dd><code>groove join</code> puts passages together and <code>groove album</code> makes one FLAC with named tracks. <code>groove split</code> takes it apart again.</dd></div>
+<div><dt>Measure and set loudness</dt><dd><code>groove loudness</code> measures after EBU R 128, and <code>groove normalize</code> brings a recording to a target with a ceiling for its peaks.</dd></div>
+<div><dt>Line up two recordings</dt><dd><code>groove align</code> finds the delay between a camera and a recorder, and can write both into one file.</dd></div>
+<div><dt>Tags, pictures, cue sheets</dt><dd><code>groove tags</code>, <code>art</code> and <code>cues</code> show and change them in a new file. Groove never replaces a file.</dd></div>
+</dl>
+<p>All 33 commands print <code>--help</code>, and those that measure print <code>--json</code>.</p>
+</section>
+
+<section class="install" id="install" aria-labelledby="installing">
+<h2 id="installing">Install</h2>
+<div>
+<p>Take the program for Linux or macOS from the <a href="https://github.com/OneNoted/blood-groove/releases/latest">latest release</a> and unpack it. It is one file and needs no audio library.</p>
+<pre><code>tar xzf groove-linux-x86_64.tar.gz
+groove/groove --help</code></pre>
+<p>Or build it with <a href="https://blood-lang.org">Blood</a>:</p>
+<pre><code>git clone https://github.com/OneNoted/blood-groove
+cd blood-groove
+mkdir -p build && blood build -o build/groove</code></pre>
+</div>
+<div>
+<p>No recording at hand? Groove brings the demo song.</p>
+<pre><code>@@SESSION@@</code></pre>
+</div>
+</section>
+
+<section class="inside" aria-labelledby="inside">
+<h2 id="inside">How it works</h2>
+<div>
+<p>Groove has its own FLAC encoder and decoder. For every block it fits linear predictors of up to twelve steps to the sound, keeps the cheapest one and stores what is left over in as few bits as it can. A frame also carries two checksums, which is why a damaged one can be found and left out while the rest is saved.</p>
+<p>It is written in <a href="https://blood-lang.org">Blood</a>, a new language in which a function has to say so when it touches files. The decoder, the meters and the spectrogram never do: they turn bytes into numbers. That is why this page can run the same code as the program. It is a WebAssembly file of @@WASM@@ KB, and it reads a stereo song of three minutes in about a second.</p>
+</div>
+<div>
+<h3>What it does not do</h3>
+<ul>
+<li>It reads FLAC and integer WAV with up to eight channels. MP3, Ogg, AAC and WAV with floating point are refused.</li>
+<li>Its files are about as small as those of <code>flac -8</code>, but encoding takes more than twice as long, on one thread.</li>
+<li>It has no recording, no effects and no plugins.</li>
+<li>Blood is young and changes fast. Groove is tested against <code>flac</code> and FFmpeg, but keep your originals.</li>
+</ul>
+</div>
+</section>
+</div>
+</main>
+
+<footer>
+<p>Groove is open source: <a href="https://github.com/OneNoted/blood-groove">code</a>, <a href="https://github.com/OneNoted/blood-groove/tree/main/docs">guides</a>, <a href="https://github.com/OneNoted/blood-groove/releases">releases</a>, <a href="https://github.com/OneNoted/blood-groove/issues">report a problem</a>.</p>
+<p>From the same workshop: <a href="https://onenoted.github.io/blood-soundloom/">Soundloom</a> plays scores written as text, <a href="https://onenoted.github.io/blood-optic/">Optic</a> edits photos in the browser, <a href="https://onenoted.github.io/blood-atoll/">Atoll</a> opens disk images. <a href="https://onenoted.github.io/blood-transfusions-boogaloo/">All projects</a>.</p>
+</footer>
+<div class="drop" id="drop" hidden>Drop it to look inside</div>
+</body>
+</html>

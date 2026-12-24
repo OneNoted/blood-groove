@@ -75,7 +75,7 @@ test "options outside the common audio are refused" {
     let a = recording(noise(9000), 16, 0)?
     let b = recording(noise(3000), 16, 0)?
     let bad: Vec<Options> = [
-        Options { shift: .Some(-9000) }, Options { shift: .Some(3000) }, Options { right: 2, shift: .Some(0) }, Options { left: 1, right: 1, checks: 0 }, Options { left: 1, right: 1, checks: 17 },
+        Options { shift: .Some(-9000) }, Options { shift: .Some(std.i64.MIN) }, Options { shift: .Some(std.i64.MAX) }, Options { shift: .Some(3000) }, Options { right: 2, shift: .Some(0) }, Options { left: 1, right: 1, checks: 0 }, Options { left: 1, right: 1, checks: 17 },
         Options { left: 1, right: 1, search: .Some(0) }, Options { left: 1, right: 1, search: .Some(800) }, Options { left: 1, right: 1, span: .Some(sound.Span { start: 0, end: 127 }) },
         Options { left: 1, right: 1, checks: 2, span: .Some(sound.Span { start: 100, end: 300 }) },
     ]

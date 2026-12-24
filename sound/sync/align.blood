@@ -112,8 +112,9 @@ pub fn align(reference: tape.Source, first: [u8], take: tape.Source, second: [u8
         shift = summary.readings[0].timing.best.shift
         status = summary.status
     }
-    let left = std.num.max(-shift, 0).to_u64()
-    let right = std.num.max(shift, 0).to_u64()
+    let distance = shift.unsigned_abs()
+    let left = if shift < 0 { distance } else { 0 }
+    let right = distance - left
     if left >= reference.total || right >= take.total { fail .Refused("a shift of $shift samples leaves nothing in common") }
     let samples = std.num.min(reference.total - left, take.total - right)
     Alignment {

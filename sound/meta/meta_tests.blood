@@ -267,3 +267,18 @@ test "icons need the right size and a free place" {
     let data = with_pictures([1])?
     assert (try add_picture(mut parts, Header.read(data)?.pictures(data)?, cover(1), b"x", false)) is .Err(_)
 }
+
+test "an ID3 tag in front of the signature is passed over" {
+    let plain = write_parts([sample_part()?], 0)?
+    for flags in [0u8, 16] {
+        let data = std.bytes.Bytes.new()
+        data.push_str("ID3")
+        data.push_bytes([4, 0, flags, 0, 0, 1, 2])
+        data.push_bytes(Vec.filled(if flags == 0 { 130 } else { 140 }, 7u8))
+        let start = data.len()
+        data.push_bytes(plain)
+        let header = Header.read(data)?
+        assert header.audio == start + plain.len() && header.sections[0].at == start + 8
+        for size in 0..start + 4 { assert (try Header.read(data.view_of()[..size])) is .Err(.Refused(_)) }
+    }
+}

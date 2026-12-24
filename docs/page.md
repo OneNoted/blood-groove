@@ -49,7 +49,7 @@ In the terminal, `groove spectrum` lists the strongest frequencies of any part, 
 
 ## What it doesn't open
 
-MP3, AAC, Ogg (also FLAC inside Ogg) and WAV with floating-point samples. An ID3 tag around a FLAC file is skipped by the page, while the program refuses the file. A damaged file is shown up to the damage. [Repair a recording](repair.md) tells you how to save the rest.
+MP3, AAC, Ogg (also FLAC inside Ogg) and WAV with floating-point samples. ID3 tags around a FLAC file are passed over. A damaged file is shown up to the damage. [Repair a recording](repair.md) tells you how to save the rest.
 
 ## A page to keep
 

@@ -7,6 +7,8 @@ pub struct Frames {
     numbering: Option<codec.Numbering> = .None
 }
 
+fn is_end(data: [u8], at: u64) -> bool { at == data.len() || (data.len() - at == meta.ID3_TAIL && data[at..].starts_with("TAG")) }
+
 pub fn Frames.first(header: meta.Header) -> Frames { Frames { at: header.audio } }
 
 pub fn Frames.near(data: [u8], header: meta.Header, sample: u64) -> (Frames, Option<meta.SeekPoint>) {
@@ -31,13 +33,13 @@ fn Frames.check(frames: Frames, frame: codec.Frame, info: codec.StreamInfo, last
 
 pub fn Frames.next(mut frames: Frames, data: [u8], header: meta.Header) -> Option<codec.Frame> fails { sound.Fault } {
     let at = frames.at
-    if at == data.len() {
+    if is_end(data, at) {
         if frames.sample == 0 { fail .Refused("the FLAC file has no audio frames") }
         return .None
     }
     let checked = try {
         let frame = codec.Frame.read(data, at, header.info)?
-        frames.check(frame, header.info, frame.end() == data.len())?
+        frames.check(frame, header.info, is_end(data, frame.end()))?
         frame
     }
     match move checked {
@@ -49,4 +51,10 @@ pub fn Frames.next(mut frames: Frames, data: [u8], header: meta.Header) -> Optio
             .Some(frame)
         },
     }
+}
+
+pub fn read_through(data: [u8], header: meta.Header) -> Frames fails { sound.Fault } {
+    let frames = Frames.first(header)
+    while frames.next(data, header)? is .Some(_) {}
+    frames
 }

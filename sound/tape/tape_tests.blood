@@ -195,3 +195,27 @@ test "an audit refuses a wrong digest, a wrong seek point and dirty padding" {
     for at in 26..42u64 { data.set(at, 0) }
     assert audit(Source.open(data)?, data)?.digest == .NotStored
 }
+
+test "an ID3 tag behind the audio is not taken for damage" {
+    let block = ramp(1000)
+    let data = flac_file(block, Recipe { format: stereo()?, total: 1000, block: .Some(256) })?
+    let end = data.len()
+    data.push_str("TAG")
+    data.push_bytes(Vec.filled(125, 32u8))
+    let header = meta.Header.read(data)?
+    assert read_all(data, .None)?.planes == block.planes && read_through(data, header)?.at == end
+    data.push_byte(0)
+    assert (try read_all(data, .None)) is .Err(_)
+}
+
+test "an old Flake file numbers samples without saying so" {
+    let block = ramp(1024)
+    let format = stereo()?
+    let info = codec.StreamInfo { format, min_block: 256, max_block: 512, total: .Some(1024) }
+    let data = meta.write_parts([meta.Part { kind: .StreamInfo, body: info.write() }], 0)?
+    for (start, end) in [(0u64, 512u64), (512, 768), (768, 1024)] {
+        let frame = codec.encode(block.part(sound.Span { start, end }), format, .Frames, start, codec.Settings {})?
+        data.push_bytes(frame)
+    }
+    assert read_all(data, .None)?.planes == block.planes
+}

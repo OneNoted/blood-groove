@@ -3,6 +3,8 @@ namespace meta
 pub const MAGIC: str = "fLaC"
 const MOST_SECTIONS: u64 = 65536
 const LARGEST_BODY: u64 = 16_777_215
+const ID3_HEADER: u64 = 10
+pub const ID3_TAIL: u64 = 128
 
 @derive(Copy, Eq)
 pub enum Kind {
@@ -72,9 +74,17 @@ pub struct Header {
     pub audio: u64
 }
 
-fn read_sections(data: [u8]) -> Vec<Section> fails { sound.Fault } {
+fn after_id3(data: [u8]) -> u64 {
+    if data.len() < ID3_HEADER || !data.starts_with("ID3") { return 0 }
+    let size: u64 = 0
+    for byte in data[6..ID3_HEADER] { size = size * 128 + (byte & 127).to_u64() }
+    let footer = if data[5] & 16 == 0 { 0 } else { ID3_HEADER }
+    std.num.min(ID3_HEADER + size + footer, data.len())
+}
+
+fn read_sections(data: [u8], start: u64) -> Vec<Section> fails { sound.Fault } {
     let sections: Vec<Section> = []
-    let at = MAGIC.len()
+    let at = start + MAGIC.len()
     loop {
         if at + 4 > data.len() { fail .Broken { what: "missing metadata header", at } }
         if sections.len() >= MOST_SECTIONS { fail .Refused("more than $MOST_SECTIONS metadata blocks") }
@@ -91,8 +101,9 @@ fn read_sections(data: [u8]) -> Vec<Section> fails { sound.Fault } {
 }
 
 pub fn Header.read(data: [u8]) -> Header fails { sound.Fault } {
-    if !data.starts_with(MAGIC) { fail .Refused("this is neither a native FLAC nor a WAVE file") }
-    let sections = read_sections(data)?
+    let start = after_id3(data)
+    if !data[start..].starts_with(MAGIC) { fail .Refused("this is neither a native FLAC nor a WAVE file") }
+    let sections = read_sections(data, start)?
     let last = sections[sections.len() - 1]
     let header = Header { info: codec.StreamInfo.read(sections[0].body(data))?, sections, audio: last.at + last.size }
     for i in 0..header.sections.len() {

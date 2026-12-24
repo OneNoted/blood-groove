@@ -94,7 +94,8 @@ fn read_rate(data: [u8], mut bits: Bits, code: u64, declared: u64) -> u64 fails 
 pub fn Header.read(data: [u8], at: u64, info: StreamInfo) -> Header fails { Flaw } {
     let bits = Bits { at: at * 8 }
     if bits.take(data, 15)? != 0x7ffc { fail .NoSync }
-    let numbering: Numbering = if bits.take(data, 1)? == 1 { .Samples } else { .Frames }
+    let is_variable = bits.take(data, 1)? == 1 || info.min_block != info.max_block
+    let numbering: Numbering = if is_variable { .Samples } else { .Frames }
     let count_code = bits.take(data, 4)?
     let rate_code = bits.take(data, 4)?
     let assignment = bits.take(data, 4)?

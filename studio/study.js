@@ -2,7 +2,7 @@
 const byId=id=>document.getElementById(id)
 const show=(id,text)=>byId(id).textContent=text
 const data=JSON.parse(byId("study").textContent)
-const {options,levels,packets,marks}=data
+const {options,levels,frames,marks}=data
 const {range,pair,title}=options
 const {rate,bits,channels,waveform}=levels
 const count=range.end-range.start
@@ -94,7 +94,7 @@ function draw(){
     canvas.width=w*scale
     canvas.height=h*scale
     ctx.scale(scale,scale)
-    const top=30,bottom=packets.length?36:14,lane=(h-top-bottom)/channels.length
+    const top=30,bottom=frames.length?36:14,lane=(h-top-bottom)/channels.length
     const ticks=w>=960?8:w>=480?4:2
     ctx.font="11px monospace"
     for(let i=0;i<=ticks;i++){
@@ -130,11 +130,11 @@ function draw(){
         ctx.fillStyle="#ff805f"
         ctx.fillRect((entry.start-range.start)*w/count,top+entry.channel*lane,2,7)
     }
-    if(packets.length){
-        for(const {packet:p} of packets){
+    if(frames.length){
+        for(const p of frames){
             const a=Math.max(0,(p.start-range.start)*w/count)
             const b=Math.min(w,(p.start+p.count-range.start)*w/count)
-            ctx.fillStyle=p.assignment<8?"#415d62":p.assignment===10?"#a48b6c":"#567972"
+            ctx.fillStyle=p.layout==="independent"?"#415d62":p.layout==="mid-side"?"#a48b6c":"#567972"
             ctx.fillRect(a,h-26,Math.max(.5,b-a-1),10)
         }
     }
@@ -162,19 +162,19 @@ function packetPanel(n){
     index=n
     const info=byId("packetData")
     info.replaceChildren()
-    const {packet:p,coding}=packets[n]
-    const mode=p.assignment>=8?["Left-side","Side-right","Mid-side"][p.assignment-8]:p.assignment?"Independent":"Mono"
-    show("packetCount",number(n+1)+" / "+number(packets.length))
+    const p=frames[n]
+    const mode=p.models.length===1?"Mono":p.layout[0].toUpperCase()+p.layout.slice(1)
+    show("packetCount",number(n+1)+" / "+number(frames.length))
     byId("prev").disabled=n===0
-    byId("next").disabled=n===packets.length-1
+    byId("next").disabled=n===frames.length-1
     const row=element("div","","metrics")
-    row.append(element("b",mode),element("span",number(p.count)+" samples"),element("span",number(p.length)+" B"))
+    row.append(element("b",mode),element("span",number(p.count)+" samples"),element("span",number(p.size)+" B"))
     const detail=element("div","","metrics")
-    const models=coding.map(c=>c.kind==="lpc"?"LPC "+c.order:c.kind==="fixed"?"Fixed "+c.order:c.kind)
+    const models=p.models.map(c=>c.model==="linear"?"LPC "+c.order:c.model==="fixed"?"Fixed "+c.order:c.model)
     detail.append(element("span","Predictors"),element("b",models.join(" / ")))
     info.append(row,detail)
     show("packetRange","Samples "+number(p.start)+" – "+number(p.start+p.count-1))
-    byId("packetPanel").title="Byte offset "+number(p.offset)
+    byId("packetPanel").title="Byte offset "+number(p.at)
 }
 
 function move(next){
@@ -187,11 +187,11 @@ function move(next){
     show("elapsed",time(cursor-range.start))
     show("position","Sample "+number(cursor))
     timeline.setAttribute("aria-valuenow",cursor)
-    if(packets.length){
-        let lo=0,hi=packets.length
+    if(frames.length){
+        let lo=0,hi=frames.length
         while(lo<hi){
             const mid=(lo+hi)>>1
-            if(packets[mid].packet.start<=cursor) lo=mid+1
+            if(frames[mid].start<=cursor) lo=mid+1
             else hi=mid
         }
         packetPanel(Math.max(0,lo-1))
@@ -277,8 +277,8 @@ function seek(to){
 }
 
 function jump(delta){
-    const n=clamp(index+delta,0,packets.length-1)
-    seek(Math.max(range.start,packets[n].packet.start))
+    const n=clamp(index+delta,0,frames.length-1)
+    seek(Math.max(range.start,frames[n].start))
 }
 
 function events(){
@@ -366,7 +366,7 @@ function setup(){
             if(source) play()
         })
     }
-    if(!packets.length){
+    if(!frames.length){
         show("packetLabel","Source")
         for(const id of ["prev","next","frameSelect"]) byId(id).hidden=true
         show("packetData","Integer PCM · "+number(count)+" samples per channel")
@@ -383,7 +383,7 @@ function setup(){
     listen("prev","click",()=>jump(-1))
     listen("next","click",()=>jump(1))
     listen("frameSelect","click",()=>{
-        const p=packets[index].packet
+        const p=frames[index]
         select(Math.max(range.start,p.start),Math.min(range.end,p.start+p.count))
     })
     listen("all","click",()=>select(range.start,range.end))
@@ -573,8 +573,8 @@ function toggleView(enabled){
 }
 
 function initializeMap(){
-    show("mapRef","A4 · "+options.map.reference+" Hz")
     if(!mapData) return
+    show("mapRef","A4 · "+options.map.reference+" Hz")
     mapPixels=Uint8Array.from(atob(mapData.pixels),s=>s.charCodeAt(0))
     for(const id of ["viewTools","viewKey","viewHelp"]) byId(id).hidden=false
     listen("waveView","click",()=>toggleView(false))

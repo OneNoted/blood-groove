@@ -182,7 +182,7 @@ function initializeEditor(project){
             const at=byId("mixAt").valueAsNumber
             if(!(at>0&&at<mix.length)) return note("Choose a point inside the mix.",true)
             try{
-                const cuts=engine.slice(action==="trimEnd"?0:at,action==="trimStart"?mix.length:at)
+                const cuts=action==="splitHere"?engine.split(at):action==="trimStart"?engine.slice(at,mix.length):engine.slice(0,at)
                 if(cuts.length===mix.edit.cuts.length&&action==="splitHere") return note("There is already a split here.")
                 const index=action==="splitHere"?Math.min(engine.trace(at).index+1,cuts.length-1):0
                 update({...mix.edit,cuts},index,action==="splitHere"?"Split at sample "+number(at)+".":"Trimmed the mix.")

@@ -169,20 +169,21 @@ fn split(args: Split, source: tape.Source, header: meta.Header, data: [u8]) need
         let paths = ["$prefix${cutting.suffix}" for cutting in cuttings]
         for path in paths { tape.check_new(path)? }
         let done: Vec<str> = []
-        errdefer { for i in 0..done.len() { let _ = try std.sys.Fs.remove(done[i]) } }
+        errdefer { for i in 0..done.len() { tape.remove_quiet(std.path.OsPath.from_str(done[i])) } }
         for i in 0..cuttings.len() {
             tape.create(paths[i]) { file => album.render_cutting(source, data, cuttings[i], file)? }?
             done.push(paths[i].clone())
         }
     }
-    if args.json { say_json(cuttings)? } else { say(split_text(cuttings, args.output.clone() ?? ""))? }
+    if args.json { say_json(cuttings)? } else { say(split_text(cuttings, args.output))? }
 }
 
-fn split_text(cuttings: [album.Cutting], prefix: str) -> str {
-    let table = Table.of(["Start", "End", "Samples", "Title", "File"])
+fn split_text(cuttings: [album.Cutting], prefix: Option<str>) -> str {
+    let table = Table.of(["Track", "Start", "End", "Samples", "Title", "File"])
     for cutting in cuttings {
         let title = meta.Tags { fields: cutting.tags.clone() }.first("TITLE") ?? ""
-        table.row(["${cutting.range.start}", "${cutting.range.end}", "${cutting.range.len()}", meta.printable(title), "$prefix${cutting.suffix}"])
+        let file = if prefix is .Some(path) { "$path${cutting.suffix}" } else { "not written" }
+        table.row(["${cutting.number}", "${cutting.range.start}", "${cutting.range.end}", "${cutting.range.len()}", meta.printable(title), file])
     }
     table.text()
 }

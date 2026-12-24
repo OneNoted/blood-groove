@@ -46,5 +46,5 @@ fn coaching_text(report: score.Coaching) -> str {
         for _ in cells.len()..12 { cells.push("–") }
         harmonics.row(cells)
     }
-    "$text\nHarmonics of the middle of each note, in dB below the strongest\n\n${harmonics.text()}"
+    "$text\nHarmonics of the middle of each note, in dB relative to the strongest\n\n${harmonics.text()}"
 }

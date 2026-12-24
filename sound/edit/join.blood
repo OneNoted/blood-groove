@@ -26,7 +26,10 @@ pub fn Plan.push(mut plan: Plan, input: u64, span: sound.Span) fails { sound.Fau
     plan.samples += span.len()
 }
 
-pub fn check_alike(sources: [tape.Source]) fails { sound.Fault } { for source in sources { source.check_like(sources[0])? } }
+pub fn check_alike(sources: [tape.Source]) fails { sound.Fault } {
+    if sources.is_empty() { fail .Refused("name at least one recording to join") }
+    for source in sources { source.check_like(sources[0])? }
+}
 
 pub fn copy_span(source: tape.Source, data: [u8], span: sound.Span, mut track: tape.Track, file: std.os.Fd) needs { std.sys.Fs } fails { sound.Fault, std.sys.IoError } {
     match source.kind {

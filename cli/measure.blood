@@ -57,7 +57,7 @@ fn marks_text(report: MarkReport) -> str {
     for take in report.takes { table.row(["take", "${take.start}", "${take.end}", "${take.len()}", ""]) }
     for quiet in report.marks.quiet { table.row(["quiet", "${quiet.start}", "${quiet.end}", "${quiet.end - quiet.start}", "${quiet.interruptions} louder samples bridged"]) }
     for rail in report.marks.endpoints { table.row(["full scale", "${rail.start}", "${rail.end}", "${rail.end - rail.start}", "channel ${rail.channel} at ${rail.value}"]) }
-    "Quiet means at most ${report.marks.threshold}, at ${report.rate} Hz\n\n${table.text()}"
+    "Samples up to ${report.marks.threshold} count as quiet, ${report.rate} samples are one second\n\n${table.text()}"
 }
 
 fn loudness(args: Loudness, source: tape.Source, data: [u8]) needs { std.sys.Stdio } fails { sound.Fault, std.sys.IoError } {

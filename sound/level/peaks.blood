@@ -48,7 +48,7 @@ pub struct PeakMeter {
 }
 
 pub fn PeakMeter.new(format: sound.Format, span: sound.Span, ceiling: f64) -> PeakMeter fails { sound.Fault } {
-    if !(ceiling >= LOWEST_CEILING && ceiling <= 0.0) { fail .Refused("a ceiling lies between $LOWEST_CEILING and 0 dBFS") }
+    if !(ceiling >= LOWEST_CEILING && ceiling <= 0.0) { fail .Refused("a ceiling lies between -60 and 0 dBFS") }
     let threshold = (full_scale(format.bits) * UNITY.to_f64() * 10.0f64.pow(ceiling / 20.0)).floor().to_u64()
     let channel = PeakChannel { at: span.start, threshold, history: Vec.filled(TAPS - 1, 0), sample_at: span.start, eighth: span.start.to_i64() * 8 }
     PeakMeter { format, span, ceiling, channels: Vec.filled(format.channels, channel) }

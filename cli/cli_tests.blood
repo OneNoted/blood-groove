@@ -50,7 +50,7 @@ test "every command explains itself" {
 
 test "wrong words are refused before any file is read" {
     provide { std.sys.MemFs } {
-        for line in ["paint", "demo", "demo a.wav b.wav", "cut a b 5 0:61", "tags a --pad much", "encode a b --lpc many", "study a b --tune", "art a --drop some", "study a b --take 1"] { assert refused(line, "") }
+        for line in ["paint", "demo", "demo a.wav b.wav", "cut a b 5 0:61", "tags a --pad much", "encode a b --lpc many", "study a b --tune", "art a --drop some", "study a b --take 1", "join", "join -o a.flac"] { assert refused(line, "") }
     }
 }
 

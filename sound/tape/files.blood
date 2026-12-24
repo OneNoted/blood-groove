@@ -2,7 +2,11 @@ namespace tape
 
 const FLUSH_BYTES: u64 = 1_048_576
 
-pub fn map(path: str) -> std.ReadMap needs { std.sys.Fs } fails { std.sys.IoError } { std.sys.Fs.mmap_ro_os(std.path.OsPath.from_str(path))? }
+pub fn map(path: str) -> std.ReadMap needs { std.sys.Fs } fails { sound.Fault, std.sys.IoError } {
+    let place = std.path.OsPath.from_str(path)
+    if std.sys.Fs.stat_follow_os(place)?.kind != .File { fail .Refused("$path is not a regular file") }
+    std.sys.Fs.mmap_ro_os(place)?
+}
 
 pub fn unmap(move file: std.ReadMap) {
     let _closed = try {
@@ -22,7 +26,7 @@ pub fn check_new(path: str) needs { std.sys.Fs } fails { sound.Fault, std.sys.Io
     if std.sys.Fs.exists(path)? { fail .Refused("$path already exists, choose a new name") }
 }
 
-fn remove_quiet(path: std.path.OsPath) needs { std.sys.Fs } {
+pub fn remove_quiet(path: std.path.OsPath) needs { std.sys.Fs } {
     let _removed = try {
         std.sys.Fs.remove_os(path)?
         true

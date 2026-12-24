@@ -129,16 +129,17 @@ h1 { color: var(--loud); font-size: clamp(46px, 5.7vw, 84px); line-height: .98 }
 .probe { position: absolute; border: 1px solid #5a628c; padding: 3px 9px; border-radius: 5px; background: #0f151de6; color: var(--loud); font-size: 14px; font-variant-numeric: tabular-nums; white-space: nowrap; pointer-events: none }
 .frames { width: 100%; height: 34px; margin-top: 3px }
 
-.tools { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 22px; padding: 14px var(--side) 0 }
+.tools { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 16px; padding: 14px var(--side) 0 }
 .play { min-width: 104px; padding: 0 16px }
 .play svg { fill: currentColor }
 .time { font-variant-numeric: tabular-nums; color: #b9b7b0 }
 .time b { display: inline-block; min-width: 4.6em; color: var(--loud); font-size: 22px; font-weight: 550 }
+.tools:has(#whole:not([hidden])) .all { display: none }
 .ends { display: flex; gap: 14px; color: #b9b7b0 }
-.ends input { width: 6.4em; height: 38px; margin-left: 4px; padding: 0 9px; border: 1px solid #4a5178; border-radius: 6px; background: var(--faint); color: var(--loud); font-variant-numeric: tabular-nums }
+.ends input { width: 5.6em; height: 38px; margin-left: 4px; padding: 0 9px; border: 1px solid #4a5178; border-radius: 6px; background: var(--faint); color: var(--loud); font-variant-numeric: tabular-nums }
 .tools .switch { margin-left: auto }
 .acts { display: flex; flex-wrap: wrap; gap: 8px }
-.acts button { min-height: 40px; padding: 0 14px; border: 1px solid #5a628c; border-radius: 7px; background: none; color: var(--loud); font-size: 16px }
+.acts button { min-height: 40px; padding: 0 12px; border: 1px solid #5a628c; border-radius: 7px; background: none; color: var(--loud); font-size: 16px }
 .acts button:hover:enabled { background: var(--indigo) }
 #saveFlac { border-color: var(--mint); color: var(--mint) }
 button:disabled, input:disabled { opacity: .45; cursor: default }
@@ -199,14 +200,23 @@ footer p + p { margin-top: 10px }
 
 .drop { position: fixed; inset: 0; z-index: 9; display: grid; place-content: center; border: 10px solid var(--orange); background: #0f151de0; color: var(--loud); font: 400 clamp(34px, 6vw, 80px)/1.1 Shrikhand, serif; text-align: center; pointer-events: none }
 
-@media (max-width: 1000px) {
-  .words { grid-template-columns: 1fr }
-  .now { grid-template-columns: auto minmax(0, 1fr) }
-  .examples { grid-column: 1 / -1; justify-self: start }
+@media (max-width: 1240px) {
+  .ends { flex: 1 0 60% }
   .tools .switch { margin-left: 0 }
 }
 
+@media (max-width: 1000px) {
+  .words { grid-template-columns: 1fr }
+  .ends { flex-basis: 50% }
+}
+
+@media (max-width: 800px) {
+  .ends { flex-basis: auto }
+}
+
 @media (max-width: 760px) {
+  .now { grid-template-columns: auto minmax(0, 1fr) }
+  .examples { grid-column: 1 / -1; justify-self: start }
   .lossless, .cut, .rooms, .commands dl, .install, .inside { grid-template-columns: minmax(0, 1fr) }
   .facts { grid-template-columns: repeat(2, minmax(0, 1fr)) }
   .key span:nth-child(even) { display: none }
@@ -224,10 +234,11 @@ footer p + p { margin-top: 10px }
   .ends { width: 100% }
   .ends label { flex: 1 }
   .ends input { width: calc(100% - 3.2em) }
-  .tools .switch, .tools .switch button { flex: 1 }
+  .tools .switch, #zoom { flex: 1 0 40% }
+  .tools .switch button { flex: 1 }
+  .tools:has(#whole:not([hidden])) .switch { flex-basis: 100% }
   .acts { display: contents }
   .acts button { flex: 1 1 42% }
-  #zoom { flex: 1 }
 }
 
 @media (pointer: coarse) {

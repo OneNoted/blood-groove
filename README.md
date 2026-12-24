@@ -85,7 +85,7 @@ FLAC predicts every sample from the ones before it and stores what is left over.
 
 It is written in Blood, where a function that touches files has to declare it. The decoder, the meters and the mixer declare nothing: they turn bytes into numbers. So the page runs the code of the program unchanged, and a passage saved in the browser is the same file, byte for byte, as the one that `groove cut` writes.
 
-`mise run test` runs the tests in Blood. `mise run oracle` compares Groove with `flac`, `metaflac` and FFmpeg, `mise run site-test` uses the page in Chromium, and `mise run guides` runs every command of the guides.
+`mise run test` runs the tests in Blood, which also go through every session in this README and the guides and compare what is printed. `mise run oracle` compares Groove with `flac`, `metaflac` and FFmpeg, and `mise run site-test` uses the page in Chromium.
 
 ## Limits
 

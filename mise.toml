@@ -32,7 +32,7 @@ description = "Use the website in Chromium (needs Bun, and CHROME if the browser
 run = "bun tests/site.mjs"
 
 [tasks.guides]
-description = "Run every command in README.md and docs/ and compare what it prints (needs Bun)"
+description = "Run every command in README.md and docs/ and write down what it prints (needs Bun)"
 depends = ["build"]
 run = "bun tests/guides.mjs"
 

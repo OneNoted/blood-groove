@@ -1,0 +1,123 @@
+namespace groove
+
+struct Step {
+    line: str
+    said: str = ""
+}
+
+struct Guide {
+    page: str
+    text: str
+    files: Vec<(str, Vec<u8>)>
+}
+
+fn Guide.load(page: str) -> Guide needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
+    let files = [("examples/${entry.name}", std.sys.Fs.read("examples/${entry.name}")?) for entry in std.sys.Fs.list("examples")?]
+    files.push(("cover.png", std.sys.Fs.read("site/touch.png")?))
+    Guide { page: page.clone(), text: std.sys.Fs.read_text(page)?, files }
+}
+
+fn steps(text: str) -> Vec<Step> {
+    let found: Vec<Step> = []
+    let is_session = false
+    for line in text.lines() {
+        if line.starts_with("```") {
+            is_session = line == "```console"
+        } else if is_session && line.starts_with("$ ") {
+            found.push(Step { line: line[2..].clone() })
+        } else if is_session && !found.is_empty() {
+            found[found.len() - 1].said.push("$line\n")
+        }
+    }
+    found
+}
+
+fn perform(line: str) -> str needs { std.sys.Fs } fails { std.sys.IoError } {
+    let words = words_of(line)
+    if words[0] == "cp" {
+        std.sys.Fs.write_atomic(words[2], std.sys.Fs.read(words[1])?)?
+        return ""
+    }
+    if words[0] == "printf" {
+        spoil(words[4].replace("of=", ""), sound.parse_number(words[6].replace("seek=", ""), std.u64.MAX) ?? 0)?
+        return ""
+    }
+    let shell = words.find_index({ word => word == ">" || word == "|" }) ?? words.len()
+    let reply = ask([word.clone() for word in words.view_of()[1..shell]])
+    let said = "${reply.out}${reply.err}"
+    if shell == words.len() { return said }
+    if words[shell] == "|" { return std.text.join([row.clone() for row in said.lines().view_of()[..8]], "\n") }
+    std.sys.Fs.write_atomic(words[shell + 1], said)?
+    ""
+}
+
+fn follow(guide: Guide) needs { std.sys.Fs, std.test.Asserts } fails { std.sys.IoError } {
+    std.sys.Fs.make_dir_all("examples")?
+    for (path, bytes) in guide.files { std.sys.Fs.write_atomic(path, bytes)? }
+    let session = steps(guide.text)
+    assert !session.is_empty()
+    for step in session {
+        let said = perform(step.line)?
+        if said.trim_end() != step.said.trim_end() { std.test.fail_msg("${guide.page}: ${step.line}\n$said") }
+    }
+}
+
+test "the README shows what the program prints" {
+    let guide = provide { std.sys.SystemFs } { Guide.load("README.md")? }
+    provide { std.sys.MemFs } { follow(guide)? }
+}
+
+test "the guide to albums shows what the program prints" {
+    let guide = provide { std.sys.SystemFs } { Guide.load("docs/albums.md")? }
+    provide { std.sys.MemFs } { follow(guide)? }
+}
+
+test "the guide to cuts shows what the program prints" {
+    let guide = provide { std.sys.SystemFs } { Guide.load("docs/cutting.md")? }
+    provide { std.sys.MemFs } { follow(guide)? }
+}
+
+test "the guide to conversion shows what the program prints" {
+    let guide = provide { std.sys.SystemFs } { Guide.load("docs/files.md")? }
+    provide { std.sys.MemFs } { follow(guide)? }
+}
+
+test "the guide to loudness shows what the program prints" {
+    let guide = provide { std.sys.SystemFs } { Guide.load("docs/loudness.md")? }
+    provide { std.sys.MemFs } { follow(guide)? }
+}
+
+test "the guide to montages shows what the program prints" {
+    let guide = provide { std.sys.SystemFs } { Guide.load("docs/montage.md")? }
+    provide { std.sys.MemFs } { follow(guide)? }
+}
+
+test "the guide to pages shows what the program prints" {
+    let guide = provide { std.sys.SystemFs } { Guide.load("docs/page.md")? }
+    provide { std.sys.MemFs } { follow(guide)? }
+}
+
+test "the guide to pitch shows what the program prints" {
+    let guide = provide { std.sys.SystemFs } { Guide.load("docs/pitch.md")? }
+    provide { std.sys.MemFs } { follow(guide)? }
+}
+
+test "the guide to practice shows what the program prints" {
+    let guide = provide { std.sys.SystemFs } { Guide.load("docs/practice.md")? }
+    provide { std.sys.MemFs } { follow(guide)? }
+}
+
+test "the guide to repairs shows what the program prints" {
+    let guide = provide { std.sys.SystemFs } { Guide.load("docs/repair.md")? }
+    provide { std.sys.MemFs } { follow(guide)? }
+}
+
+test "the guide to alignment shows what the program prints" {
+    let guide = provide { std.sys.SystemFs } { Guide.load("docs/sync.md")? }
+    provide { std.sys.MemFs } { follow(guide)? }
+}
+
+test "the guide to tags shows what the program prints" {
+    let guide = provide { std.sys.SystemFs } { Guide.load("docs/tags.md")? }
+    provide { std.sys.MemFs } { follow(guide)? }
+}

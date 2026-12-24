@@ -1,113 +1,101 @@
 # Groove
 
-A lossless audio workstation written in [Blood](https://github.com/anomalyco/blood). Encode and decode native FLAC, edit a recording down to individual samples, check a performance against a score or assemble a whole album. Groove exports interactive pages that open directly in a browser. The montage editor includes a WebAssembly build of the same Blood mixer that renders your master.
+A lossless audio workstation for FLAC and WAV: see the spectrogram of a recording, check every frame, and cut, join, repair and tag it without changing a sample.
 
-| Start here | What you can do |
-| --- | --- |
-| [Turning Glass](docs/montage.md) | Reorder six clips from an original instrumental, audition crossfades and save a new edit list. |
-| [Cairn and Foxglove](docs/practice.md) | Hear two strings go out of tune, compare harmonics and review a solo recording. |
-| [Herbarium](docs/albums.md) | Build a three-movement album with named tracks, browse its levels and recover separate FLACs. |
-| [Command reference](#commands) | Find the format, measurement and recovery tools. |
+[Try it in your browser](https://onenoted.github.io/blood-groove/) | [Guides](docs/README.md) | [Releases](https://github.com/OneNoted/blood-groove/releases)
+
+[![CI](https://github.com/OneNoted/blood-groove/actions/workflows/ci.yml/badge.svg)](https://github.com/OneNoted/blood-groove/actions/workflows/ci.yml)
+
+[![The page of Groove: the spectrogram of a song from dark blue to yellow, with a passage of four seconds chosen. Under it, the frames of the FLAC file as a row of bars](docs/images/page.webp)](https://onenoted.github.io/blood-groove/)
+
+## What you can do with it
+
+- **Look inside a FLAC file.** Drop one on [the page](https://onenoted.github.io/blood-groove/). You see its spectrogram, whether its checksums match, and [where an MP3 left a gap](docs/page.md#was-it-an-mp3). The file stays on your computer.
+- **Cut and join without coding again.** `groove cut` and [`groove join`](docs/cutting.md) copy whole FLAC frames and only code the ones at the edges. The page does the same with **Save FLAC**.
+- **Repair a damaged recording.** [`groove salvage`](docs/repair.md) keeps every intact frame, and `groove reconcile` makes one good file out of two damaged copies.
+- **Rearrange a song.** The [studio](https://onenoted.github.io/blood-groove/studio/) is one HTML file with your recording and a mixer inside. [`groove montage`](docs/montage.md) renders the result.
+- **Check your tuning.** [`groove coach`](docs/practice.md) compares a take with a score and says how many cents each note is off. The [practice page](https://onenoted.github.io/blood-groove/practice/) lets you hear it.
+- **Finish an album.** [Tracks in one file](docs/albums.md), [tags, covers and cue sheets](docs/tags.md), and [loudness after EBU R 128](docs/loudness.md).
 
 ## Install
 
-Install [Blood](https://github.com/anomalyco/blood) and run these commands from the repository root. Groove needs no other package and no audio library.
+To look at a file or cut it, [open the page](https://onenoted.github.io/blood-groove/). There is nothing to install.
+
+For everything else, take the program from the [latest release](https://github.com/OneNoted/blood-groove/releases/latest): `groove-linux-x86_64.tar.gz`, `groove-linux-arm64.tar.gz` or `groove-macos-arm64.tar.gz`. It is one file and needs no audio library.
 
 ```sh
-mkdir -p build
-blood build -o build/groove
+tar xzf groove-linux-x86_64.tar.gz
+groove/groove --help
 ```
 
-All examples use fresh output names. Groove refuses to replace an existing file.
-
-## Hear the difference
+Or build it with Clang and [Blood](https://blood-lang.org):
 
 ```sh
-build/groove demo build/citrus.wav
-build/groove encode build/citrus.wav build/citrus.flac --tag "TITLE=Citrus FM" --seek 48000
-build/groove compare build/citrus.wav build/citrus.flac
-build/groove editor build/citrus.flac build/studio.html --edit examples/turning.json
+curl -fsSLO https://github.com/anomalyco/blood/raw/HEAD/tools/install/install.sh && sh install.sh
+export PATH="$HOME/.blood/bin:$PATH"
+git clone https://github.com/OneNoted/blood-groove
+cd blood-groove
+mkdir -p build && blood build -o build/groove
+export PATH="$PWD/build:$PATH"
 ```
 
-Open `build/studio.html` in a recent browser with WebAssembly enabled. The top transport plays the original sixteen seconds of Citrus FM. **Play mix** below it plays the twelve-second variation. Pick clip 02 and toggle Reverse. Use Undo to hear it the other way round. Download your JSON with **Save list** before closing the page.
+## A first session
 
-```sh
-build/groove montage build/citrus.flac examples/turning.json -o build/turning.flac
-build/groove study build/turning.flac build/review.html --review
+Groove brings a song of sixteen seconds, so you need no recording to begin with.
+
+```console
+$ groove demo song.wav
+$ groove encode song.wav song.flac --tag "TITLE=Citrus FM"
+$ groove cut song.flac hook.flac 0:02 0:06
+96000 samples, 23 frames copied unchanged, 2 coded anew
+$ groove verify hook.flac
+Every frame is intact: 96000 samples, 24000 Hz, 16 bits, 2 channels
+25 frames of 640 to 4096 samples and 1119 to 10832 bytes
+1 seek point, 0 cue tracks, 0 pictures
+The audio matches its MD5 digest.
+$ groove join hook.flac song.wav@0:12-end -o remix.flac
+192000 samples, 25 frames copied unchanged, 24 coded anew
+$ groove loudness remix.flac
+Measure         Value
+Integrated      -19.04 LUFS
+Range           4.01 LU, -22.41 to -18.40 LUFS
+Loudest 400 ms  -15.29 LUFS
+Loudest 3 s     -18.31 LUFS
+Sample peak     -3.13 dBFS
+Gate            -29.32 LUFS, 72 of 77 blocks above it
 ```
 
-Substitute your saved list for `examples/turning.json` to render your own changes. The [editor walkthrough](docs/montage.md) shows how to trim and split without altering the surviving samples. The browser uses a 16-bit listening copy of the selected channels. Use the original source for a native render at full precision. Treat the HTML as a copy of the selected audio when sharing it.
+`groove study song.flac song.html --map mid` writes a page with the song, its spectrogram and its levels, which opens without a network.
 
-## Tune an instrument
+`groove --help` lists all 33 commands. Groove never replaces a file, and commands with `-o` only show their plan until you name an output.
 
-```sh
-build/groove duet examples/cairn.duet -o build/cairn.wav --voice wire
-build/groove coach examples/cairn.duet build/cairn.wav --partials
-build/groove study build/cairn.wav build/cairn.html --title Cairn --score examples/cairn.duet --map 1 --tune --columns 252
-```
+## How it works
 
-Cairn opens with six plucked strings. The guide is on the left. The first two notes on the right produce almost the same beat rate against the guide, but one is flat and the other sharp. Open the [rehearsal study](docs/releases/v0.27.0.md) to compare them. For your own music, use [pitch](docs/releases/v0.11.0.md) on a solo line or [spectrum](docs/releases/v0.10.0.md) on a chord.
+FLAC predicts every sample from the ones before it and stores what is left over. Groove has its own encoder and decoder for this. It keeps the position and the checksums of every frame, and that is what makes cutting without coding and repairing possible.
 
-## Edit longer recordings
-
-Sample and channel numbers start at zero. Each range includes its start and excludes its end. Positions count samples per channel. Every command also accepts clock positions like `0:02.500` and the word `end`.
-
-```sh
-build/groove cut build/citrus.flac build/hook.flac 0:02 0:06
-build/groove join build/hook.flac build/citrus.wav@0:12-end
-build/groove join build/hook.flac build/citrus.wav@0:12-end -o build/remix.flac
-build/groove decode build/remix.flac build/remix.wav
-```
-
-`cut` and `join` copy complete FLAC frames. They re-encode boundary samples without changing their values. Keep sample rates, precision and speaker layouts identical across inputs. These are hard cuts. Listen for discontinuities. The first source supplies descriptive comments. Groove discards cues and pictures and rebuilds the seek table.
-
-To [synchronize two recordings](docs/releases/v0.28.0.md), try `build/groove align room.flac camera.wav --checks 4`. Look for a distinct delay and consistent polarity. Add `-o pair.flac` to pair their overlapping channels. Use an explicit `--shift 0` for two sources that already share a clock.
-
-## Check and deliver
-
-- [Verify a recording](docs/releases/v0.18.0.md) to check frames, seek targets and metadata. If a file is damaged, start with [salvage](docs/releases/v0.22.0.md). If a second copy survives, [reconcile](docs/releases/v0.23.0.md) can recover complementary gaps.
-- [Measure loudness](docs/releases/v0.20.0.md) and [preview a delivery level](docs/releases/v0.21.0.md) before applying gain. An exported [review page](docs/releases/v0.24.0.md) includes a gain audition and downloadable timeline. Normalizing a file changes sample values.
-- [Organize comments](docs/releases/v0.14.0.md), [attach artwork](docs/releases/v0.15.0.md) and [mark tracks](docs/releases/v0.16.0.md). The [splitter](docs/releases/v0.17.0.md) and the listening room use the same gap rules.
-
-## Commands
-
-Use `build/groove --help` for the complete list or `build/groove encode --help` for one command. Commands with `-o` only show their plan until you name an output file.
-
-| Command | Use |
+| Folder | What is in it |
 | --- | --- |
-| `info` | Read [FLAC metadata](https://www.rfc-editor.org/rfc/rfc9639.html#section-8) or PCM container fields. Block offsets are absolute, seek offsets relative to the first audio frame. |
-| `tags` | Read, preview and save native FLAC comments in a new file. |
-| `art` | Inspect, extract, replace and remove embedded artwork. |
-| `verify` | Decode the full FLAC stream and check frame CRCs, the MD5 digest, seek targets, cue ranges and padding. |
-| `salvage` | Map damage and rebuild an indexed FLAC from validated frames. |
-| `reconcile` | Repair one FLAC from another copy after checking all shared audio. |
-| `cues` | Read and revise native cue sheets using CD frames or sample positions. |
-| `album` | Preview a manifest and author a single FLAC with indexed tracks. |
-| `split` | Preview or export individual FLAC tracks from an embedded cue sheet. |
-| `frames`, `stats` | List frame sizes, byte positions and stereo coding, with `--models` also the [predictors](docs/releases/v0.2.0.md), or account for all storage bits. |
-| `locate`, `reindex` | [Find a sample or rebuild the index](docs/releases/v0.5.0.md) without rewriting coded audio. A zero interval removes seek points. |
-| `encode` | [Compress integer PCM](docs/releases/v0.3.0.md) with repeated tags and optional [linear prediction and partition search](docs/releases/v0.4.0.md). |
-| `decode` | Export a WAVE file, or a part of it with `--range START END`. |
-| `compare` | [Check exact PCM](docs/releases/v0.7.0.md). Exit 0 means equal, 1 means different and 2 means invalid input. |
-| `headroom`, `normalize` | Analyze intersample peaks and apply a measured programme gain. |
-| `loudness` | Measure integrated, momentary and short-term levels, loudness range and sample peaks. |
-| `measure`, `marks` | [Check levels and find takes](docs/releases/v0.8.0.md). Add `--json` for machine-readable results. |
-| `spectrum` | Analyze a sample range or export linear amplitudes and interpolated peaks with `--json`. |
-| `pitch` | Measure tuning and steadiness of one voice or export the whole contour with `--json`. |
-| `duet`, `coach` | Read a tuning exercise, render guide and performance, or review a take. |
-| `cut`, `join` | Preview a timeline or join compatible passages from WAVE and FLAC. |
-| `align`, `solo` | Measure offsets and pair synchronized channels across two sources, or extract one channel. |
-| `montage` | Preview or render an edit list with envelopes and dissolves, recover the list of an existing master or trim a list on its output clock with `--slice`. |
-| `demo`, `study`, `editor` | Render an instrumental or make an offline [listening room](docs/releases/v0.9.0.md), [spectrogram](docs/releases/v0.12.0.md) or [montage studio](docs/releases/v0.26.0.md). |
+| [sound/codec](sound/codec) | FLAC frames: bits, checksums, prediction, Rice codes |
+| [sound/tape](sound/tape), [sound/edit](sound/edit), [sound/mix](sound/mix) | Reading and writing recordings, cuts, montages |
+| [sound/level](sound/level), [sound/tone](sound/tone), [sound/score](sound/score) | Loudness, spectra, pitch, practice |
+| [sound/rescue](sound/rescue), [sound/meta](sound/meta), [sound/album](sound/album) | Repair, tags and pictures, albums |
+| [cli](cli) | The command line |
+| [viewer](viewer), [mixer](mixer) | The same library as WebAssembly, for the page and for the studio |
+| [site](site), [studio](studio) | The pages |
 
-## Boundaries
+It is written in Blood, where a function that touches files has to declare it. The decoder, the meters and the mixer declare nothing: they turn bytes into numbers. So the page runs the code of the program unchanged, and a passage saved in the browser is the same file, byte for byte, as the one that `groove cut` writes.
 
-Groove handles a constant audio format throughout each recording. RIFF inputs use integer PCM in 8-, 16-, 24- or 32-bit containers with up to eight channels, including [extensible WAVE](https://learn.microsoft.com/en-us/windows-hardware/drivers/ddi/ksmedia/ns-ksmedia-waveformatextensible) files with a smaller valid precision. Ogg FLAC, floating-point WAVE, RF64 and trailing tags are outside this reader.
+`mise run test` runs the tests in Blood. `mise run oracle` compares Groove with `flac`, `metaflac` and FFmpeg, `mise run site-test` uses the page in Chromium, and `mise run guides` runs every command of the guides.
 
-The encoder writes frame checksums and the [MD5 digest](https://www.rfc-editor.org/rfc/rfc9639.html#section-8.2) of the audio. `verify` and a full decode check it. A range decode checks the selected region from its seek anchor. A full decode checks the complete sequence.
+## Limits
 
-Use regular files, Groove maps them into memory. WAVE output is limited by the 32-bit RIFF size field. Leave room beside the destination for the temporary file that becomes the output.
+- Groove reads native FLAC and WAV with whole numbers, up to 32 bits and eight channels. It refuses MP3, Ogg and WAV with floating point.
+- It works on one thread. On a stereo song of 192 seconds, encoding took 1.6 s where `flac -8` took 0.7 s, and the files were equally large.
+- It doesn't record, and it has no effects.
+- Blood is pre-alpha and changes from week to week. Keep your originals.
 
-## Independent checks
+## More
 
-Run `blood test` for the Blood suite. `mise run oracle` compares Groove with the reference `flac` and `metaflac`, with FFmpeg and with exact arithmetic in Python, and uses the exported pages in Chromium, where the WebAssembly preview has to match the native master sample by sample. See [tests/oracle](tests/oracle) and [mise.toml](mise.toml).
+- [Guides by topic](docs/README.md) and the [changelog](CHANGELOG.md)
+- [Soundloom](https://github.com/OneNoted/blood-soundloom) turns scores written as text into audio, and [Optic](https://github.com/OneNoted/blood-optic) edits photos in the browser.
+- Groove is one of [24 projects in Blood](https://github.com/OneNoted/blood-transfusions-boogaloo).

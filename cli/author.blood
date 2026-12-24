@@ -115,7 +115,7 @@ fn cues(args: Cues, source: tape.Source, header: meta.Header, data: [u8]) needs 
         let parts = header.parts(data)
         if args.load is .Some(cue_path) {
             let text = read_json(cue_path)?
-            let sheet = if text.trim_view().starts_with("{") { sound.decode<cue.Sheet>(text, cue_path)? } else { cue.Sheet.parse(text, source.format, source.total)? }
+            let sheet = if text.trim_view().starts_with("{") { cue.Sheet.from_json(text, cue_path)? } else { cue.Sheet.parse(text, source.format, source.total)? }
             let _ = sheet.pieces(source.format, source.total, .Next)?
             meta.replace_part(mut parts, sheet.write()?)
         } else {

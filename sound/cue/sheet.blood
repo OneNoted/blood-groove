@@ -34,6 +34,19 @@ pub struct Sheet {
     pub tracks: Vec<Track> = []
 }
 
+fn filled(code: Option<str>) -> Option<str> { if code is .Some(text) && !text.is_empty() { .Some(text.clone()) } else { .None } }
+
+pub fn Sheet.drop_empty_codes(mut sheet: Sheet) {
+    sheet.catalog = filled(sheet.catalog)
+    for track in mut sheet.tracks { track.isrc = filled(track.isrc) }
+}
+
+pub fn Sheet.from_json(text: str, what: str) -> Sheet fails { sound.Fault } {
+    let sheet = sound.decode<Sheet>(text, what)?
+    sheet.drop_empty_codes()
+    sheet
+}
+
 pub fn Track.lead_out(cd: bool, offset: u64) -> Track { Track { number: if cd { CD_LEAD_OUT } else { LEAD_OUT }, offset } }
 
 pub fn check_catalog(catalog: str, cd: bool) fails { sound.Fault } {

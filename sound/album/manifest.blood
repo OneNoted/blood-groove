@@ -95,5 +95,6 @@ pub fn parse_credits(text: str) -> Vec<Credit> fails { sound.Fault } {
 pub fn stored_credits(tags: meta.Tags, sheet: cue.Sheet) -> Vec<Credit> fails { sound.Fault } {
     let text = tags.only(TRACKS_TAG)? ?? return []
     let list = std.json.decode<TrackList>(text) ?? fail .Refused("the $TRACKS_TAG tag is damaged, name the tracks with --credits")
+    list.cues.drop_empty_codes()
     if list.cues == sheet { list.credits } else { [] }
 }

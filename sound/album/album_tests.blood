@@ -132,6 +132,13 @@ test "split files inherit album tags and take their own credits" {
     assert parse_credits(RECORD)?[1].artists == ["Kim"]
 }
 
+test "albums of earlier versions keep their credits" {
+    let sheet = cue.Sheet { tracks: [cue.Track { number: 1, offset: 0, indices: [cue.Index { number: 1, offset: 0 }] }, cue.Track { number: 255, offset: 900 }] }
+    let stored = r#"{"cues":{"catalog":"","lead_in":0,"cd":false,"tracks":[{"number":1,"offset":0,"isrc":"","data":false,"pre":false,"indices":[{"number":1,"offset":0}]},{"number":255,"offset":900,"isrc":"","data":false,"pre":false,"indices":[]}]},"credits":[{"number":1,"title":"Coltsfoot","artists":[]}]}"#
+    let credits = stored_credits(meta.Tags { fields: [meta.Tag { name: TRACKS_TAG, value: stored }] }, sheet)?
+    assert credits.len() == 1 && credits[0].title == "Coltsfoot"
+}
+
 test "credits must match a track once, data tracks cannot be split" {
     let found = pieces(.Previous)?
     found[1].number = 123

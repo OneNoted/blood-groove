@@ -1,26 +1,39 @@
 # Make an album
 
-Herbarium is a study of pitch and color in three short movements. The first rises from the low reed register. Foxglove turns the same minor third into a waltz, then Sea Holly opens an octave above the first melody. The left instrument stays at concert pitch throughout. Listen to the beats as the right instrument pulls away and comes back.
+Herbarium is an album of three short pieces for a reed and a guide tone. Make the pieces, then look at the plan:
 
-Use a fresh build directory or change the output names. Run from the project root after [building Groove](../README.md).
+```console
+$ groove duet examples/coltsfoot.duet -o coltsfoot.wav
+$ groove duet examples/foxglove.duet -o foxglove.wav
+$ groove duet examples/sea-holly.duet -o sea-holly.wav
+$ groove album examples/herbarium.json coltsfoot.wav foxglove.wav sea-holly.wav
+Track  Start     End  Samples  Output  Title      Recording
+    1      0  128000   128000       0  Coltsfoot  coltsfoot.wav
+    2      0    4000     4000  128000  Foxglove   silence
+    2      0  160000   160000  132000  Foxglove   foxglove.wav
+    3      0    6000     6000  292000  Sea Holly  silence
+    3      0  144000   144000  298000  Sea Holly  sea-holly.wav
 
-```sh
-mkdir -p build
-build/groove duet examples/coltsfoot.duet -o build/coltsfoot.wav
-build/groove duet examples/foxglove.duet -o build/foxglove.wav
-build/groove duet examples/sea-holly.duet -o build/sea-holly.wav
-build/groove encode build/foxglove.wav build/foxglove.flac --seek 16000
-build/groove album examples/herbarium.json build/coltsfoot.wav build/foxglove.flac build/sea-holly.wav
-build/groove album examples/herbarium.json build/coltsfoot.wav build/foxglove.flac build/sea-holly.wav -o build/herbarium-master.flac
-build/groove verify build/herbarium-master.flac
-build/groove study build/herbarium-master.flac build/herbarium-review.html --review --ceiling -1.5 --tracks --map 1 --tune --size 1024 --columns 472
+442000 samples, 16000 Hz, 16 bits, 2 channels
 ```
 
-Open the HTML file and jump between movements with comma and period. The spectrogram and pitch track follow the reed. For a faster preview use only `--tracks` after the destination.
+With `-o` the album is written. It is one FLAC file with a cue sheet, and the names of the tracks are in a tag:
 
-## Write a manifest
+```console
+$ groove album examples/herbarium.json coltsfoot.wav foxglove.wav sea-holly.wav -o herbarium.flac
+442000 samples, 0 frames copied unchanged, 110 coded anew
+$ groove cues herbarium.flac
+Track   Start   Music     End  Samples  Kind   ISRC
+    1       0    5333  128000   128000  audio
+    2  128000  132000  292000   164000  audio
+    3  292000  298000  442000   150000  audio
+```
 
-[Herbarium](../examples/herbarium.json) uses three sources, one per track. You can also build a track from several cuts.
+`groove study herbarium.flac herbarium.html --tracks --review` makes a page where you can listen to every transition and see the loudness of each track.
+
+## The manifest
+
+[herbarium.json](../examples/herbarium.json) has one recording for each track. A track can also be put together from several:
 
 ```json
 {
@@ -46,23 +59,34 @@ Open the HTML file and jump between movements with comma and period. The spectro
 }
 ```
 
-Supply the audio paths after the manifest. The first path is input 1. Without `-o` the command only shows its plan, with `--json` as JSON. Use every supplied input and keep rate, precision and speaker layout identical across inputs. The plan reads recording headers and may scan a source if its duration is unknown. A readable plan does not guarantee every selected audio frame is intact.
+| Field | Meaning |
+| --- | --- |
+| `input` | The number of the recording on the command line, from 1. Every one has to be used. |
+| `start`, `end` | The part to take, all of it if you say nothing. Positions are written as text. |
+| `silence` | Silence before the track |
+| `pickup` | A length at the beginning of the track that belongs to the pause, such as breath or a pickup |
+| `indices` | More marks inside the track, counted from where its music begins |
+| `artists` | For the album, or for one track instead |
+| `catalog`, `isrc`, `pre` | Catalog number of the album, code and pre-emphasis flag of a track |
+| `cd` | `true` for a CD: 44.1 kHz, 16 bits, stereo, and every length a multiple of 588 samples. Groove checks this and doesn't round. |
 
-All positions are strings. Use a sample count, a clock time such as `1:10.25`, or `end` for the end of a clip. Each clip starts at zero and plays to the end of its source unless trimmed. The last sample in the output precedes the requested end by one sample. These are direct joins. Trim at matching quiet points to avoid clicks.
+The recordings need the same sample rate, precision and speakers. Whole frames of FLAC recordings are copied. The parts are put next to each other without a crossfade, so listen to the joints.
 
-Each track has one or more clips. Optional `silence` inserts zeros before the first clip. Optional `pickup` designates a duration of already recorded audio before the music starts. It keeps those samples in the master. Either creates an INDEX 00. INDEX 01 marks the first program sample. Further `indices` are increasing offsets from INDEX 01. The JSON plan includes the full cue sheet, with index offsets measured from the track boundary as in native FLAC. Input number zero in the plan indicates generated silence.
+## Single tracks
 
-## Deliver tracks
-
-```sh
-build/groove cues build/herbarium-master.flac --gaps omit
-build/groove split build/herbarium-master.flac
-build/groove split build/herbarium-master.flac -o build/herbarium --gaps omit
-build/groove compare build/herbarium-02.flac build/foxglove.wav
+```console
+$ groove split herbarium.flac --gaps omit
+Track   Start     End  Samples  Title      File
+    1    5333  128000   122667  Coltsfoot  not written
+    2  132000  292000   160000  Foxglove   not written
+    3  298000  442000   144000  Sea Holly  not written
+$ groove split herbarium.flac --gaps omit -o herbarium
+Track   Start     End  Samples  Title      File
+    1    5333  128000   122667  Coltsfoot  herbarium-01.flac
+    2  132000  292000   160000  Foxglove   herbarium-02.flac
+    3  298000  442000   144000  Sea Holly  herbarium-03.flac
+$ groove compare herbarium-02.flac foxglove.wav
+Equal: 160000 samples in 2 channels
 ```
 
-The default split associates gaps with the next track. Use `--gaps previous` to attach them to the preceding track, or `--gaps omit` to keep only program material. Omitting gaps also removes recorded pickups.
-
-The master stores TITLE, ALBUM and ordered ARTIST fields. An optional track artist list overrides album artists on split. The GROOVE_TRACKS comment carries named credits bound to the exact cue sheet. Use `--credits examples/herbarium.json` on split or study to override them or restore names after removing that comment. A cue sheet alone contains track numbers and positions. Other players may show only numbers.
-
-The manifest accepts `catalog` on the album, and `isrc` and `pre` on a track. The latter records a pre-emphasis flag without processing audio. The default sample-based sheet allows up to 254 tracks. Set `"cd": true` only with 44.1 kHz stereo 16-bit audio. Track and index boundaries and the final length must be multiples of 588 samples. CD mode accepts up to 99 tracks and writes a 150-sector lead-in field. The lead-in adds no PCM. No edits are rounded to sectors. These checks cover cue layout only.
+`--gaps next` keeps the pause with the track after it, which is the default, `--gaps previous` with the one before, and `--gaps omit` leaves the pauses out, also the recorded ones. If a file has only a cue sheet and no names, give them with `--credits`, as an album manifest or as [a list](../examples/foxglove.json).

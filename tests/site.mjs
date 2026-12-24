@@ -122,7 +122,8 @@ const cases = {
     ensure(run("cut", join(root, "citrus.flac"), "hook.flac", "0:02", "0:06").status === 0, "the program cuts")
     ensure(readFileSync(saved).equals(readFileSync(join(work, "hook.flac"))), "page and program write the same file")
     const wave = await save("#saveWav", "Citrus FM 0.02.000-0.06.000.wav")
-    ensure(run("compare", wave, "hook.flac").said.startsWith("Equal: 96000"), "the WAV holds the same samples")
+    ensure(run("decode", join(root, "citrus.flac"), "hook.wav", "--range", "0:02", "0:06").status === 0, "the program decodes")
+    ensure(readFileSync(wave).equals(readFileSync(join(work, "hook.wav"))), "page and program write the same WAV")
   },
   async "zooming draws the passage and comes back"() {
     await click("#zoom")

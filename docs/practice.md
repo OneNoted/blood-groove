@@ -1,6 +1,49 @@
-# Practice scores
+# Practice with a score
 
-Save this as `build/pair.duet`. Both notes last one beat with half a beat of rest between them.
+Cairn is an exercise for six strings. Its left channel is a guide in perfect tune, and the right one is a player who isn't. [Open its page](https://onenoted.github.io/blood-groove/practice/) and compare the first two notes. Both beat against the guide about once a second, but the E is flat and the A is sharp. Your ear hears the distance, and the sign tells you which way to turn the peg.
+
+This makes the same page:
+
+```console
+$ groove duet examples/cairn.duet -o cairn.wav --voice wire
+$ groove study cairn.wav cairn.html --title Cairn --score examples/cairn.duet --map 1 --tune --columns 252
+$ groove coach examples/cairn.duet cairn.wav | head -8
+13 of 25 notes centered within 12 cents, 25 measured
+
+Line  Note   Start     End   Cents  Span  Verdict
+   3  E2         0    9167  -23.01  0.10  flat
+   5  A2     10000   19167   17.04  0.02  sharp
+   7  D3     20000   29167   -6.96  0.02  centered
+   9  G3     30000   39167   20.99  0.08  sharp
+  11  B3     40000   49167  -12.99  0.04  flat
+```
+
+In the page, choose a note to hear it alone and press L to repeat it. Green notes are within the tolerance, and orange ones are off or couldn't be measured.
+
+## Your own take
+
+Play the exercise from beginning to end, with its rests and at its tempo, and record it alone. Then give the recording to `coach`:
+
+```sh
+groove coach examples/cairn.duet take.flac --start 0:02 --tolerance 10
+```
+
+`--start` is where the score begins, for example after two seconds of counting in. The tolerance is in cents, hundredths of a semitone. Of a recording with several channels Groove takes the last, or the one you name with `--channel`.
+
+Groove listens at a quarter, a half and three quarters of every note.
+
+| Verdict | Meaning |
+| --- | --- |
+| `centered`, `flat`, `sharp` | The middle one of the readings, against the tolerance |
+| `unstable` | The readings lie a semitone or more apart |
+| `unclear` | Fewer than two of them had a clear pitch |
+| `short` | The note is too short to measure |
+
+It follows the clock and not the player, and it hears one voice, not an accompaniment.
+
+`--partials` adds the strength of the first eight harmonics, which is where a wire string and a nylon one differ.
+
+## Write a score
 
 ```text
 duet 120 440
@@ -9,57 +52,13 @@ _ 12
 A4 24 15 6
 ```
 
-```sh
-build/groove duet build/pair.duet
-build/groove duet build/pair.duet -o build/pair.wav
-build/groove coach build/pair.duet build/pair.wav
-build/groove pitch build/pair.wav --channel 1
-```
-
-The first note begins at sample 0. The next one begins at 12000. The guide plays at concert pitch throughout. Only the performance follows the offsets and vibrato. Each note starts and ends at zero. The exported file is 16 kHz stereo with 16-bit integer samples.
-
-## Notation
-
-The first nonblank line contains `duet`, a tempo of 40 to 200 quarter notes per minute and an A4 reference of 390 to 500 Hz. Each following line describes one note or one rest. Separate fields with spaces or tabs. Blank lines have no effect.
+The first line has the tempo in quarter notes per minute, 40 to 200, and the pitch of A4, 390 to 500 Hz. Every other line is a note or a rest.
 
 | Field | Values |
 | --- | --- |
-| Pitch | Uppercase A through G, optional # or b and a single octave digit. The sounding range is C2 through C6. |
-| Duration | 1 through 384 ticks. A quarter note lasts 24 ticks. |
-| Offset | Optional signed whole cents from −100 through 100. Defaults to zero. |
-| Vibrato | Optional depth from 0 through 60 cents. Include the offset before this value. Vibrato develops after 85 milliseconds. |
+| Pitch | `C2` to `C6`, with `#` or `b`, or `_` for a rest |
+| Length | 1 to 384, where a quarter note is 24 |
+| Offset | How far the player is off, −100 to 100 cents. The guide never is. |
+| Vibrato | Its depth, 0 to 60 cents |
 
-Use an underscore followed by a duration for silence. Exercises can contain up to 128 notes and two minutes of audio. The file must fit in 64 KiB of UTF-8. [Foxglove](../examples/foxglove.duet) is a longer example.
-
-## Comparing a take
-
-```sh
-build/groove coach build/pair.duet take.flac --start 0:01 --channel 0 --tolerance 10 --json
-```
-
-Use a solo recording and include the full exercise, including written rests. The start position anchors the first tick of the score. It may be a sample number or a clock position. By default coach reads the only channel of a mono take or the second channel of a multichannel take.
-
-At each of three checkpoints Groove examines up to half the note length, capped by the default pitch window at that sample rate. Notes shorter than 128 samples appear as `short`. Fewer than two voiced windows give `unclear`. A full semitone or more between the lowest and highest estimates gives `unstable`. Otherwise the median signed deviation determines whether the note is centered, flat or sharp. With two estimates, the median is their mean in cents. Tolerance accepts whole cents from 1 through 100.
-
-The intended offsets never move the guide. Silence and uncertain pitch are separate from mistuning. Review rejected checkpoints in JSON and use their absolute sample ranges with `cut`, `spectrum` or `study`.
-
-## Practice with a wire string
-
-[Cairn](../examples/cairn.duet) takes fifteen seconds. It starts with six open strings at 96 beats per minute. Compare the first two strings. Both produce a beat close to 1.09 Hz against their guides, yet the low E is flat and A is sharp. A beat alone tells you the distance between two frequencies. The sign of the measured cents tells you which way to tune.
-
-```sh
-build/groove duet examples/cairn.duet -o build/cairn.wav --voice wire
-build/groove encode build/cairn.wav build/cairn.flac --seek 16000 --tag TITLE=Cairn
-build/groove coach examples/cairn.duet build/cairn.flac --partials
-build/groove study build/cairn.flac build/cairn.html --score examples/cairn.duet --map 1 --tune --columns 252
-```
-
-Play the take on its own and compare it with the other channel. A green score button indicates a centered note at the selected tolerance. Amber buttons include uncertain and missed readings. Click a button to select the entire scored note, then use Loop take. The spectrum over the source follows channel 1 even while you audition another channel.
-
-The default voice is reed. Use `--voice wire` or `--voice nylon` for two different plucks. These model vibrating strings and a resonant body. They are synthesized performances. For a live solo, add `--score FILE.duet` to an export. Use `--count-in 0:02` to skip two seconds after the selected range begins. By default the last monitored channel is the take. Use `--take N` to choose another source channel in the pair. A mono study also works.
-
-### Read the partials
-
-The first partial H1 is the played fundamental from the central probe. H2 is twice that frequency. Groove evaluates up to eight such frequencies with a Hann window centered on the note. The strongest component is 0 dB in this relative display. The source spectrum uses dBFS. The JSON profile also includes absolute peak amplitudes, the exact sample interval and the dominant harmonic number.
-
-A profile needs a stable assessment, a voiced middle window, at least four complete cycles and enough room below Nyquist. A blank value can mean that the signal was too short, a component was unresolved or it fell at least 120 dB below the strongest. The method samples harmonic frequencies directly. It does not search for inharmonic partials or identify individual notes in a chord.
+A score has up to 128 notes and two minutes. `groove duet score.duet` prints it as a table, and `-o` renders it, with `--voice reed`, `wire` or `nylon` for the player. [Foxglove](../examples/foxglove.duet) is an example with rests and vibrato.

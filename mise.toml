@@ -31,6 +31,11 @@ run = [
 description = "Use the website in Chromium (needs Bun, and CHROME if the browser has another path)"
 run = "bun tests/site.mjs"
 
+[tasks.guides]
+description = "Run every command in README.md and docs/ and compare what it prints (needs Bun)"
+depends = ["build"]
+run = "bun tests/guides.mjs"
+
 [tasks.oracle]
 description = "Compare with flac, metaflac and FFmpeg, and use the pages in Chromium (needs Python, and CHROME if the browser has another name)"
 depends = ["build"]

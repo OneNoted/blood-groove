@@ -1,41 +1,53 @@
-# Rearrange Citrus FM
+# Rearrange a recording
 
-The composition lasts sixteen seconds. [Turning Glass](../examples/turning.json) keeps twelve, including a reversed answer to the opening phrase and an echo halfway through. The JSON file stores decisions. You need the original audio to change the mix.
+[Turning Glass](../examples/turning.json) makes twelve seconds out of the sixteen of the demo song, with a phrase that answers backwards. You can [open it in the studio](https://onenoted.github.io/blood-groove/studio/) right away, or make the page yourself:
 
-From the repository root, [build Groove](../README.md) and render the demo if you have not already done so.
-
-```sh
-mkdir -p build
-build/groove demo build/citrus.wav
-build/groove editor build/citrus.wav build/studio.html --edit examples/turning.json --title "Citrus FM"
+```console
+$ groove demo song.wav
+$ groove editor song.wav studio.html --edit examples/turning.json --title "Citrus FM"
 ```
 
-Open the HTML file directly in a modern browser with WebAssembly enabled. All editing takes place in memory. Treat the HTML as a copy of the selected audio when sharing it.
+Open `studio.html` in a browser. It is one file with the recording inside, works without a network and sends nothing. Whoever gets the file gets the recording too.
 
-## Try three edits
+## Three things to try
 
-1. Play the mix. In the lower waveform, amber marks the selected clip. Shaded bands indicate dissolves. Click the second clip button and listen again. Toggle Reverse and notice how the source counter changes direction. Choose Undo to restore the earlier version.
-2. Enter 120000 in **At**. Split the third clip here. The incoming fade has finished, so the two new parts can play independently without a change at the seam. Reduce Gain on the second half to 700, then audition the mix. To remove an interior passage, split at each edge, select the middle clip and choose Remove.
-3. On the top deck, set In to 192000 and Out to 216000. Press Space to audition the selection. Quiet edges can move each boundary by up to three milliseconds to a sample with lower combined energy in the listening channels. Listen again. Add this material with Append or replace the active clip. Use a short overlap to soften the join.
+1. Press **Play mix**. In the lower waveform the chosen clip is orange, and the shaded stripes are crossfades. Choose clip 02 and listen again: it plays backwards. Press **Reverse** to turn it around and **Undo** to go back.
+2. Write 120000 into **At** and press **Split**. The third clip becomes two, and nothing sounds different until you change one of them. Set the **Gain** of the second half to 700. To take something out of the middle, split at both edges, choose the part between and press **Remove**.
+3. Drag over the upper waveform to choose a new passage and press the space bar to hear it. **Quiet edges** moves both ends by up to three milliseconds to where the sound is weakest. Then **Append** it, or **Replace** the chosen clip.
 
-The top transport plays the original selection, even when the selected clip plays backwards in the mix. Its waveform, spectral map, rehearsal results and review meters all refer to the source. Use Play mix for the arrangement. Use Left and Right on the mix waveform to move 100 milliseconds or hold Shift to step by a sample. At the end of playback, seek to the desired position to resume.
+The upper player always plays the original, the lower one the mix. The arrow keys move by a tenth of a second, and by one sample with Shift.
 
-## Save and resume
+## Save the list and render it
 
-**Save list** downloads a JSON file. Keep it with the original recording. **Open list** replaces the current decisions after validation. If the study has a different time range, export a fresh page with the saved list. The file selects the required region, so omit `--range`.
+**Save list** downloads your decisions as a JSON file. The page keeps 64 steps to undo, but forgets everything when you close it. The program renders the same list from the original, with every channel and at full precision:
 
-```sh
-build/groove editor build/citrus.wav build/revision.html --edit montage.json --title "Citrus FM"
-build/groove montage build/citrus.wav montage.json
-build/groove montage build/citrus.wav montage.json -o build/master.flac
-build/groove verify build/master.flac
-build/groove study build/master.flac build/review.html --review
-build/groove montage build/master.flac > build/restored.json
+```console
+$ groove montage song.wav examples/turning.json
+Clip   Start     End  Direction  Gain  Fade in  Fade out  Overlap  Output
+   1       0   48000  forward     900      480         0        0       0
+   2  144000  198000  reverse     720        0         0     6000   42000
+   3  186000  240000  forward    1000        0         0     6000   90000
+   4  236000  264000  forward     950        0         0     4000  140000
+   5  236000  264000  reverse     870        0         0     4000  164000
+   6  282000  384000  forward    1000        0      2400     6000  186000
+
+Turning Glass: 288000 samples, 24000 Hz, 16 bits, 2 channels
+$ groove montage song.wav examples/turning.json -o turning.flac
+Clip   Start     End  Direction  Gain  Fade in  Fade out  Overlap  Output
+   1       0   48000  forward     900      480         0        0       0
+   2  144000  198000  reverse     720        0         0     6000   42000
+   3  186000  240000  forward    1000        0         0     6000   90000
+   4  236000  264000  forward     950        0         0     4000  140000
+   5  236000  264000  reverse     870        0         0     4000  164000
+   6  282000  384000  forward    1000        0      2400     6000  186000
+
+Turning Glass: 288000 samples, 24000 Hz, 16 bits, 2 channels
+$ groove montage turning.flac > again.json
 ```
 
-Preview WAV uses the monitored 16-bit listening channels. The native renderer uses every channel at the original bit depth. Higher-resolution inputs can produce different rounding in a preview. Neither download includes your original recording. Closing the page clears its current edits and up to 64 undo steps.
+The last command gets the list back out of the finished file. **Preview WAV** in the page gives you the 16-bit mix of the two channels you hear.
 
-## Understand a list
+## Write a list by hand
 
 ```json
 {
@@ -51,18 +63,19 @@ Preview WAV uses the monitored 16-bit listening channels. The native renderer us
 }
 ```
 
-Source positions are absolute and zero-based, with exclusive ends. Rate and total duration must match. A list has no recording path or fingerprint, so use care when two sources match those properties. The title must be a nonempty single line up to 240 UTF-8 bytes.
+| Field | Meaning |
+| --- | --- |
+| `rate`, `samples` | Have to match the recording. There is nothing else that ties a list to it, so keep them together. |
+| `region` | The part of the recording that the studio page contains |
+| `start`, `end` | Samples of the recording, also for clips that play backwards |
+| `gain` | From 0 to 1000, which is the original level and the default |
+| `fade_in`, `fade_out` | Lengths in samples, in the order you hear them |
+| `join` | How many samples overlap with the clip before |
 
-Each clip plays once. The second clip above starts at output sample 46800 and plays original samples 47999 down to 24000. Its first 1200 samples crossfade with the end of the opening clip. The result lasts 70800 samples. The gain scale runs from 0 to 1000, defaulting to unity. Fades apply in playback order. Overlaps always belong to the incoming clip and cannot extend into an earlier overlap. See [mixing rules](releases/v0.25.0.md) for precise endpoints.
+In a crossfade the two clips always add up to one: over three samples the new clip has a quarter, a half and three quarters of the sum. No more than two clips can sound at once. Samples are rounded once, after gain, fades and crossfade, and halves go away from zero. The browser and the program use the same code for this.
 
-A slice, `montage SOURCE EDIT --slice START END`, uses output positions and returns another list. Both trim and split reject boundaries inside a fade or overlap to keep surviving samples unchanged. Use a straight cut on a rendered master to extract such a region.
-
-## Rounding
-
-For integer rendering, Groove multiplies the signed sample by its thousandths gain and exact linear fade ratio. Overlapping values combine with complementary weights before rounding once to the nearest integer. Exact half samples round away from zero. For example, 750 at a gain of 18 produces 14. The same calculation runs in the browser at preview depth.
-
-The intermediate products fit in 64 bits because each clip spans at most four million samples, and the largest signed magnitude is 2³¹. The mixer separates whole units and remainders before applying the overlap weights. This avoids multiplying two long fade lengths by a sample at full scale. Older floating-point renders can differ by one count at ties.
+`groove montage song.wav list.json --slice 0:01 0:08` prints a new list for that part of the mix. It refuses to cut inside a fade, since that would change the sound.
 
 ## Limits
 
-The editor previews four million interleaved source samples across one or two channels. For longer sources choose a shorter range before you begin. Native montage accepts sixteen million interleaved samples across all source channels. Both allow up to 256 clips and four million output samples per channel. For whole albums, consider `join` or an [album manifest](albums.md).
+A list has up to 256 clips and makes up to four million samples per channel, which is 90 seconds at 44.1 kHz. The part it uses may have sixteen million samples in all channels together, and a studio page four million. For anything longer, use [`join`](cutting.md) or [an album](albums.md).

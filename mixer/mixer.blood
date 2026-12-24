@@ -16,9 +16,15 @@ pub fn place(cuts: [mix.Cut], first: u64, count: u64, mut offsets: [u64]) -> u32
     } catch { misfit => code(misfit) }
 }
 
+fn is_placed(cuts: [mix.Cut], offsets: [u64], first: u64, count: u64) -> bool {
+    let placed = Vec.filled(cuts.len() + 1, 0u64)
+    place(cuts, first, count, mut placed) == 0 && offsets.len() > cuts.len() && placed.view_of() == offsets[..cuts.len() + 1]
+}
+
 pub fn render(cuts: [mix.Cut], offsets: [u64], first: u64, pcm: [i16], channels: u32, mut out: [i16]) -> bool {
-    if !is_layout(pcm, channels) || cuts.is_empty() || offsets.len() <= cuts.len() { return false }
+    if !is_layout(pcm, channels) || cuts.is_empty() { return false }
     let stride = channels.to_u64()
+    if !is_placed(cuts, offsets, first, pcm.len() / stride) { return false }
     if out.len() < offsets[cuts.len()] * stride { return false }
     let previous = cuts[0]
     for clip in 0..cuts.len() {
@@ -37,6 +43,7 @@ pub fn render(cuts: [mix.Cut], offsets: [u64], first: u64, pcm: [i16], channels:
 }
 
 pub fn slice(cuts: [mix.Cut], offsets: [u64], from: u64, to: u64, mut out: [mix.Cut]) -> u32 fails { mix.Issue } {
+    if from > to || !is_placed(cuts, offsets, 0, sound.MAX_SAMPLES) { fail .Outside }
     let count: u64 = 0
     for clip in 0..cuts.len() {
         if cuts[clip].part(offsets[clip], sound.Span { start: from, end: to })? is .Some(cut) {

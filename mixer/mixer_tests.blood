@@ -36,6 +36,9 @@ test "wrong layouts and short buffers are refused before any sample is read" {
     assert !render(cut, [0, 4], 0, pcm, 1, mut short) && !render(cut, [0, 4], 0, pcm, 3, mut short)
     let offsets: Vec<u64> = [0]
     assert place(cut, 0, 4, mut offsets) == NONE
+    let out = Vec.filled(4, 0i16)
+    for wrong in [[1u64, 5], [0, 3]] { assert !render(cut, wrong, 0, pcm, 1, mut out) }
+    assert !render([mix.Cut { start: 0, end: 5 }], [0, 5], 0, pcm, 1, mut out) && !render(cut, [0, 4], 1, pcm, 1, mut out) && render(cut, [0, 4], 0, pcm, 1, mut out)
 }
 
 test "problems come back as a clip number and a sentence" {
@@ -55,6 +58,7 @@ test "a slice returns clips and refuses points inside a fade" {
     let out: Vec<mix.Cut> = [mix.Cut { start: 0, end: 0 }]
     assert slice(cuts, [0, 13], 4, 10, mut out)? == 1 && out[0].start == 20 && out[0].end == 26 && out[0].fade_in == 0
     assert (try slice(cuts, [0, 13], 2, 13, mut out)) is .Err(.InsideFade)
+    assert (try slice(cuts, [5, 13], 4, 10, mut out)) is .Err(.Outside) && (try slice([mix.Cut { start: 9, end: 2 }], [0, 0], 0, 1, mut out)) is .Err(.Outside)
     let none: Vec<mix.Cut> = []
     assert (try slice(cuts, [0, 13], 0, 13, mut none)) is .Err(.TooLong)
 }

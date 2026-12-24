@@ -193,21 +193,25 @@ fn split(args: Split, source: tape.Source, header: meta.Header, data: [u8]) need
     let sheet = cue.Sheet.find(header, data)?
     let credits = read_credits(args.credits)? ?? album.stored_credits(header.tags, sheet)?
     let cuttings = album.cuttings(sheet.pieces(source.format, source.total, args.gaps)?, header.tags, credits)?
-    let rows = [SplitRow { cutting: cutting.clone() } for cutting in cuttings]
+    let files: Vec<Written> = []
     if args.output is .Some(prefix) {
-        for row in mut rows { row.file = .Some("$prefix${row.cutting.suffix}") }
-        for row in rows { tape.check_new(row.file.clone() ?? "")? }
-        let done: Vec<str> = []
-        errdefer { for i in 0..done.len() { tape.remove_quiet(std.path.OsPath.from_str(done[i])) } }
-        for i in 0..rows.len() {
-            let path = rows[i].file.clone() ?? break
-            let outcome = tape.create(path) { file => album.render_cutting(source, data, cuttings[i], file)? }?
-            rows[i].reused = .Some(outcome.reused)
-            rows[i].rebuilt = .Some(outcome.rebuilt)
-            done.push(path)
+        let paths = ["$prefix${cutting.suffix}" for cutting in cuttings]
+        for path in paths { tape.check_new(path)? }
+        errdefer { for i in 0..files.len() { tape.remove_quiet(std.path.OsPath.from_str(files[i].path)) } }
+        for i in 0..cuttings.len() {
+            let outcome = tape.create(paths[i]) { file => album.render_cutting(source, data, cuttings[i], file)? }?
+            files.push(Written { path: paths[i].clone(), reused: outcome.reused, rebuilt: outcome.rebuilt })
         }
     }
+    let rows = [SplitRow { cutting: cuttings[i].clone(), written: files.get_cloned(i) } for i in 0..cuttings.len()]
     if args.json { say_json(rows)? } else { say(split_text(rows))? }
+}
+
+@derive(std.Json)
+struct Written {
+    path: str
+    reused: u64
+    rebuilt: u64
 }
 
 @derive(std.Json)
@@ -215,22 +219,18 @@ struct SplitRow {
     @std.Json(flatten: true)
     cutting: album.Cutting
     @std.Json(omit_empty: true)
-    file: Option<str> = .None
-    @std.Json(omit_empty: true)
-    reused: Option<u64> = .None
-    @std.Json(omit_empty: true)
-    rebuilt: Option<u64> = .None
+    written: Option<Written>
 }
 
 fn split_text(rows: [SplitRow]) -> str {
     let names: Vec<str> = ["Track", "Start", "End", "Samples", "Title"]
-    if rows.any({ row => row.file.is_some() }) { names.append_move(["Copied", "Coded", "File"]) }
+    if rows.any({ row => row.written.is_some() }) { names.append_move(["Copied", "Coded", "File"]) }
     let table = Table.of(names)
     for row in rows {
         let cutting = row.cutting
         let title = meta.Tags { fields: cutting.tags.clone() }.first("TITLE") ?? ""
         let cells: Vec<str> = ["${cutting.number}", "${cutting.range.start}", "${cutting.range.end}", "${cutting.range.len()}", meta.printable(title)]
-        if row.file is .Some(path) { cells.append_move(["${row.reused ?? 0}", "${row.rebuilt ?? 0}", path.clone()]) }
+        if row.written is .Some(file) { cells.append_move(["${file.reused}", "${file.rebuilt}", file.path.clone()]) }
         table.row(cells)
     }
     table.text()

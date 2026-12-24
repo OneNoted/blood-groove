@@ -137,6 +137,46 @@ test "a session from the song to a mix" {
     }
 }
 
+test "what a command prints as JSON can be given back to it" {
+    provide { std.sys.MemFs } {
+        told("demo song.wav --bars 1")
+        told("encode song.wav song.flac --tag TITLE=One --tag ARTIST=Two")
+        put("tags.json", told("tags song.flac --json").replace("One", "Three"))?
+        assert told("tags song.flac --load tags.json").starts_with("TITLE=Three\nARTIST=Two\n")
+        put("sheet.json", r#"{"lead_in":0,"cd":false,"tracks":[{"number":1,"offset":0,"isrc":"ABCDE1234567","indices":[{"number":1,"offset":0}]},{"number":7,"offset":30000,"indices":[{"number":1,"offset":0}]},{"number":255,"offset":48000}]}"#)?
+        told("cues song.flac --load sheet.json -o tracks.flac")
+        put("again.json", told("cues tracks.flac --json"))?
+        put("again.cue", told("cues tracks.flac --text"))?
+        for form in ["json", "cue"] {
+            told("cues song.flac --load again.$form -o $form.flac")
+            assert told("cues $form.flac --json") == told("cues tracks.flac --json") && told("cues $form.flac").contains("ABCDE1234567")
+        }
+        assert told("cues tracks.flac --drop").contains("Then") && refused("cues song.flac --drop", "has no cue sheet")
+        told("cues tracks.flac --drop -o plain.flac")
+        assert refused("cues plain.flac", "has no cue sheet") && ask(words_of("compare song.wav plain.flac")).status == 0
+        assert told("split tracks.flac --json").contains(r#""number":7,"suffix":"-07.flac""#) && told("split tracks.flac -o part --json").contains(r#""written":{"path":"part-07.flac""#)
+        assert refused("split tracks.flac -o part", "part-01.flac already exists")
+    }
+}
+
+test "pictures come in, go out and leave the samples alone" {
+    let cover = provide { std.sys.SystemFs } { std.sys.Fs.read("site/touch.png")? }
+    provide { std.sys.MemFs } {
+        std.sys.Fs.write_atomic("cover.png", cover)?
+        told("demo song.wav --bars 1")
+        told("encode song.wav song.flac")
+        assert told("art song.flac --front cover.png").contains("Front cover  image/png") && told("art song.flac") == "The recording has no pictures.\n"
+        told("art song.flac --front cover.png -o one.flac")
+        told("art one.flac --add 4 cover.png --description Back -o two.flac")
+        assert told("art two.flac").contains("Back cover   image/png") && refused("art two.flac --extract 2 -o x.png", "the last one is 1")
+        told("art two.flac --extract 1 -o back.png")
+        assert std.sys.Fs.read("back.png")? == cover
+        assert told("art two.flac --drop all").starts_with("The recording has no pictures.\n")
+        told("art two.flac --drop 0 -o three.flac")
+        assert told("art three.flac").contains("Back") && ask(words_of("compare three.flac song.wav")).status == 0
+    }
+}
+
 test "a page holds only the panels that were asked for" {
     provide { std.sys.MemFs } {
         told("demo song.wav --bars 1")

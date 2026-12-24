@@ -2,7 +2,7 @@ namespace album
 
 const PADDING: u64 = 4096
 
-@derive(std.Json)
+@derive(Copy, std.Json)
 pub struct Piece {
     pub track: u64
     pub input: Option<u64>

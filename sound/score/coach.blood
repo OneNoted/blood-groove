@@ -30,6 +30,7 @@ pub struct Coaching {
     pub results: Vec<Assessment>
 }
 
+@derive(Copy)
 pub struct Options {
     pub channel: u64
     pub tolerance: u64

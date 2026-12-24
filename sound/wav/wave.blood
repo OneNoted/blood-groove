@@ -7,6 +7,7 @@ const GUID_TAIL: [u8; 14] = [0, 0, 0, 0, 16, 0, 128, 0, 0, 170, 0, 56, 155, 113]
 const UNKNOWN_SIZE: u64 = 0xffff_ffff
 const LARGEST_FILE: u64 = 0xffff_ffff
 
+@derive(Copy)
 pub struct Wave {
     pub format: sound.Format
     pub container: u64

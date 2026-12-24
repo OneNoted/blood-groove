@@ -26,7 +26,7 @@ pub fn ProgrammeMeter.finish(meter: ProgrammeMeter, timeline: bool) -> Programme
     Programme { levels: meter.loudness.finish(timeline), peaks: meter.peaks.finish() }
 }
 
-@derive(std.Json)
+@derive(Copy, std.Json)
 pub struct Gain {
     pub target_lufs: f64
     pub requested_db: f64

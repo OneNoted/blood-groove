@@ -6,6 +6,7 @@ const WAVEFORM_COLUMNS: u64 = 1440
 const LONGEST_TITLE: u64 = 240
 const LISTENING_BITS: u64 = 16
 
+@derive(Copy)
 pub struct MapOptions {
     pub pick: tone.Pick
     pub size: u64
@@ -51,7 +52,7 @@ pub struct Settings {
     pub map: Option<MapNote>
 }
 
-@derive(std.Json)
+@derive(Copy, std.Json)
 pub struct FrameModel {
     pub model: codec.Model
     pub order: u64

@@ -1,15 +1,5 @@
 namespace groove
 
-@derive(std.Json)
-struct HeaderPlan {
-    input_bytes: u64
-    output_bytes: u64
-    input_audio: u64
-    output_audio: u64
-    input_padding: u64
-    output_padding: u64
-}
-
 fn tags_text(tags: [meta.Tag]) -> str {
     let out = ""
     for tag in tags { out.push("${tag.name}=${meta.printable(tag.value)}\n") }
@@ -105,7 +95,7 @@ fn art_parts(args: Art, header: meta.Header, data: [u8], placed: [meta.Placed]) 
     if args.drop is .Some(which) {
         match which {
             .All => meta.drop_parts(mut parts, .Picture),
-            .One(index) => { let _ = try parts.remove(placed[picture_at(placed, index)?].section) },
+            .One(index) => { let _ = parts.try_remove(placed[picture_at(placed, index)?].section) },
         }
         return parts
     }

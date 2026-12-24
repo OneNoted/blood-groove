@@ -2,7 +2,7 @@ namespace tone
 
 pub const PARTIALS: u64 = 8
 
-@derive(std.Json)
+@derive(Copy, std.Json)
 pub struct Partial {
     pub hz: f64
     pub amplitude: f64

@@ -32,6 +32,7 @@ fn deepest_level(count: u64, order: u64, most: u64) -> u64 {
     level
 }
 
+@derive(Copy)
 struct Tally {
     count: u64
     largest: u32 = 0
@@ -88,8 +89,8 @@ fn Tallies.merge(mut tallies: Tallies) {
     let width = tallies.high + 1 - tallies.low
     let half = tallies.parts.len() / 2
     for i in 0..half {
-        let right = tallies.parts[2 * i + 1].clone()
-        let joined = tallies.parts[2 * i].clone()
+        let right = tallies.parts[2 * i + 1]
+        let joined = tallies.parts[2 * i]
         joined.count += right.count
         joined.total += right.total
         joined.largest |= right.largest

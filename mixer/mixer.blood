@@ -36,12 +36,11 @@ pub fn render(cuts: [mix.Cut], offsets: [u64], first: u64, pcm: [i16], channels:
     true
 }
 
-pub fn slice(cuts: [mix.Cut], offsets: [u64], from: u64, to: u64, mut out: [mix.Cut]) -> u32 {
+pub fn slice(cuts: [mix.Cut], offsets: [u64], from: u64, to: u64, mut out: [mix.Cut]) -> u32 fails { mix.Issue } {
     let count: u64 = 0
     for clip in 0..cuts.len() {
-        let part = try { cuts[clip].part(offsets[clip], sound.Span { start: from, end: to })? } catch { _ => return NONE }
-        if part is .Some(cut) {
-            if count >= out.len() { return NONE }
+        if cuts[clip].part(offsets[clip], sound.Span { start: from, end: to })? is .Some(cut) {
+            if count >= out.len() { fail .TooLong }
             out[count] = cut
             count += 1
         }

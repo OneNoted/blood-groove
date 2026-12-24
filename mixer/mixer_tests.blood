@@ -53,10 +53,10 @@ test "problems come back as a clip number and a sentence" {
 test "a slice returns clips and refuses points inside a fade" {
     let cuts: Vec<mix.Cut> = [mix.Cut { start: 17, end: 30, gain: 815, fade_in: 3, fade_out: 2, reverse: true }]
     let out: Vec<mix.Cut> = [mix.Cut { start: 0, end: 0 }]
-    assert slice(cuts, [0, 13], 4, 10, mut out) == 1 && out[0].start == 20 && out[0].end == 26 && out[0].fade_in == 0
-    assert slice(cuts, [0, 13], 2, 13, mut out) == NONE
+    assert slice(cuts, [0, 13], 4, 10, mut out)? == 1 && out[0].start == 20 && out[0].end == 26 && out[0].fade_in == 0
+    assert (try slice(cuts, [0, 13], 2, 13, mut out)) is .Err(.InsideFade)
     let none: Vec<mix.Cut> = []
-    assert slice(cuts, [0, 13], 0, 13, mut none) == NONE
+    assert (try slice(cuts, [0, 13], 0, 13, mut none)) is .Err(.TooLong)
 }
 
 test "the playhead belongs to the incoming clip" {

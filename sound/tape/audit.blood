@@ -1,12 +1,12 @@
 namespace tape
 
-@derive(std.Json)
+@derive(Copy, std.Json)
 pub struct LayoutUse {
     pub layout: codec.Layout
     pub frames: u64 = 0
 }
 
-@derive(std.Json)
+@derive(Copy, std.Json)
 pub struct ModelUse {
     pub model: codec.Model
     pub planes: u64 = 0

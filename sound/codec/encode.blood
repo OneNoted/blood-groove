@@ -34,15 +34,6 @@ pub struct Plan {
     rice: Rice = Rice { parts: [], wide: false, cost: 0 }
 }
 
-pub fn Plan.model(plan: Plan) -> Model {
-    match plan.choice {
-        .Constant => .Constant,
-        .Verbatim => .Verbatim,
-        .Fixed => .Fixed,
-        .Linear(_) => .Linear,
-    }
-}
-
 pub fn Plan.new(move samples: Vec<i64>, depth: u64, settings: Settings) -> Plan fails { sound.Fault } {
     let used: i64 = 0
     let first = samples[0]
@@ -148,8 +139,6 @@ struct Pair {
     layout: Layout
     planes: Vec<Plan>
 }
-
-fn Pair.cost(pair: Pair) -> u64 { pair.planes.fold(0) { sum, plane => sum + plane.cost } }
 
 fn plan_block(block: sound.Block, format: sound.Format, settings: Settings) -> Pair fails { sound.Fault } {
     let bits = format.bits

@@ -2,9 +2,7 @@ namespace sync
 
 const USUAL: u64 = 8192
 pub const MOST_CHECKS: u64 = 16
-pub const WIDEST_SEARCH: u64 = 16384
 
-@derive(Copy)
 pub struct Options {
     pub left: u64 = 0
     pub right: u64 = 0
@@ -14,7 +12,7 @@ pub struct Options {
     pub shift: Option<i64> = .None
 }
 
-@derive(std.Json)
+@derive(Copy, std.Json)
 pub struct Reading {
     pub window: sound.Span
     pub timing: Estimate

@@ -92,13 +92,14 @@ fn ChannelMeter.finish(meter: ChannelMeter, bits: u64) -> Levels {
     levels
 }
 
-@derive(std.Json)
+@derive(Copy, std.Json)
 pub struct StereoLevels {
     pub correlation: Option<f64>
     pub mid_db: Option<f64>
     pub side_db: Option<f64>
 }
 
+@derive(Copy)
 struct StereoMeter {
     count: f64 = 0.0
     left: f64 = 0.0
@@ -137,7 +138,7 @@ fn StereoMeter.finish(meter: StereoMeter, bits: u64) -> StereoLevels {
     }
 }
 
-@derive(std.Json)
+@derive(Copy, std.Json)
 pub struct Column {
     pub start: u64
     pub end: u64

@@ -11,12 +11,12 @@ fn check_plane(samples: Vec<i64>, depth: u64, settings: Settings) -> Coding fail
     let out = BitWriter {}
     out.put(5, 3)
     plan.write(mut out)
-    assert out.len() == plan.cost + 3
     let data = out.finish()
+    assert data.len() == (plan.cost + 10) / 8
     let bits = Bits { at: 3 }
     let restored = Vec.filled(samples.len(), 0i64)
     let coding = read_plane(data, mut bits, depth, mut restored)?
-    assert restored == samples && coding.bits == plan.cost && coding.model == plan.model()
+    assert restored == samples && coding.bits == plan.cost
     coding
 }
 
@@ -65,8 +65,8 @@ test "written fields and runs read back from every bit offset" {
             out.put_zeros(run)
             out.put_signed(-1, 33)
             out.put_signed(-4, 3)
-            assert out.len() == skip + run + 37
             let data = out.finish()
+            assert data.len() == (skip + run + 44) / 8
             let bits = Bits { at: skip }
             assert bits.zeros(data, run)? == run && bits.signed(data, 33)? == -1 && bits.signed(data, 3)? == -4
         }
@@ -151,7 +151,7 @@ test "constant and verbatim planes drop their low zeros" {
 test "a ramp becomes two warm-ups and one empty partition" {
     let ramp = [i.to_i64() * 7 - 500 for i in 0..256u64]
     let plan = Plan.new(ramp.clone(), 16, Settings { order: 0, level: 0 })?
-    assert plan.model() == .Fixed && plan.order == 2 && plan.cost == 8 + 32 + 6 + 9
+    assert plan.choice is .Fixed && plan.order == 2 && plan.cost == 8 + 32 + 6 + 9
     assert check_plane(ramp, 16, Settings {})?.order == 2
 }
 

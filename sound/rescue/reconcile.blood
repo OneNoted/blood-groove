@@ -1,6 +1,6 @@
 namespace rescue
 
-@derive(std.Json)
+@derive(Copy, std.Json)
 pub struct Conflict {
     pub at: u64
     pub channel: u64

@@ -58,6 +58,6 @@ pub fn Period.find(plan: Fourier, samples: [f64], gate: f64, clarity: f64) -> Pe
         best.clarity = std.f64.max(best.clarity, height)
         if height >= clarity { peaks.push((lag.to_f64() + offset, height)) }
     }
-    for (samples, height) in peaks { if height >= best.clarity - 0.03 { return Period { samples: .Some(samples), clarity: height, level: best.level } } }
+    for (lag, height) in peaks { if height >= best.clarity - 0.03 { return Period { samples: .Some(lag), clarity: height, level: best.level } } }
     best
 }

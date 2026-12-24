@@ -143,9 +143,18 @@ pub fn Tags.revise(mut tags: Tags, revision: Revision) fails { sound.Fault } {
 
 fn Tags.set(mut tags: Tags, wanted: Tag) fails { sound.Fault } {
     check_editable(wanted.name)?
-    let at = tags.fields.find_index({ tag => tag.is(wanted.name) }) ?? tags.fields.len()
-    tags.fields.retain { tag => !tag.is(wanted.name) }
-    let _ = try tags.fields.insert(std.num.min(at, tags.fields.len()), wanted.clone())
+    let fields: Vec<Tag> = []
+    let placed = false
+    for tag in tags.fields {
+        if !tag.is(wanted.name) {
+            fields.push(tag.clone())
+        } else if !placed {
+            fields.push(wanted.clone())
+            placed = true
+        }
+    }
+    if !placed { fields.push(wanted.clone()) }
+    tags.fields = fields
 }
 
 pub fn printable(text: str) -> str {

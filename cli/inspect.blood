@@ -210,9 +210,11 @@ fn reindex(args: Reindex, header: meta.Header, data: [u8]) needs { std.sys.Fs } 
         points.push(meta.SeekPoint { sample: frame.start, offset: frame.at - header.audio, count: frame.header.count })
         due = ((end - 1) / interval + 1) * interval
     }
-    let parts = header.parts(data)
-    meta.drop_parts(mut parts, .SeekTable)
-    if !points.is_empty() { let _ = try parts.insert(1, meta.Part { kind: .SeekTable, body: meta.write_points(points) }) }
+    let parts: Vec<meta.Part> = []
+    for part in header.parts(data) {
+        if part.kind != .SeekTable { parts.push(part.clone()) }
+        if part.kind == .StreamInfo && !points.is_empty() { parts.push(meta.Part { kind: .SeekTable, body: meta.write_points(points) }) }
+    }
     let updated = meta.revise(header, parts, .Keep)?
     tape.create(args.output) { file => write_header(updated, data[header.audio..], file)? }?
 }

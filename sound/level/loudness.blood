@@ -95,7 +95,7 @@ pub struct LoudnessMeter {
     energy: Vec<f64> = []
 }
 
-@derive(std.Json)
+@derive(Copy, std.Json)
 pub struct Integrated {
     pub blocks: u64
     pub audible: u64 = 0
@@ -104,7 +104,7 @@ pub struct Integrated {
     pub lufs: Option<f64> = .None
 }
 
-@derive(std.Json)
+@derive(Copy, std.Json)
 pub struct LoudnessRange {
     pub blocks: u64
     pub retained: u64
@@ -114,7 +114,7 @@ pub struct LoudnessRange {
     pub lu: f64
 }
 
-@derive(std.Json)
+@derive(Copy, std.Json)
 pub struct Moment {
     pub end: u64
     pub momentary: Option<f64>

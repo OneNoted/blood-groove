@@ -157,7 +157,7 @@ fn solo(args: Solo, source: tape.Source, data: [u8]) needs { std.sys.Fs } fails 
     tape.create(args.output) { file => sync.render(inputs, [data], file)? }?
 }
 
-@derive(std.Json)
+@derive(Copy, std.Json)
 struct ChannelDifference {
     changed: u64 = 0
     peak: u64 = 0

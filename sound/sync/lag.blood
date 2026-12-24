@@ -15,7 +15,7 @@ pub struct Lag {
     pub correlation: f64
 }
 
-@derive(std.Json)
+@derive(Copy, std.Json)
 pub struct Estimate {
     pub best: Lag
     pub rival: Option<Lag> = .None

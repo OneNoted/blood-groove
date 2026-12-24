@@ -76,7 +76,7 @@ fn write_wave(source: tape.Source, data: [u8], span: sound.Span, file: std.os.Fd
             out.clear()
         }
     }
-    if digest is .Some(stored) && !std.bytes.eq(stored, md5.digest()) { fail .Refused("the audio does not match its MD5 digest") }
+    if digest is .Some(stored) { if !std.bytes.eq(stored, md5.digest()) { fail .Refused("the audio does not match its MD5 digest") } }
     wav.finish(mut out, format, span.len())
     std.sys.Fs.write_all(file, out)?
 }

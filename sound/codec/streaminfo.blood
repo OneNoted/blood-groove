@@ -6,7 +6,6 @@ pub const MAX_BLOCK: u64 = 65535
 pub const MAX_FRAME: u64 = 16_777_215
 const NO_DIGEST: [u8; 16] = [0; 16]
 
-@derive(Copy)
 pub struct StreamInfo {
     pub format: sound.Format
     pub min_block: u64

@@ -1,5 +1,6 @@
 namespace tape
 
+@derive(Copy)
 pub struct Frames {
     pub at: u64
     pub sample: u64 = 0

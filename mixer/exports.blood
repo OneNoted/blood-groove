@@ -9,7 +9,9 @@ pub fn mixer_render(cuts: [mix.Cut], offsets: [u64], first: u64, pcm: [i16], cha
 }
 
 @export("mixer_slice")
-pub fn mixer_slice(cuts: [mix.Cut], offsets: [u64], from: u64, to: u64, mut out: [mix.Cut]) -> u32 { slice(cuts, offsets, from, to, mut out) }
+pub fn mixer_slice(cuts: [mix.Cut], offsets: [u64], from: u64, to: u64, mut out: [mix.Cut]) -> u32 {
+    if (try slice(cuts, offsets, from, to, mut out)) is .Ok(count) { count } else { NONE }
+}
 
 @export("mixer_clip")
 pub fn mixer_clip(offsets: [u64], sample: u64) -> u32 { clip_at(offsets, sample) }

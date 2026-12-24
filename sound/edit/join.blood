@@ -49,6 +49,7 @@ pub fn copy_span(source: tape.Source, data: [u8], span: sound.Span, mut track: t
     }
 }
 
+@derive(Copy)
 pub struct Outcome {
     pub reused: u64
     pub rebuilt: u64

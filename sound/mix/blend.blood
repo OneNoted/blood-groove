@@ -1,5 +1,6 @@
 namespace mix
 
+@derive(Copy)
 struct Term {
     whole: i64
     part: i64

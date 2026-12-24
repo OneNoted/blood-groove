@@ -81,8 +81,6 @@ pub fn BitWriter.put_zeros(mut out: BitWriter, count: u64) {
     out.put(1, left + 1)
 }
 
-pub fn BitWriter.len(out: BitWriter) -> u64 { out.bytes.len() * 8 + out.count }
-
 pub fn BitWriter.finish(move out: BitWriter) -> std.bytes.Bytes {
     out.put(0, (8 - out.count % 8) % 8)
     while out.count > 0 {

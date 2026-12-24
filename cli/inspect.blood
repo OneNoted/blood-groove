@@ -46,7 +46,13 @@ fn info(args: Look) needs { std.sys.Fs, std.sys.Stdio } fails { sound.Fault, std
     let file = tape.map(args.input)?
     defer tape.unmap(move file)
     let data = file.view_of()
-    if wav.is_wave(data) { wave_info(wav.Wave.read(data)?, args.json)? } else { flac_info(meta.Header.read(data)?, args.json)? }
+    if wav.is_wave(data) {
+        let wave = try { wav.Wave.read(data)? } catch { fault => fail about(args.input, fault) }
+        wave_info(wave, args.json)?
+    } else {
+        let header = try { meta.Header.read(data)? } catch { fault => fail about(args.input, fault) }
+        flac_info(header, args.json)?
+    }
 }
 
 fn wave_info(wave: wav.Wave, json: bool) needs { std.sys.Stdio } fails { std.sys.IoError } {

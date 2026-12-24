@@ -177,3 +177,28 @@ test "files are written whole and never replaced" {
         assert !std.sys.Fs.exists("b.flac")? && std.sys.Fs.list(".")?.len() == 1
     }
 }
+
+test "an audit accounts for every bit of the file" {
+    let data = flac_file(ramp(1000), Recipe { format: stereo()?, total: 1000, block: .Some(256), interval: .Some(300), padding: 40 })?
+    let report = audit(Source.open(data)?, data)?
+    assert report.samples == 1000 && report.frames == 4 && report.shortest_block == 232 && report.longest_block == 256
+    assert report.digest == .Matches && report.seek_points == 4 && !report.numbered_by_sample && report.cue_tracks == 0
+    let storage = report.storage
+    let coded = storage.models.fold(0u64) { sum, use => sum + use.bits }
+    assert storage.metadata_bytes * 8 + storage.framing_bits + storage.padding_bits + coded == data.len() * 8
+    assert storage.models.fold(0u64) { sum, use => sum + use.planes } == 8 && storage.layouts.fold(0u64) { sum, use => sum + use.frames } == 4
+}
+
+test "an audit refuses a wrong digest, a wrong seek point and dirty padding" {
+    let data = flac_file(ramp(1000), Recipe { format: stereo()?, total: 1000, block: .Some(256), interval: .Some(300), padding: 40 })?
+    let header = meta.Header.read(data)?
+    let points = header.find(.SeekTable) ?? fail sound.Fault.Refused("no seek table")
+    let padding = header.find(.Padding) ?? fail sound.Fault.Refused("no padding")
+    for at in [codec.STREAMINFO_BYTES + 7, header.sections[points].at + 15, header.sections[padding].at + 3] {
+        let hurt = data.clone()
+        hurt.set(at, hurt.byte(at) ^ 1)
+        assert (try audit(Source.open(hurt)?, hurt)) is .Err(_)
+    }
+    for at in 26..42u64 { data.set(at, 0) }
+    assert audit(Source.open(data)?, data)?.digest == .NotStored
+}

@@ -47,10 +47,12 @@ fn complain(message: str) -> u8 needs { std.sys.Stdio } {
     2
 }
 
-pub fn main() -> u8 needs { std.sys.Fs, std.sys.Stdio, std.sys.Env } {
-    let command = try { cli.parse<Command>(std.os.args())? } catch { usage => return cli.report(usage) }
+fn answer(words: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio } {
+    let command = try { cli.parse<Command>(words)? } catch { usage => return cli.report(usage) }
     try { run(command)? } catch {
         std.sys.IoError { path, kind } => complain("$path: ${kind.message()}"),
         fault => complain(fault.message()),
     }
 }
+
+pub fn main() -> u8 needs { std.sys.Fs, std.sys.Stdio, std.sys.Env } { answer(std.os.args()) }

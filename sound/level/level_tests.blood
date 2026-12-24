@@ -258,3 +258,15 @@ test "a normalized file hits its target and keeps cue sheet and tags" {
         assert header.seek.points.len() == 2 && header.seek.points[1].sample == 4096
     }
 }
+
+test "the history leaves out what was not measured and keeps absolute positions" {
+    let measured = loudness(tone(32000, 0.6), 8000, [32000], true)?
+    let lines = measured.csv().lines()
+    let bars = measured.history()
+    assert bars.len() == 37 && lines[0] == "rate,moment_start,end,moment_lufs,short_start,short_lufs,retained"
+    assert lines[1].starts_with("8000,17,3217,") && lines[1].ends_with(",,,1")
+    assert bars[25].short.is_none() && bars[26].short == .Some(sound.Span { start: 17, end: 24017 })
+    assert bars[36].short is .Some(span) && lines[37].contains(",${span.start},") && bars[36].moment.end == 32017
+    let silent = loudness(Vec.filled(4000, 0), 8000, [4000], true)?
+    assert silent.csv().lines()[1] == "8000,17,3217,,,,0"
+}

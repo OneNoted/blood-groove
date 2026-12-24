@@ -1,0 +1,117 @@
+namespace page
+
+const TOTAL: u64 = 9000
+
+fn sines(count: u64, volume: f64) -> Vec<i64> { [((i.to_f64() * 0.345).sin() * volume).round().to_i64() for i in 0..count] }
+
+fn album() -> std.bytes.Bytes fails { sound.Fault } {
+    let sheet = cue.Sheet { tracks: [
+        cue.Track { number: 1, offset: 0, indices: [cue.Index { number: 1, offset: 0 }] },
+        cue.Track { number: 2, offset: 4000, indices: [cue.Index { number: 0, offset: 0 }, cue.Index { number: 1, offset: 961 }] },
+        cue.Track { number: 255, offset: TOTAL },
+    ] }
+    let tags = meta.Tags {}
+    tags.add("TITLE", "Evening\nstudy")
+    tags.add("ARTIST", "Private")
+    tags.add(rescue.SILENCE_TAG, r#"[{"start":0,"end":7},{"start":18,"end":23}]"#)
+    tags.add(rescue.RESTORED_TAG, r#"[{"start":9,"end":16}]"#)
+    let block = sound.Block { planes: [sines(TOTAL, 9000.0), sines(TOTAL, 500.0)] }
+    tape.flac_file(block, tape.Recipe { format: tape.stereo()?, total: TOTAL, block: .Some(1024), tags, extra: [sheet.write()?] })?
+}
+
+fn shown(data: [u8], options: Options) -> Study fails { sound.Fault } { study(tape.Source.open(data)?, data, options)? }
+
+fn whole() -> Options { Options { span: sound.Span { start: 0, end: TOTAL } } }
+
+test "a page carries the chosen samples and the frames around them" {
+    let data = album()?
+    let page = shown(data, Options { span: sound.Span { start: 1000, end: 3000 }, pair: .Some((1, 0)) })?
+    assert page.options.title == "Evening study" && page.options.pair == [1, 0] && page.format == "FLAC"
+    assert [frame.start for frame in page.frames] == [0, 1024, 2048] && page.frames[0].models.len() == 2
+    let preview = std.enc.base64_decode_vec(page.preview, .Standard)?
+    let wave = tape.read_all(preview, .None)?
+    let block = tape.read_all(data, .Some(sound.Span { start: 1000, end: 3000 }))?
+    assert wave.planes[0] == block.planes[1] && wave.planes[1] == block.planes[0]
+    assert page.levels.range == page.options.range && page.spectrum.is_none() && page.review.is_none() && page.chapters.is_empty()
+}
+
+test "deep recordings are heard in 16 bits and measured in full" {
+    let format = sound.Format.new(8000, 1, 24, .None)?
+    let data = wav.file(sound.Block { planes: [Vec.filled(256, 128)] }, format)?
+    let options = Options { span: sound.Span { start: 0, end: 256 }, map: .Some(MapOptions { pick: .Channel(0), size: 256, columns: 2, tune: false }) }
+    let page = shown(data, options)?
+    assert tape.read_all(std.enc.base64_decode_vec(page.preview, .Standard)?, .None)?.planes[0].all { value => value == 0 }
+    assert page.levels.channels[0].peak == 128
+    let map = page.spectrum ?? fail sound.Fault.Refused("no map")
+    assert std.enc.base64_decode_vec(map.pixels, .Standard)?[0] == 47
+}
+
+test "a map needs a channel that plays and enough columns to follow a pitch" {
+    let data = album()?
+    let map = MapOptions { pick: .Channel(1), size: 256, columns: 80, tune: true }
+    let page = shown(data, Options { span: sound.Span { start: 0, end: 4000 }, pair: .Some((1, 0)), map: .Some(map) })?
+    assert page.options.map is .Some(note) && note.channel == "1" && note.reference == 440 && note.tune
+    for (pick, size, columns) in [(tone.Pick.Channel(2), 256u64, 80u64), (.Side, 255, 80), (.Mid, 256, 1), (.Mid, 256, 2)] {
+        assert (try shown(data, Options { span: sound.Span { start: 0, end: 4000 }, map: .Some(MapOptions { pick, size, columns, tune: true }) })) is .Err(_)
+    }
+    assert (try shown(data, Options { span: sound.Span { start: 0, end: 4000 }, pair: .Some((1, 1)) })) is .Err(.Refused(_))
+}
+
+test "tracks are clipped to the range and take names from credits" {
+    let data = album()?
+    let credits: Vec<album.Credit> = [album.Credit { number: 2, title: "La luz" }]
+    let asked = ChapterOptions { gaps: .Omit, credits: .Some(credits) }
+    let page = shown(data, Options { span: sound.Span { start: 1000, end: 6000 }, chapters: .Some(asked) })?
+    assert [chapter.start for chapter in page.chapters] == [1000, 4961] && [chapter.end for chapter in page.chapters] == [4000, 6000]
+    assert page.chapters[1].title == "La luz" && page.chapters[1].partial
+    assert !std.json.encode(page).contains("Private")
+    let wave = wav.file(tape.ramp(100), tape.stereo()?)?
+    assert (try shown(wave, Options { span: sound.Span { start: 0, end: 100 }, chapters: .Some(ChapterOptions { gaps: .Next, credits: .None }) })) is .Err(_)
+}
+
+test "a review measures each track and points at repairs" {
+    let data = album()?
+    let options = whole()
+    options.chapters = .Some(ChapterOptions { gaps: .Next, credits: .None })
+    options.ceiling = .Some(-1.25)
+    let review = shown(data, options)?.review ?? fail sound.Fault.Refused("no review")
+    assert review.cues.len() == 2 && review.cues[0].level.is_some() && review.peaks.ceiling == -1.25
+    let repairs = [event.clone() for event in review.events if event.kind == .Silence || event.kind == .Restored]
+    assert [event.at for event in repairs] == [0, 18, 9] && repairs[2].range == sound.Span { start: 0, end: 2016 } && repairs[2].label == "From backup"
+    assert review.events[0].kind == .Moment && review.proposals[0].target == -26.0
+    assert review.csv.starts_with("rate,moment_start")
+    let narrow = Options { span: sound.Span { start: 12, end: 8000 }, ceiling: .Some(-1.0) }
+    let clipped = shown(data, narrow)?.review ?? fail sound.Fault.Refused("no review")
+    let kept = [event.clone() for event in clipped.events if event.kind == .Restored]
+    assert kept.len() == 1 && kept[0].at == 12 && kept[0].detail == "4 samples"
+}
+
+test "a rehearsal judges the player against the score" {
+    let lesson = score.Score.parse("duet 120 432\nA4 18\n_ 6\nG4 24 -22\n")?
+    let rendered = synth.duet(lesson, .Wire)
+    let data = wav.file(rendered, synth.format(synth.DUET_RATE)?)?
+    let asked = RehearsalOptions { score: lesson, count_in: .Sample(0), take: .None, tolerance: 12 }
+    let page = shown(data, Options { span: sound.Span { start: 0, end: rendered.len() }, rehearsal: .Some(asked) })?
+    let rehearsal = page.rehearsal ?? fail sound.Fault.Refused("no rehearsal")
+    assert rehearsal.slot == 1 && rehearsal.bpm == 120 && rehearsal.report.centered == 1 && rehearsal.report.reference == 432
+}
+
+test "only real pictures inside the file become a cover" {
+    let png = meta.sample_png(8, 6, false)
+    let parts: Vec<meta.Part> = [
+        meta.Picture { role: 3, media: "image/jpeg", description: "Private", width: 1, height: 1, depth: 24 }.write(png),
+        meta.Picture { role: 4, media: "-->", description: "", width: 0, height: 0, depth: 0 }.write("cover.png"),
+        meta.Picture { role: 5, media: "image/svg", description: "", width: 0, height: 0, depth: 0 }.write("<svg/>"),
+    ]
+    let data = tape.flac_file(tape.ramp(100), tape.Recipe { format: tape.stereo()?, total: 100, extra: parts })?
+    let span = sound.Span { start: 0, end: 100 }
+    let image = shown(data, Options { span, art: .Some(0) })?.image ?? fail sound.Fault.Refused("no cover")
+    assert image.media == "image/png" && image.width == 32 && image.bytes == std.enc.base64_str(png, .Standard)
+    for index in [1u64, 2, 3] { assert (try shown(data, Options { span, art: .Some(index) })) is .Err(_) }
+}
+
+test "a page has room for four million samples" {
+    let data = album()?
+    let source = tape.Source.open(data)?
+    assert (try study(source, data, Options { span: sound.Span { start: 0, end: 2_000_001 } })) is .Err(.Refused(_))
+}

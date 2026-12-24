@@ -1,0 +1,114 @@
+namespace groove
+
+struct Reply {
+    status: u8
+    out: str
+    err: str
+}
+
+fn ask(line: str) -> Reply needs { std.sys.Fs } {
+    provide { std.sys.Stdio.Capture } {
+        let status = answer([word.clone() for word in line.split(" ")])
+        Reply {
+            status,
+            out: std.text.from_utf8_lossy(std.sys.Stdio.Capture.stdout_bytes()),
+            err: std.text.from_utf8_lossy(std.sys.Stdio.Capture.stderr_bytes()),
+        }
+    }
+}
+
+fn told(line: str) -> str needs { std.sys.Fs, std.test.Asserts } {
+    let reply = ask(line)
+    if reply.status != 0 { std.test.fail_msg("$line: ${reply.status} ${reply.err}") }
+    reply.out
+}
+
+fn refused(line: str, part: str) -> bool needs { std.sys.Fs, std.test.Asserts } {
+    let reply = ask(line)
+    if reply.status == 2 && reply.out.is_empty() && reply.err.contains(part) { return true }
+    std.test.fail_msg("$line: ${reply.status} ${reply.out} ${reply.err}")
+    false
+}
+
+fn put(path: str, text: str) needs { std.sys.Fs } fails { std.sys.IoError } { std.sys.Fs.write_atomic(path, text)? }
+
+test "the version is that of the package" {
+    provide { std.sys.SystemFs } {
+        let manifest = std.sys.Fs.read_text("package.blood")?
+        assert manifest.contains("version: \"${told("--version").trim().replace("groove ", "")}\"")
+    }
+}
+
+test "every command explains itself" {
+    provide { std.sys.MemFs } {
+        let help = told("--help")
+        let commands = [std.text.split_whitespace(line)[0].clone() for line in help.lines() if line.starts_with("  ") && !line.trim().starts_with("-")]
+        assert commands.len() == 33 && commands[0] == "demo"
+        for command in commands { assert told("$command --help").contains("Usage: groove $command") }
+    }
+}
+
+test "wrong words are refused before any file is read" {
+    provide { std.sys.MemFs } {
+        for line in ["paint", "demo", "demo a.wav b.wav", "cut a b 5 0:61", "tags a --pad much", "encode a b --lpc many", "study a b --tune", "art a --drop some", "study a b --take 1"] { assert refused(line, "") }
+    }
+}
+
+test "missing, empty and foreign files are named" {
+    provide { std.sys.MemFs } {
+        put("empty", "")?
+        put("notes.txt", "These are only notes, forty-four bytes or more.")?
+        for command in ["info", "verify", "measure", "tags", "cues", "salvage"] {
+            assert refused("$command nowhere.flac", "nowhere.flac: ") && refused("$command empty", "empty: ") && refused("$command notes.txt", "notes.txt: ")
+        }
+        assert std.sys.Fs.list(".")?.len() == 2
+    }
+}
+
+test "a file name may hold an at sign and a dash" {
+    let whole = cli.parse<Join>(["me@home-1.flac", "a@b.flac@0:01-end", "c@5-", "d@-7"])?.pieces
+    assert whole[0].path == "me@home-1.flac" && whole[1].path == "a@b.flac" && whole[1].from == .Clock { seconds: 1, nanos: 0 }
+    assert whole[2].from == .Sample(5) && whole[2].to == .End && whole[3].from == .Sample(0) && whole[3].to == .Sample(7)
+}
+
+test "a session from the song to a mix" {
+    provide { std.sys.MemFs } {
+        told("demo song.wav --bars 1")
+        told("encode song.wav song.flac --tag ARTIST=Citrus")
+        assert told("info song.flac").contains("FLAC, 48000 samples, 24000 Hz, 16 bits, 2 channels") && told("verify song.flac").contains("MD5")
+        assert told("compare song.wav song.flac").contains("48000")
+        assert told("cut song.flac part.flac 0:00.5 end").contains("frames copied unchanged")
+        assert ask("compare song.flac part.flac").status == 1
+        let plan = told("join song.flac@0-12000 part.flac")
+        assert plan.contains("12000") && !std.sys.Fs.exists("whole.flac")?
+        told("join song.flac@0-12000 part.flac -o whole.flac")
+        assert ask("compare song.wav whole.flac").status == 0
+        assert told("tags whole.flac --set TITLE=Morning").starts_with("ARTIST=Citrus\nTITLE=Morning\n") && told("tags whole.flac") == "ARTIST=Citrus\n"
+        put("mix.json", r#"{"version":1,"title":"Mix","rate":24000,"samples":48000,"region":{"start":0,"end":48000},"cuts":[{"start":0,"end":24000},{"start":0,"end":24000,"join":2400,"reverse":true}]}"#)?
+        assert told("montage song.flac mix.json").contains("Mix: 45600 samples")
+        told("montage song.flac mix.json -o mix.flac")
+        assert told("montage mix.flac").contains(r#""reverse":true"#) && told("decode mix.flac mix.wav --range 0 100") == ""
+        assert refused("decode mix.flac mix.wav", "mix.wav already exists")
+    }
+}
+
+test "a page holds only the panels that were asked for" {
+    provide { std.sys.MemFs } {
+        told("demo song.wav --bars 1")
+        told("study song.wav plain.html --range 0 9000 --title </script>&co")
+        told("editor song.wav full.html --range 0 40000 --review --map mid")
+        let plain = std.sys.Fs.read_text("plain.html")?
+        let full = std.sys.Fs.read_text("full.html")?
+        assert !plain.contains("</script>&co") && plain.contains(r#"\u003c/script\u003e\u0026co"#) && !plain.contains("wasm")
+        assert full.contains("'wasm-unsafe-eval'") && full.contains(MIXER_WASM) && full.contains(REVIEW_HTML) && !full.contains("song.wav")
+        for marker in ["@STYLE@", "@SCRIPT@", "@DATA@", "@TRIM@", "@EDITOR@", "@REVIEW@", "@REHEARSAL@"] { assert !plain.contains(marker) && !full.contains(marker) }
+    }
+}
+
+test "tables align numbers to the right and words to the left" {
+    let table = Table.of(["Name", "Bytes"])
+    table.row(["a", "10"])
+    table.row(["long", "5"])
+    table.row(["b", "–"])
+    assert table.text() == "Name  Bytes\na        10\nlong      5\nb         –\n"
+}

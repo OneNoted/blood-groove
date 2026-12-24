@@ -2,18 +2,18 @@
 
 Herbarium is a study of pitch and color in three short movements. The first rises from the low reed register. Foxglove turns the same minor third into a waltz, then Sea Holly opens an octave above the first melody. The left instrument stays at concert pitch throughout. Listen to the beats as the right instrument pulls away and comes back.
 
-Use a fresh build directory or change the output names. Run from the project root after installing the [toolchain](../README.md).
+Use a fresh build directory or change the output names. Run from the project root after [building Groove](../README.md).
 
 ```sh
 mkdir -p build
-mise run run -- duet examples/coltsfoot.duet build/coltsfoot.wav
-mise run run -- duet examples/foxglove.duet build/foxglove.wav
-mise run run -- duet examples/sea-holly.duet build/sea-holly.wav
-mise run run -- encode build/foxglove.wav build/foxglove.flac --seek 16000
-mise run run -- album-plan examples/herbarium.json build/coltsfoot.wav build/foxglove.flac build/sea-holly.wav
-mise run run -- album examples/herbarium.json build/herbarium-master.flac build/coltsfoot.wav build/foxglove.flac build/sea-holly.wav
-mise run run -- verify build/herbarium-master.flac
-mise run run -- study build/herbarium-master.flac build/herbarium-review.html --review --ceiling -1.5 --tracks --map 1 --tune --size 1024 --columns 472
+build/groove duet examples/coltsfoot.duet -o build/coltsfoot.wav
+build/groove duet examples/foxglove.duet -o build/foxglove.wav
+build/groove duet examples/sea-holly.duet -o build/sea-holly.wav
+build/groove encode build/foxglove.wav build/foxglove.flac --seek 16000
+build/groove album examples/herbarium.json build/coltsfoot.wav build/foxglove.flac build/sea-holly.wav
+build/groove album examples/herbarium.json build/coltsfoot.wav build/foxglove.flac build/sea-holly.wav -o build/herbarium-master.flac
+build/groove verify build/herbarium-master.flac
+build/groove study build/herbarium-master.flac build/herbarium-review.html --review --ceiling -1.5 --tracks --map 1 --tune --size 1024 --columns 472
 ```
 
 Open the HTML file and jump between movements with comma and period. The spectrogram and pitch track follow the reed. For a faster preview use only `--tracks` after the destination.
@@ -46,7 +46,7 @@ Open the HTML file and jump between movements with comma and period. The spectro
 }
 ```
 
-Supply audio paths after the manifest for `album-plan` or after the destination for `album`. The first path is input 1. Both commands accept `--json`. Use every supplied input and keep rate, precision and speaker layout identical across inputs. The plan reads recording headers and may scan a source if its duration is unknown. A readable plan does not guarantee every selected audio frame is intact.
+Supply the audio paths after the manifest. The first path is input 1. Without `-o` the command only shows its plan, with `--json` as JSON. Use every supplied input and keep rate, precision and speaker layout identical across inputs. The plan reads recording headers and may scan a source if its duration is unknown. A readable plan does not guarantee every selected audio frame is intact.
 
 All positions are strings. Use a sample count, a clock time such as `1:10.25`, or `end` for the end of a clip. Each clip starts at zero and plays to the end of its source unless trimmed. The last sample in the output precedes the requested end by one sample. These are direct joins. Trim at matching quiet points to avoid clicks.
 
@@ -55,10 +55,10 @@ Each track has one or more clips. Optional `silence` inserts zeros before the fi
 ## Deliver tracks
 
 ```sh
-mise run run -- cues build/herbarium-master.flac --gaps omit
-mise run run -- split build/herbarium-master.flac build/herbarium --plan
-mise run run -- split build/herbarium-master.flac build/herbarium --gaps omit
-mise run run -- compare build/herbarium-02.flac build/foxglove.wav
+build/groove cues build/herbarium-master.flac --gaps omit
+build/groove split build/herbarium-master.flac
+build/groove split build/herbarium-master.flac -o build/herbarium --gaps omit
+build/groove compare build/herbarium-02.flac build/foxglove.wav
 ```
 
 The default split associates gaps with the next track. Use `--gaps previous` to attach them to the preceding track, or `--gaps omit` to keep only program material. Omitting gaps also removes recorded pickups.

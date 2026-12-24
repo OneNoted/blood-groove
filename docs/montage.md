@@ -2,12 +2,12 @@
 
 The composition lasts sixteen seconds. [Turning Glass](../examples/turning.json) keeps twelve, including a reversed answer to the opening phrase and an echo halfway through. The JSON file stores decisions. You need the original audio to change the mix.
 
-From the repository root, [install the toolchain](../README.md) and render the demo if you have not already done so.
+From the repository root, [build Groove](../README.md) and render the demo if you have not already done so.
 
 ```sh
 mkdir -p build
-mise run run -- demo build/citrus.wav
-mise run editor -- build/citrus.wav build/studio.html --edit examples/turning.json --title "Citrus FM"
+build/groove demo build/citrus.wav
+build/groove editor build/citrus.wav build/studio.html --edit examples/turning.json --title "Citrus FM"
 ```
 
 Open the HTML file directly in a modern browser with WebAssembly enabled. All editing takes place in memory. Treat the HTML as a copy of the selected audio when sharing it.
@@ -22,15 +22,15 @@ The top transport plays the original selection, even when the selected clip play
 
 ## Save and resume
 
-**Save list** downloads a JSON file. Keep it with the original recording. **Open list** replaces the current decisions after validation. If the study has a different time range, export a fresh page with the saved list. Use `--edit` immediately after the HTML path. The file selects the required region, so omit `--range`.
+**Save list** downloads a JSON file. Keep it with the original recording. **Open list** replaces the current decisions after validation. If the study has a different time range, export a fresh page with the saved list. The file selects the required region, so omit `--range`.
 
 ```sh
-mise run editor -- build/citrus.wav build/revision.html --edit montage.json --title "Citrus FM"
-mise run run -- montage-plan build/citrus.wav montage.json
-mise run run -- montage build/citrus.wav montage.json build/master.flac
-mise run run -- verify build/master.flac
-mise run run -- study build/master.flac build/review.html --review
-mise run run -- montage-show build/master.flac > build/restored.json
+build/groove editor build/citrus.wav build/revision.html --edit montage.json --title "Citrus FM"
+build/groove montage build/citrus.wav montage.json
+build/groove montage build/citrus.wav montage.json -o build/master.flac
+build/groove verify build/master.flac
+build/groove study build/master.flac build/review.html --review
+build/groove montage build/master.flac > build/restored.json
 ```
 
 Preview WAV uses the monitored 16-bit listening channels. The native renderer uses every channel at the original bit depth. Higher-resolution inputs can produce different rounding in a preview. Neither download includes your original recording. Closing the page clears its current edits and up to 64 undo steps.
@@ -55,7 +55,7 @@ Source positions are absolute and zero-based, with exclusive ends. Rate and tota
 
 Each clip plays once. The second clip above starts at output sample 46800 and plays original samples 47999 down to 24000. Its first 1200 samples crossfade with the end of the opening clip. The result lasts 70800 samples. The gain scale runs from 0 to 1000, defaulting to unity. Fades apply in playback order. Overlaps always belong to the incoming clip and cannot extend into an earlier overlap. See [mixing rules](releases/v0.25.0.md) for precise endpoints.
 
-A [slice](releases/v0.26.0.md) uses output positions and returns another list. Both trim and split reject boundaries inside a fade or overlap to keep surviving samples unchanged. Use a straight cut on a rendered master to extract such a region.
+A slice, `montage SOURCE EDIT --slice START END`, uses output positions and returns another list. Both trim and split reject boundaries inside a fade or overlap to keep surviving samples unchanged. Use a straight cut on a rendered master to extract such a region.
 
 ## Rounding
 
@@ -65,4 +65,4 @@ The intermediate products fit in 64 bits because each clip spans at most four mi
 
 ## Limits
 
-The editor previews four million interleaved source samples across one or two channels. For longer sources choose a shorter range before you begin. Native montage accepts sixteen million interleaved samples across all source channels. Both allow up to 256 clips and four million output samples per channel. For whole albums, consider [assembly](releases/v0.6.0.md) or an [album manifest](albums.md).
+The editor previews four million interleaved source samples across one or two channels. For longer sources choose a shorter range before you begin. Native montage accepts sixteen million interleaved samples across all source channels. Both allow up to 256 clips and four million output samples per channel. For whole albums, consider `join` or an [album manifest](albums.md).

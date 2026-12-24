@@ -159,7 +159,7 @@ test "a stream of unknown length is counted" {
 
 fn write_block(block: sound.Block, file: std.os.Fd) needs { std.sys.Fs } fails { sound.Fault, std.sys.IoError } {
     let track = Track.new(Recipe { format: stereo()?, total: block.len() })?
-    track.add(block)?
+    track.add(block.clone())?
     track.flush(file)?
     track.close(file)?
 }

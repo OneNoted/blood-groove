@@ -1,0 +1,209 @@
+namespace viewer
+
+@derive(std.Json)
+pub struct Description {
+    pub kind: str
+    pub rate: u64
+    pub channels: u64
+    pub bits: u64
+    pub total: u64
+    pub vendor: str
+    pub tags: Vec<meta.Tag>
+    pub picture: Option<Cover>
+}
+
+@derive(std.Json)
+pub struct Cover {
+    pub at: u64
+    pub size: u64
+    pub media: str
+}
+
+@derive(std.Json)
+pub struct Report {
+    pub samples: u64
+    pub used_bits: u64
+    pub digest: Option<bool>
+    pub loudness: Option<f64>
+    pub levels: level.Measurement
+    pub fault: Option<str>
+}
+
+@derive(Copy)
+struct Place {
+    frames: tape.Frames
+    count: u64
+    size: u64
+}
+
+struct Checks {
+    md5: codec.Md5 = codec.Md5 {}
+    loudness: Option<level.LoudnessMeter>
+    meter: level.Meter
+    used: i64 = 0
+}
+
+fn Checks.new(source: tape.Source) -> Checks {
+    Checks { loudness: (try level.LoudnessMeter.new(source.format, source.whole())).ok(), meter: level.Meter.new(source.format, source.whole(), 0) }
+}
+
+fn Checks.add(mut checks: Checks, block: sound.Block, format: sound.Format) {
+    for plane in block.planes { for value in plane { checks.used |= value } }
+    let pcm = std.bytes.Bytes.new()
+    sound.interleave(mut pcm, block, format.sample_bytes(), 0, 0)
+    checks.md5.add(pcm)
+    checks.meter.add(block)
+    let loudness = checks.loudness.take() ?? return
+    loudness.add(block)
+    checks.loudness = .Some(loudness)
+}
+
+pub struct Recording {
+    source: tape.Source
+    places: Vec<Place> = []
+    checks: Checks
+    reader: tape.Reader
+    pub painter: Painter
+    is_checking: bool = true
+    fault: Option<str> = .None
+}
+
+@derive(Copy, Eq, std.Enum)
+pub enum Progress { Reading, Finished, Damaged }
+
+fn cover(header: meta.Header, data: [u8]) -> Option<Cover> {
+    let placed = header.pictures(data) ?? return .None
+    for found in placed {
+        if found.picture.is_link() { continue }
+        let image = meta.read_image(data[found.at..found.at + found.size]) ?? continue
+        return .Some(Cover { at: found.at, size: found.size, media: image.media })
+    }
+    .None
+}
+
+pub fn describe(source: tape.Source, data: [u8]) -> Description {
+    let format = source.format
+    let about = Description { kind: "WAVE", rate: format.rate, channels: format.channels, bits: format.bits, total: source.total, vendor: "", tags: [], picture: .None }
+    if source.kind is .Flac(header) {
+        about.kind = "FLAC"
+        about.vendor = header.tags.vendor.clone()
+        about.tags = header.tags.fields.clone()
+        about.picture = cover(header, data)
+    }
+    about
+}
+
+pub fn Recording.open(data: [u8], columns: u64, size: u64) -> Recording fails { sound.Fault } {
+    let source = tape.Source.open(data)?
+    let whole = source.whole()
+    Recording { checks: Checks.new(source), reader: source.reader(data, whole), painter: Painter.new(whole, columns, size)?, source }
+}
+
+fn Recording.reader_at(recording: Recording, data: [u8], span: sound.Span) -> tape.Reader {
+    let reader = recording.source.reader(data, span)
+    let after = std.slice.partition_point(recording.places) { place => place.frames.sample <= span.start }
+    if after > 0 { reader.frames = .Some(recording.places[after - 1].frames) }
+    reader
+}
+
+fn Recording.read(mut recording: Recording, data: [u8], most: u64) -> Progress fails { sound.Fault } {
+    let format = recording.source.format
+    let stop = recording.reader.at + most
+    while recording.reader.at < stop {
+        let block = recording.reader.next(recording.source, data)? ?? return .Finished
+        recording.painter.add(mixed(block, format.bits))
+        if !recording.is_checking { continue }
+        recording.checks.add(block, format)
+        if recording.reader.frame is .Some(frame) {
+            recording.places.push(Place { frames: tape.Frames { at: frame.at, sample: frame.start }, count: frame.header.count, size: frame.size })
+        }
+    }
+    if recording.reader.at == recording.reader.span.end { .Finished } else { .Reading }
+}
+
+pub fn Recording.step(mut recording: Recording, data: [u8], most: u64) -> Progress {
+    if recording.fault.is_some() { return .Damaged }
+    try { recording.read(data, most)? } catch { fault => {
+        recording.fault = .Some(fault.message())
+        .Damaged
+    } }
+}
+
+pub fn Recording.look(mut recording: Recording, data: [u8], span: sound.Span, columns: u64, size: u64) fails { sound.Fault } {
+    recording.painter = Painter.new(span, columns, size)?
+    recording.reader = recording.reader_at(data, span)
+    recording.is_checking = false
+}
+
+pub fn Recording.can_look(mut recording: Recording, data: [u8], span: sound.Span, columns: u64, size: u64) -> bool {
+    if span.end > recording.source.total { return false }
+    (try recording.look(data, span, columns, size)).is_ok()
+}
+
+pub fn Recording.report(recording: Recording) -> Report {
+    let format = recording.source.format
+    let checks = recording.checks
+    let samples = if recording.places.len() > 0 { recording.places[recording.places.len() - 1].frames.sample + recording.places[recording.places.len() - 1].count } else { recording.source.total }
+    let digest: Option<bool> = .None
+    if recording.fault.is_none() && recording.source.kind is .Flac(header) && header.info.digest is .Some(wanted) { digest = .Some(std.bytes.eq(wanted, checks.md5.digest())) }
+    let unused = if checks.used == 0 { format.bits } else { std.num.min(checks.used.to_u64().trailing_zeros(), format.bits) }
+    Report {
+        samples,
+        used_bits: format.bits - unused,
+        digest,
+        loudness: if checks.loudness is .Some(meter) { meter.finish(false).integrated.lufs } else { .None },
+        levels: checks.meter.finish(),
+        fault: recording.fault.clone(),
+    }
+}
+
+pub fn Recording.frames(recording: Recording, first: u64, mut out: [u32]) -> u64 {
+    let from = std.num.min(first, recording.places.len())
+    let count = std.num.min(out.len() / 2, recording.places.len() - from)
+    for i in 0..count {
+        let place = recording.places[from + i]
+        out[2 * i] = place.count.to_u32()
+        out[2 * i + 1] = place.size.to_u32()
+    }
+    count
+}
+
+pub fn Recording.listen(recording: Recording, data: [u8], span: sound.Span, mut out: [f32]) -> bool fails { sound.Fault } {
+    let format = recording.source.format
+    if span.start >= span.end || span.end > recording.source.total || out.len() < span.len() * format.channels { return false }
+    let scale = 1.0 / level.full_scale(format.bits)
+    let reader = recording.reader_at(data, span)
+    let at: u64 = 0
+    while reader.next(recording.source, data)? is .Some(block) {
+        for channel in 0..format.channels {
+            let from = channel * span.len() + at
+            for i in 0..block.len() { out[from + i] = (block.planes[channel][i].to_f64() * scale).to_f32() }
+        }
+        at += block.len()
+    }
+    true
+}
+
+@derive(Copy, Eq, std.Enum)
+pub enum Wrapping { Flac, Wave }
+
+pub struct Saved {
+    pub bytes: std.bytes.Bytes
+    pub outcome: edit.Outcome = edit.Outcome { reused: 0, rebuilt: 0 }
+}
+
+pub fn save(source: tape.Source, data: [u8], span: sound.Span, wrapping: Wrapping) -> Saved fails { sound.Fault } {
+    if span.start >= span.end || span.end > source.total { fail .Refused("choose a part inside the recording") }
+    if wrapping == .Wave {
+        let bytes = wav.header(source.format, span.len())?
+        let reader = source.reader(data, span)
+        while reader.next(source, data)? is .Some(block) { wav.push_block(mut bytes, block, source.format) }
+        wav.finish(mut bytes, source.format, span.len())
+        return Saved { bytes }
+    }
+    let track = tape.Track.new(tape.Recipe { format: source.format, total: span.len(), tags: source.tags().without(edit.STALE_TAGS) })?
+    edit.copy_span(source, data, span, mut track) { _ => }?
+    let bytes = track.finish()?
+    bytes.push_bytes(track.bytes)
+    Saved { bytes, outcome: edit.Outcome { reused: track.reused, rebuilt: track.rebuilt } }
+}

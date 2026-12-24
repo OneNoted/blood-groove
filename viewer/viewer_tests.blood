@@ -1,0 +1,135 @@
+namespace viewer
+
+const SIZE: u64 = 256
+
+fn chord(count: u64, bits: u64) -> sound.Block {
+    let top = level.full_scale(bits) * 0.4
+    let low = [(top * (std.f64.TAU * i.to_f64() / 16.0).sin()).round().to_i64() for i in 0..count]
+    let high = [(top * (std.f64.TAU * i.to_f64() / 5.0).sin()).round().to_i64() for i in 0..count]
+    sound.Block { planes: [low, high] }
+}
+
+fn wave_file(block: sound.Block, bits: u64) -> std.bytes.Bytes fails { sound.Fault } {
+    let format = sound.Format.new(48000, block.planes.len(), bits, .None)?
+    let data = wav.header(format, block.len())?
+    wav.push_block(mut data, block, format)
+    wav.finish(mut data, format, block.len())
+    data
+}
+
+fn flac_file(block: sound.Block, bits: u64) -> std.bytes.Bytes fails { sound.Fault } {
+    let data = wave_file(block, bits)?
+    save(tape.Source.open(data)?, data, sound.Span { start: 0, end: block.len() }, .Flac)?.bytes
+}
+
+fn part_of(data: [u8], span: sound.Span) -> sound.Block fails { sound.Fault } {
+    let source = tape.Source.open(data)?
+    let reader = source.reader(data, span)
+    let whole = sound.Block { planes: [] }
+    while reader.next(source, data)? is .Some(block) { whole.append(block) }
+    whole
+}
+
+fn read_through(mut recording: Recording, data: [u8]) -> Progress {
+    let progress = Progress.Reading
+    while progress == .Reading { progress = recording.step(data, 5000) }
+    progress
+}
+
+test "a picture does not depend on how the samples arrive" {
+    let samples = mixed(chord(3000, 16), 16)
+    let span = sound.Span { start: 700, end: 3700 }
+    let whole = Painter.new(span, 40, SIZE)?
+    whole.add(samples)
+    let pieces = Painter.new(span, 40, SIZE)?
+    for from in 0..30u64 { pieces.add(samples.slice(from * 100, from * 100 + 100)) }
+    assert whole.done() == 40 && pieces.shades.view_of() == whole.shades.view_of()
+}
+
+test "a tone is brightest at its frequency" {
+    let painter = Painter.new(sound.Span { start: 0, end: 4096 }, 3, SIZE)?
+    painter.add(mixed(chord(4096, 16), 16))
+    let rows = painter.rows()
+    for column in 0..3u64 {
+        let shades = painter.shades.view_of()[column * rows..(column + 1) * rows]
+        assert shades[16] > shades[13] && shades[16] > shades[19] && shades[16] > 200 && shades[100] < 60
+        assert shades[51] > shades[48] && shades[51] > shades[54]
+    }
+}
+
+test "finished columns are lent in the order they were drawn" {
+    let painter = Painter.new(sound.Span { start: 0, end: 2000 }, 10, SIZE)?
+    painter.add(mixed(chord(2000, 16), 16))
+    let out = Vec.filled(painter.rows() * 4, 0u8)
+    assert painter.write(8, mut out) == 2 && painter.write(10, mut out) == 0 && painter.write(99, mut out) == 0
+    assert painter.write(3, mut out) == 4 && out.view_of() == painter.shades.view_of()[3 * painter.rows()..7 * painter.rows()]
+}
+
+test "reading a FLAC file finds its frames, its levels and its digest" {
+    let data = flac_file(chord(20000, 16), 16)?
+    let recording = Recording.open(data, 64, SIZE)?
+    assert read_through(mut recording, data) == .Finished && recording.painter.done() == 64
+    let report = recording.report()
+    assert report.digest == .Some(true) && report.samples == 20000 && report.fault.is_none() && report.loudness.is_some()
+    let frames = Vec.filled(20, 0u32)
+    let count = recording.frames(0, mut frames)
+    let samples: u64 = 0
+    for i in 0..count { samples += frames[2 * i].to_u64() }
+    assert count > 3 && samples == 20000 && recording.frames(count, mut frames) == 0
+}
+
+test "sixteen bits in a file of twenty-four are noticed" {
+    let block = sound.Block { planes: [[value << 8 for value in plane] for plane in chord(9000, 16).planes] }
+    let data = flac_file(block, 24)?
+    let recording = Recording.open(data, 16, SIZE)?
+    let _ = read_through(mut recording, data)
+    assert recording.report().used_bits == 16
+}
+
+test "a damaged frame ends the reading and keeps what came before" {
+    let data = flac_file(chord(20000, 16), 16)?.into_vec()
+    let spot = data.len() - 40
+    data[spot] ^= 255
+    let recording = Recording.open(data, 64, SIZE)?
+    assert read_through(mut recording, data) == .Damaged && recording.step(data, 5000) == .Damaged
+    let report = recording.report()
+    assert report.fault.is_some() && report.digest.is_none() && report.samples > 4000 && report.samples < 20000
+}
+
+test "listening starts at any sample" {
+    let block = chord(20000, 16)
+    let data = flac_file(block, 16)?
+    let recording = Recording.open(data, 64, SIZE)?
+    let _ = read_through(mut recording, data)
+    let span = sound.Span { start: 9001, end: 13500 }
+    let out = Vec.filled(span.len() * 2, 0.0f32)
+    assert recording.listen(data, span, mut out)?
+    for channel in 0..2u64 {
+        for i in 0..span.len() { assert out[channel * span.len() + i] == (block.planes[channel][span.start + i].to_f64() / 32768.0).to_f32() }
+    }
+    assert !recording.listen(data, sound.Span { start: 19000, end: 20001 }, mut out)? && !recording.listen(data, sound.Span { start: 0, end: 9000 }, mut out)?
+}
+
+test "looking closer draws only that part" {
+    let data = flac_file(chord(20000, 16), 16)?
+    let recording = Recording.open(data, 64, SIZE)?
+    let _ = read_through(mut recording, data)
+    let span = sound.Span { start: 6000, end: 9000 }
+    assert recording.can_look(data, span, 30, SIZE) && read_through(mut recording, data) == .Finished
+    let expected = Painter.new(span, 30, SIZE)?
+    expected.add(mixed(part_of(data, span)?, 16))
+    assert recording.painter.shades.view_of() == expected.shades.view_of() && recording.report().samples == 20000
+    assert !recording.can_look(data, sound.Span { start: 0, end: 20001 }, 30, SIZE) && !recording.can_look(data, sound.Span { start: 5, end: 9 }, 4, SIZE)
+}
+
+test "a saved passage holds the same samples and whole frames" {
+    let block = chord(20000, 16)
+    let data = flac_file(block, 16)?
+    let source = tape.Source.open(data)?
+    let span = sound.Span { start: 3000, end: 17000 }
+    let flac = save(source, data, span, .Flac)?
+    assert flac.outcome.reused > 0 && flac.outcome.rebuilt == 2
+    let wave = save(source, data, span, .Wave)?
+    for bytes in [flac.bytes, wave.bytes] { assert part_of(bytes, sound.Span { start: 0, end: span.len() })?.planes == block.part(span).planes }
+    assert (try save(source, data, sound.Span { start: 5, end: 5 }, .Flac)).is_err() && (try save(source, data, sound.Span { start: 5, end: 20001 }, .Wave)).is_err()
+}

@@ -1,1 +1,1 @@
-Workspace { members: [".", "sound", "mixer"] }
+Workspace { members: [".", "sound", "mixer", "viewer"] }

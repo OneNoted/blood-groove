@@ -1,0 +1,57 @@
+namespace viewer
+
+pub const MOST_COLUMNS: u64 = 8192
+
+pub struct Painter {
+    span: sound.Span
+    columns: u64
+    plan: tone.Fourier
+    length: u64
+    held: Vec<f64> = []
+    from: u64
+    pub shades: std.bytes.Bytes = std.bytes.Bytes.new()
+}
+
+pub fn Painter.new(span: sound.Span, columns: u64, size: u64) -> Painter fails { sound.Fault } {
+    tone.check_window(size, 256, 8192)?
+    if columns == 0 || columns > MOST_COLUMNS { fail .Refused("a picture has 1 to $MOST_COLUMNS columns, not $columns") }
+    if span.len() < tone.SMALLEST_WINDOW { fail .Refused("a spectrogram needs at least ${tone.SMALLEST_WINDOW} samples") }
+    Painter { span, columns, plan: tone.Fourier.new(size), length: std.num.min(size, span.len()), from: span.start }
+}
+
+fn Painter.rows(painter: Painter) -> u64 { painter.plan.size / 2 + 1 }
+
+pub fn Painter.done(painter: Painter) -> u64 { painter.shades.len() / painter.rows() }
+
+fn Painter.window(painter: Painter, column: u64) -> u64 {
+    let center = painter.span.start + (2 * column + 1) * painter.span.len() / (2 * painter.columns)
+    std.num.clamp(std.u64.saturating_sub(center, painter.length / 2), painter.span.start, painter.span.end - painter.length)
+}
+
+pub fn Painter.add(mut painter: Painter, samples: Vec<f64>) {
+    painter.held.append_copy(samples)
+    let end = painter.from + painter.held.len()
+    let column = painter.done()
+    while column < painter.columns && painter.window(column) + painter.length <= end {
+        for power in painter.plan.powers(painter.held, painter.window(column) - painter.from, painter.length) { painter.shades.push_byte(tone.shade(power)) }
+        column += 1
+    }
+    let needed = if column < painter.columns { std.num.min(painter.window(column), end) } else { end }
+    painter.held = painter.held.slice(needed - painter.from, painter.held.len())
+    painter.from = needed
+}
+
+pub fn Painter.write(painter: Painter, first: u64, mut out: [u8]) -> u64 {
+    let rows = painter.rows()
+    let from = std.num.min(first, painter.done())
+    let count = std.num.min(out.len() / rows, painter.done() - from)
+    let _ = out.copy_bytes(painter.shades.view_of()[from * rows..(from + count) * rows])
+    count
+}
+
+fn mixed(block: sound.Block, bits: u64) -> Vec<f64> {
+    let scale = 1.0 / (level.full_scale(bits) * block.planes.len().to_f64())
+    let sum = Vec.filled(block.len(), 0.0)
+    for plane in block.planes { for i in 0..plane.len() { sum[i] += plane[i].to_f64() * scale } }
+    sum
+}

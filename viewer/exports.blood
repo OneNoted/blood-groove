@@ -1,0 +1,92 @@
+namespace viewer
+
+const NO_HANDLE: u64 = 0
+
+struct Answer {
+    text: str
+    bytes: std.bytes.Bytes = std.bytes.Bytes.new()
+    is_good: bool = true
+}
+
+fn answer(move text: str) -> u64 { std.hot.box_new(Answer { text }) }
+
+fn refusal(fault: sound.Fault) -> u64 { std.hot.box_new(Answer { text: fault.message(), is_good: false }) }
+
+fn span_of(from: u64, to: u64) -> sound.Span { sound.Span { start: std.num.min(from, to), end: to } }
+
+@export("viewer_describe")
+pub fn viewer_describe(data: [u8]) -> u64 {
+    try { answer(std.json.encode(describe(tape.Source.open(data)?, data))) } catch { fault => refusal(fault) }
+}
+
+@export("viewer_open")
+pub fn viewer_open(data: [u8], columns: u64, size: u64) -> u64 {
+    let recording = Recording.open(data, columns, size) ?? return NO_HANDLE
+    std.hot.box_new(recording)
+}
+
+@export("viewer_close")
+pub fn viewer_close(handle: u64) -> bool { std.hot.try_box_drop<Recording>(handle) }
+
+@export("viewer_step")
+pub fn viewer_step(handle: u64, data: [u8], most: u64) -> u32 {
+    std.hot.try_with_box_mut<Recording, u32>(handle) { mut recording => recording.step(data, most).index().to_u32() } ?? Progress.Damaged.index().to_u32()
+}
+
+@export("viewer_look")
+pub fn viewer_look(handle: u64, data: [u8], from: u64, to: u64, columns: u64, size: u64) -> bool {
+    std.hot.try_with_box_mut<Recording, bool>(handle) { mut recording => recording.can_look(data, span_of(from, to), columns, size) } ?? false
+}
+
+@export("viewer_shades")
+pub fn viewer_shades(handle: u64, first: u64, mut out: [u8]) -> u32 {
+    let recording = std.hot.try_box_take<Recording>(handle) ?? return 0
+    let count = recording.painter.write(first, mut out)
+    std.hot.box_put(handle, recording)
+    count.to_u32()
+}
+
+@export("viewer_frames")
+pub fn viewer_frames(handle: u64, first: u64, mut out: [u32]) -> u32 {
+    let recording = std.hot.try_box_take<Recording>(handle) ?? return 0
+    let count = recording.frames(first, mut out)
+    std.hot.box_put(handle, recording)
+    count.to_u32()
+}
+
+@export("viewer_listen")
+pub fn viewer_listen(handle: u64, data: [u8], from: u64, to: u64, mut out: [f32]) -> bool {
+    let recording = std.hot.try_box_take<Recording>(handle) ?? return false
+    let heard = recording.listen(data, span_of(from, to), mut out) ?? false
+    std.hot.box_put(handle, recording)
+    heard
+}
+
+@export("viewer_report")
+pub fn viewer_report(handle: u64) -> u64 {
+    std.hot.try_with_box<Recording, u64>(handle) { recording => answer(std.json.encode(recording.report())) } ?? NO_HANDLE
+}
+
+@export("viewer_save")
+pub fn viewer_save(data: [u8], from: u64, to: u64, wrapping: u32) -> u64 {
+    try {
+        let saved = save(tape.Source.open(data)?, data, span_of(from, to), if wrapping == 0 { .Flac } else { .Wave })?
+        std.hot.box_new(Answer { text: "${saved.outcome.reused} ${saved.outcome.rebuilt}", bytes: saved.bytes })
+    } catch { fault => refusal(fault) }
+}
+
+@export("viewer_size")
+pub fn viewer_size(handle: u64, mut sizes: [u32]) -> bool {
+    if sizes.len() < 2 { return false }
+    std.hot.try_with_box<Answer, bool>(handle) { found =>
+        sizes[0] = found.text.len().to_u32()
+        sizes[1] = found.bytes.len().to_u32()
+        found.is_good
+    } ?? false
+}
+
+@export("viewer_take")
+pub fn viewer_take(handle: u64, mut text: [u8], mut bytes: [u8]) -> bool {
+    let found = std.hot.try_box_into_inner<Answer>(handle) ?? return false
+    text.copy_bytes(found.text) == found.text.len() && bytes.copy_bytes(found.bytes) == found.bytes.len()
+}

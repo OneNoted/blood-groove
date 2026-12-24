@@ -1,6 +1,6 @@
 Package {
     name: "groove"
-    version: "0.28.0"
+    version: "0.29.0"
     src: "cli"
     entry: "groove.main"
     deps: [Dep { name: "sound" }]

@@ -483,7 +483,7 @@ pub struct Reconcile {
 }
 
 @derive(cli.Command)
-@cli.Command(name: "groove", version: "0.28.0", about: "A lossless audio workstation for FLAC and WAVE files", after_help: "Commands with -o only show their plan until you name an output file.\nPositions are sample numbers from 0 or times such as 0:02.5, and end. The end of a range is excluded.\nGroove never replaces a file. It exits with 0, with 1 when compare finds a difference, and with 2 on an error.")
+@cli.Command(name: "groove", version: "0.29.0", about: "A lossless audio workstation for FLAC and WAVE files", after_help: "Commands with -o only show their plan until you name an output file.\nPositions are sample numbers from 0 or times such as 0:02.5, and end. The end of a range is excluded.\nGroove never replaces a file. It exits with 0, with 1 when compare finds a difference, and with 2 on an error.")
 pub enum Command {
     @cli.Command(help: "Write the demo song, Citrus FM")
     Demo { args: Demo }

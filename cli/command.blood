@@ -110,7 +110,7 @@ pub struct Encode {
     tag: Vec<meta.Tag>
     @cli.Command(help: "Channel coding of stereo recordings", default: "auto")
     stereo: codec.Stereo
-    @cli.Command(help: "Longest linear predictor, 0 to 12", default: "8", value_name: "ORDER")
+    @cli.Command(help: "Longest linear predictor, 0 to 12", default: "12", value_name: "ORDER")
     lpc: u64
     @cli.Command(help: "Finest residual partitioning, 0 to 8", default: "6", value_name: "LEVEL")
     partitions: u64

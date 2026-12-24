@@ -29,6 +29,7 @@ pub fn Format.has_usual_speakers(format: Format) -> bool { format.speakers == US
 
 pub fn Format.sample_bytes(format: Format) -> u64 { (format.bits + 7) / 8 }
 
+@inline
 pub fn fits(value: i64, bits: u64) -> bool requires bits > 0 && bits < 64 {
     let limit = 1i64 << (bits - 1).to_i64()
     value >= -limit && value < limit

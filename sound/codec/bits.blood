@@ -3,6 +3,7 @@ namespace codec
 @derive(Copy)
 pub struct Bits { pub at: u64 = 0 }
 
+@inline
 pub fn Bits.take(mut bits: Bits, data: [u8], count: u64) -> u64 fails { Flaw } requires count <= 56 {
     let end = data.len() * 8
     if bits.at > end || count > end - bits.at { fail .Truncated }
@@ -17,12 +18,14 @@ pub fn Bits.take(mut bits: Bits, data: [u8], count: u64) -> u64 fails { Flaw } r
     (value >> (stop * 8 - bits.at)) & std.u64.mask_below(count)
 }
 
+@inline
 pub fn Bits.signed(mut bits: Bits, data: [u8], count: u64) -> i64 fails { Flaw } {
     if count == 0 { return 0 }
     let unused = 64 - count
     (bits.take(data, count)? << unused).to_i64() >> unused.to_i64()
 }
 
+@inline
 pub fn Bits.zeros(mut bits: Bits, data: [u8], most: u64) -> u64 fails { Flaw } {
     let start = bits.at
     let end = data.len() * 8

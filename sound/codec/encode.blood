@@ -2,6 +2,8 @@ namespace codec
 
 pub const MOST_ORDER: u64 = 12
 pub const MOST_LEVEL: u64 = 8
+const FITS: u64 = 3
+const SHORTEST_FIT: u64 = 128
 
 @derive(Copy, Eq, cli.Value)
 pub enum Stereo { Auto, Independent, LeftSide, SideRight, MidSide }
@@ -10,7 +12,7 @@ pub enum Stereo { Auto, Independent, LeftSide, SideRight, MidSide }
 pub struct Settings {
     pub stereo: Stereo = .Auto
     pub predict: bool = true
-    pub order: u64 = 8
+    pub order: u64 = 12
     pub level: u64 = 6
 }
 
@@ -101,16 +103,20 @@ fn Plan.try_fixed(mut plan: Plan, level: u64) {
 }
 
 fn Plan.try_linear(mut plan: Plan, settings: Settings) {
-    let candidates = burg(plan.samples, settings.order)
+    let count = plan.samples.len()
+    plan.try_predictor(0, count, settings)
+    if count < SHORTEST_FIT * FITS { return }
+    for i in 0..FITS { plan.try_predictor(i * count / FITS, (i + 1) * count / FITS, settings) }
+}
+
+fn Plan.try_predictor(mut plan: Plan, from: u64, to: u64, settings: Settings) {
+    let candidates = burg(plan.samples[from..to], settings.order)
     if candidates.is_empty() { return }
     let precision: u64 = if plan.samples.len() > 1152 { 14 } else { 12 }
-    let likely = likely_order(candidates, plan.samples.len(), plan.width, precision)
+    let likely = likely_order(candidates, to - from, plan.width, precision)
     let predictor = quantize(candidates[likely].weights, precision) ?? return
     let order = predictor.coefficients.len()
-    let residual = Vec.with_capacity<i64>(plan.samples.len())
-    for i in order..plan.samples.len() {
-        residual.push(plan.samples[i] - linear_prediction(plan.samples, i, predictor.coefficients, predictor.shift))
-    }
+    let residual = linear_residual(plan.samples, predictor)
     plan.offer(.Linear(predictor.clone()), order, 9 + order * predictor.precision, residual, settings.level)
 }
 

@@ -13,24 +13,39 @@ pub struct Candidate {
     pub power: f64
 }
 
+fn product(a: [f64], b: [f64]) -> f64 {
+    let sums = std.simd.f64x4.splat(0.0)
+    let quads = a.len() / 4
+    for i in 0..quads {
+        sums = std.simd.f64x4.fma(std.simd.f64x4.load_slice(a, 4 * i), std.simd.f64x4.load_slice(b, 4 * i), sums)
+    }
+    let sum = std.simd.f64x4.reduce_add(sums)
+    for i in 4 * quads..a.len() { sum += a[i] * b[i] }
+    sum
+}
+
+fn reflect(mut forward: [f64], mut backward: [f64], reflection: f64) {
+    for i in 0..forward.len() {
+        let ahead = forward[i]
+        let behind = backward[i]
+        forward[i] = ahead - reflection * behind
+        backward[i] = behind - reflection * ahead
+    }
+}
+
 pub fn burg(samples: [i64], most: u64) -> Vec<Candidate> {
     let candidates: Vec<Candidate> = []
     let count = samples.len()
     let forward = [sample.to_f64() for sample in samples]
     let backward = forward.clone()
     let weights: Vec<f64> = []
-    let power = 0.0
-    for value in forward { power += value * value }
+    let power = product(forward, forward)
+    let energy = 2.0 * power
     for order in 1..=most {
         if order >= count { break }
-        let cross = 0.0
-        let energy = 0.0
-        for i in order..count {
-            cross += forward[i] * backward[i - 1]
-            energy += forward[i] * forward[i] + backward[i - 1] * backward[i - 1]
-        }
+        energy -= forward[order - 1] * forward[order - 1] + backward[count - order] * backward[count - order]
         if energy <= 0.0 { break }
-        let reflection = 2.0 * cross / energy
+        let reflection = 2.0 * product(forward[order..], backward[..count - order]) / energy
         let last = weights.len()
         let next = [weights[i] - reflection * weights[last - 1 - i] for i in 0..last]
         next.push(reflection)
@@ -38,14 +53,8 @@ pub fn burg(samples: [i64], most: u64) -> Vec<Candidate> {
         power *= 1.0 - reflection * reflection
         candidates.push(Candidate { weights: weights.clone(), power })
         if reflection.abs() >= 1.0 { break }
-        let behind = backward[order - 1]
-        for i in order..count {
-            let ahead = forward[i]
-            forward[i] = ahead - reflection * behind
-            let next_behind = backward[i]
-            backward[i] = behind - reflection * ahead
-            behind = next_behind
-        }
+        reflect(mut forward[order..], mut backward[..count - order], reflection)
+        energy *= 1.0 - reflection * reflection
     }
     candidates
 }
@@ -97,4 +106,30 @@ fn shorten(rounded: [i64], shift: u64) -> Predictor {
     let precision: u64 = 1
     for value in coefficients { while !sound.fits(value, precision) { precision += 1 } }
     Predictor { coefficients, precision, shift: shift - spare }
+}
+
+@overflow(wrap)
+fn weigh(weights: [i64], past: [i64]) -> i64 {
+    let sum: i64 = 0
+    for i in 0..past.len() { sum += weights[i] * past[i] }
+    sum
+}
+
+pub struct Forecast {
+    oldest_first: Vec<i64>
+    shift: i64
+}
+
+pub fn Forecast.new(coefficients: [i64], shift: u64) -> Forecast {
+    let last = coefficients.len() - 1
+    Forecast { oldest_first: [coefficients[last - i] for i in 0..=last], shift: shift.to_i64() }
+}
+
+@inline
+pub fn Forecast.next(forecast: Forecast, past: [i64]) -> i64 { weigh(forecast.oldest_first, past) >> forecast.shift }
+
+pub fn linear_residual(samples: [i64], predictor: Predictor) -> Vec<i64> {
+    let order = predictor.coefficients.len()
+    let forecast = Forecast.new(predictor.coefficients, predictor.shift)
+    [samples[i] - forecast.next(samples[i - order..i]) for i in order..samples.len()]
 }

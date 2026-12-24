@@ -96,17 +96,19 @@ fn read_predicted(data: [u8], mut bits: Bits, mut coding: Coding, mut samples: [
         for _ in 0..coding.order { coding.coefficients.push(bits.signed(data, coding.precision)?) }
     }
     read_residual(data, mut bits, mut coding, mut samples)?
-    let from = coding.order
-    for i in from..samples.len() {
-        let predicted = if coding.model == .Fixed {
-            fixed_prediction(samples, i, from)
-        } else {
-            linear_prediction(samples, i, coding.coefficients, coding.shift)
-        }
-        let value = predicted + samples[i]
-        if !sound.fits(value, coding.width) { fail .TooLoud }
-        samples[i] = value
+    let order = coding.order
+    if coding.model == .Fixed {
+        for i in order..samples.len() { samples[i] = checked(samples[i] + fixed_prediction(samples, i, order), coding.width)? }
+    } else {
+        let forecast = Forecast.new(coding.coefficients, coding.shift)
+        for i in order..samples.len() { samples[i] = checked(samples[i] + forecast.next(samples[i - order..i]), coding.width)? }
     }
+}
+
+@inline
+fn checked(value: i64, width: u64) -> i64 fails { Flaw } {
+    if !sound.fits(value, width) { fail .TooLoud }
+    value
 }
 
 fn read_residual(data: [u8], mut bits: Bits, mut coding: Coding, mut samples: [i64]) fails { Flaw } {
@@ -133,11 +135,13 @@ fn read_residual(data: [u8], mut bits: Bits, mut coding: Coding, mut samples: [i
     }
 }
 
+@inline
 fn read_rice(data: [u8], mut bits: Bits, parameter: u64) -> i64 fails { Flaw } {
     let quotient = bits.zeros(data, MAX_RESIDUAL >> parameter)?
     unfold((quotient << parameter) | bits.take(data, parameter)?)?
 }
 
+@inline
 fn unfold(folded: u64) -> i64 fails { Flaw } {
     if folded > MAX_RESIDUAL { fail .BadResidual }
     (folded >> 1).to_i64() ^ - (folded & 1).to_i64()
@@ -151,12 +155,6 @@ pub fn fixed_prediction(samples: [i64], at: u64, order: u64) -> i64 {
         3 => 3 * (samples[at - 1] - samples[at - 2]) + samples[at - 3],
         _ => 4 * (samples[at - 1] + samples[at - 3]) - 6 * samples[at - 2] - samples[at - 4],
     }
-}
-
-pub fn linear_prediction(samples: [i64], at: u64, coefficients: [i64], shift: u64) -> i64 {
-    let sum: i64 = 0
-    for i in 0..coefficients.len() { sum += coefficients[i] * samples[at - 1 - i] }
-    sum >> shift.to_i64()
 }
 
 fn restore_stereo(mut block: sound.Block, layout: Layout, bits: u64) fails { Flaw } {

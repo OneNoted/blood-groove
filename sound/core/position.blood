@@ -47,6 +47,16 @@ pub fn Position.at(position: Position, rate: u64, total: u64) -> u64 fails { Fau
     sample
 }
 
+@derive(Copy, Eq)
+pub struct Length { priv place: Position }
+
+pub fn Length.parse(text: str) -> Option<Length> {
+    let place = Position.parse(text)?
+    if place == .End { .None } else { .Some(Length { place }) }
+}
+
+pub fn Length.samples(length: Length, rate: u64) -> u64 fails { Fault } { length.place.at(rate, 0)? }
+
 pub fn span_between(from: Position, to: Position, rate: u64, total: u64) -> Span fails { Fault } {
     let span = Span { start: from.at(rate, total)?, end: to.at(rate, total)? }
     if span.start >= span.end { fail .Refused("the range from sample ${span.start} to ${span.end} is empty") }
@@ -60,5 +70,14 @@ impl cli.Value for Position {
     fn read(move texts: Vec<str>) -> Position fails { cli.ValueError } {
         let text = texts[texts.len() - 1].clone()
         Position.parse(text) ?? fail cli.ValueError { text, expected: "a sample number, a time such as 1:02.5 or end" }
+    }
+}
+
+impl cli.Value for Length {
+    fn kind() -> cli.Kind { .One }
+    fn choices() -> Vec<str> { [] }
+    fn read(move texts: Vec<str>) -> Length fails { cli.ValueError } {
+        let text = texts[texts.len() - 1].clone()
+        Length.parse(text) ?? fail cli.ValueError { text, expected: "a number of samples or a time such as 0:02.5" }
     }
 }

@@ -82,7 +82,7 @@ pub fn Score.parse(text: str) -> Score fails { sound.Fault } {
         if score is .Some(started) {
             let next = started.clone()
             if next.read_row(i + 1, words).is_none() {
-                fail .Refused("line ${i + 1} of the score is not PITCH TICKS [CENTS [VIBRATO]] or _ TICKS: ${meta.printable(lines[i].trim())}")
+                fail .Refused("line ${i + 1} of the score is not PITCH TICKS [CENTS [VIBRATO]] or _ TICKS: ${meta.excerpt(lines[i])}")
             }
             score = .Some(next)
         } else {

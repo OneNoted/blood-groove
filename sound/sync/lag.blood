@@ -9,6 +9,18 @@ const CLOSE: f64 = 0.02
 @std.Json(rename_all: "kebab-case")
 pub enum Certainty { Distinct, Weak, Edge, Ambiguous, Moving, Polarity, Manual }
 
+pub fn Certainty.message(certainty: Certainty) -> str {
+    match certainty {
+        .Distinct => "The match is clear",
+        .Weak => "The match is weak",
+        .Edge => "The best match lies at the edge of the search",
+        .Ambiguous => "Two delays match equally well",
+        .Moving => "The delay changes along the recording",
+        .Polarity => "The polarity changes along the recording",
+        .Manual => "The delay was given and not searched",
+    }
+}
+
 @derive(Copy, std.Json)
 pub struct Lag {
     pub shift: i64

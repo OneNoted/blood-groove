@@ -15,7 +15,7 @@ fn run(command: Command) -> u8 needs { std.sys.Fs, std.sys.Stdio } fails { sound
         .Stats { args } => with_source(args.input) { source, data => stats(args, source, data)? }?,
         .Frames { args } => with_header(args.input) { source, header, data => frames(args, source, header, data)? }?,
         .Locate { args } => with_header(args.input) { source, header, data => locate(args, source, header, data)? }?,
-        .Reindex { args } => with_header(args.input) { _, header, data => reindex(args, header, data)? }?,
+        .Reindex { args } => with_header(args.input) { source, header, data => reindex(args, source, header, data)? }?,
         .Cut { args } => with_source(args.input) { source, data => cut(args, source, data)? }?,
         .Join { args } => {
             let paths = [piece.path.clone() for piece in args.pieces]
@@ -31,8 +31,8 @@ fn run(command: Command) -> u8 needs { std.sys.Fs, std.sys.Stdio } fails { sound
         .Normalize { args } => with_source(args.input) { source, data => normalize(args, source, data)? }?,
         .Pitch { args } => with_source(args.input) { source, data => pitch(args, source, data)? }?,
         .Spectrum { args } => with_source(args.input) { source, data => spectrum(args, source, data)? }?,
-        .Tags { args } => with_header(args.input) { _, header, data => tags(args, header, data)? }?,
-        .Art { args } => with_header(args.input) { _, header, data => art(args, header, data)? }?,
+        .Tags { args } => with_header(args.input) { source, header, data => tags(args, source, header, data)? }?,
+        .Art { args } => with_header(args.input) { source, header, data => art(args, source, header, data)? }?,
         .Cues { args } => with_header(args.input) { source, header, data => cues(args, source, header, data)? }?,
         .Album { args } => with_all(args.inputs) { sources, data => album(args, sources, data)? }?,
         .Split { args } => with_header(args.input) { source, header, data => split(args, source, header, data)? }?,
@@ -50,7 +50,7 @@ fn complain(message: str) -> u8 needs { std.sys.Stdio } {
 fn answer(words: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio } {
     let command = try { cli.parse<Command>(words)? } catch { usage => return cli.report(usage) }
     try { run(command)? } catch {
-        std.sys.IoError { path, kind } => complain("$path: ${kind.message()}"),
+        std.sys.IoError { path, kind } => complain("${if path.is_empty() { "the new file was not written" } else { path }}: ${kind.message()}"),
         fault => complain(fault.message()),
     }
 }

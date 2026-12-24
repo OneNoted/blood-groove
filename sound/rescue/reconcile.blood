@@ -33,7 +33,7 @@ struct Copy {
 
 fn Copy.new(source: tape.Source) -> Copy fails { sound.Fault } {
     let header = source.header()?
-    Copy { scan: Scan.new(header)?, masks: tagged_spans(header.tags, SILENCE_TAG, source.total)?, header }
+    try { Copy { scan: Scan.new(header)?, masks: tagged_spans(header.tags, SILENCE_TAG, source.total)?, header } } catch { fault => fail source.blame(fault) }
 }
 
 fn Copy.reach(mut copy: Copy, data: [u8], at: u64) -> (bool, u64) fails { sound.Fault } {

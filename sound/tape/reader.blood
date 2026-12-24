@@ -17,14 +17,18 @@ pub fn Source.reader(source: Source, data: [u8], span: sound.Span) -> Reader {
 
 pub fn Reader.next(mut reader: Reader, source: Source, data: [u8]) -> Option<sound.Block> fails { sound.Fault } {
     if reader.at == reader.span.end { return .None }
-    match source.kind {
-        .Wave(wave) => {
-            let step = reader.span.steps(reader.at, STEP)
-            reader.at = step.end
-            .Some(wave.block(data, step)?)
-        },
-        .Flac(header) => .Some(reader.next_flac(data, header)?),
-    }
+    try {
+        match source.kind {
+            .Wave(wave) => .Some(reader.next_wave(data, wave)?),
+            .Flac(header) => .Some(reader.next_flac(data, header)?),
+        }
+    } catch { fault => fail source.blame(fault) }
+}
+
+fn Reader.next_wave(mut reader: Reader, data: [u8], wave: wav.Wave) -> sound.Block fails { sound.Fault } {
+    let step = reader.span.steps(reader.at, STEP)
+    reader.at = step.end
+    wave.block(data, step)?
 }
 
 fn Reader.next_flac(mut reader: Reader, data: [u8], header: meta.Header) -> sound.Block fails { sound.Fault } {

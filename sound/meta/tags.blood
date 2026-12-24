@@ -3,6 +3,7 @@ namespace meta
 pub const VENDOR: str = "Groove"
 pub const LAYOUT_TAG: str = "WAVEFORMATEXTENSIBLE_CHANNEL_MASK"
 const MOST_TAGS: u64 = 100_000
+const LONGEST_EXCERPT: u64 = 80
 
 @derive(Eq, std.Json)
 pub struct Tag {
@@ -55,7 +56,7 @@ pub fn Tags.read(body: [u8]) -> Tags fails { sound.Fault } {
     at += 4
     for _ in 0..count {
         let text = read_text(body, mut at)?
-        tags.fields.push(Tag.parse(text) ?? fail .Refused("the tag '${printable(text)}' has no name"))
+        tags.fields.push(Tag.parse(text) ?? fail .Refused("the tag '${excerpt(text)}' has no name"))
     }
     if at != body.len() { fail .Refused("the tag block has ${body.len() - at} bytes too many") }
     tags
@@ -116,7 +117,7 @@ pub struct Revision {
 }
 
 fn check_editable(name: str) fails { sound.Fault } {
-    if name.is_empty() || !is_name(name) { fail .Refused("'${printable(name)}' is not a tag name") }
+    if name.is_empty() || !is_name(name) { fail .Refused("'${excerpt(name)}' is not a tag name") }
     if std.text.eq_ignore_ascii_case(name, LAYOUT_TAG) { fail .Refused("$LAYOUT_TAG describes the audio and cannot be changed") }
 }
 
@@ -161,4 +162,10 @@ pub fn printable(text: str) -> str {
     let out = std.text.with_capacity(text.len())
     for c in text.chars() { out.push_scalar(if c < 32 || c == 127 { 32 } else { c }) }
     out
+}
+
+pub fn excerpt(text: str) -> str {
+    let line = text.trim()
+    if line.len() <= LONGEST_EXCERPT { return printable(line) }
+    "${printable(line[..line.floor_char_boundary(LONGEST_EXCERPT)])}..."
 }

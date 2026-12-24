@@ -43,7 +43,8 @@ pub fn copy_span(source: tape.Source, data: [u8], span: sound.Span, mut track: t
         .Flac(header) => {
             let (frames, _) = tape.Frames.near(data, header, span.start)
             while frames.sample < span.end {
-                let frame = frames.next(data, header)? ?? fail .Refused("the recording ends at sample ${frames.sample}")
+                let read = try { frames.next(data, header)? } catch { fault => fail source.blame(fault) }
+                let frame = read ?? fail source.blame(.Refused("the recording ends at sample ${frames.sample}"))
                 let part = frame.span().meet(span) ?? continue
                 track.keep(data, frame, part)?
                 added(mut track)?

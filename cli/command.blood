@@ -50,23 +50,23 @@ pub struct PageOptions {
     title: Option<str>
     @cli.Command(help: "Show a spectrogram of a channel, mid or side", value_name: "CHANNEL")
     map: Option<tone.Pick>
-    @cli.Command(help: "Window of the spectrogram, 256 to 4096", default: "1024")
+    @cli.Command(help: "Window of the spectrogram, 256 to 4096", default: "1024", require: "map", value_name: "SAMPLES")
     size: u64
-    @cli.Command(help: "Columns of the spectrogram, 2 to 512", default: "256")
+    @cli.Command(help: "Columns of the spectrogram, 2 to 512", default: "256", require: "map", value_name: "COUNT")
     columns: u64
     @cli.Command(help: "Draw the pitch over the spectrogram", require: "map")
     tune: bool
     @cli.Command(help: "Judge a performance of this practice score", value_name: "FILE")
     score: Option<str>
-    @cli.Command(help: "Time before the score begins", default: "0", value_name: "POSITION")
-    count_in: sound.Position
+    @cli.Command(help: "Time before the score begins", default: "0", require: "score", value_name: "LENGTH")
+    count_in: sound.Length
     @cli.Command(help: "Channel of the performance", require: "score", value_name: "CHANNEL")
     take: Option<u64>
-    @cli.Command(help: "Cents that still count as centered", default: "12", value_name: "CENTS")
+    @cli.Command(help: "Cents that still count as centered", default: "12", require: "score", value_name: "CENTS")
     tolerance: u64
     @cli.Command(help: "Add loudness, peaks and a gain audition")
     review: bool
-    @cli.Command(help: "Peak ceiling of the review in dBFS", default: "-1", value_name: "DB", allow_hyphen_values: true)
+    @cli.Command(help: "Peak ceiling of the review in dBFS", default: "-1", require: "review", value_name: "DB", allow_hyphen_values: true)
     ceiling: f64
     @cli.Command(help: "Show this embedded picture", value_name: "INDEX")
     art: Option<u64>
@@ -74,7 +74,7 @@ pub struct PageOptions {
     tracks: bool
     @cli.Command(help: "Track names from an album manifest or a list of credits", require: "tracks", value_name: "FILE")
     credits: Option<str>
-    @cli.Command(help: "Track that owns the gaps", default: "next")
+    @cli.Command(help: "Track that owns the gaps", default: "next", require: "tracks")
     gaps: cue.Gaps
 }
 
@@ -110,16 +110,16 @@ pub struct Encode {
     tag: Vec<meta.Tag>
     @cli.Command(help: "Channel coding of stereo recordings", default: "auto")
     stereo: codec.Stereo
-    @cli.Command(help: "Longest linear predictor, 0 to 12", default: "12", value_name: "ORDER")
+    @cli.Command(help: "Longest linear predictor, 0 to 12", default: "12", conflicts: "direct", value_name: "ORDER")
     lpc: u64
-    @cli.Command(help: "Finest residual partitioning, 0 to 8", default: "6", value_name: "LEVEL")
+    @cli.Command(help: "Finest residual partitioning, 0 to 8", default: "6", conflicts: "direct", value_name: "LEVEL")
     partitions: u64
     @cli.Command(help: "Store plain samples without prediction")
     direct: bool
     @cli.Command(help: "Samples in a block, 16 to 65535", default: "4096", value_name: "SAMPLES")
     block: u64
-    @cli.Command(help: "Distance of seek points, 0 for none", default: "0:10", value_name: "POSITION")
-    seek: sound.Position
+    @cli.Command(help: "Distance of seek points, 0 for none", default: "0:10", value_name: "LENGTH")
+    seek: sound.Length
 }
 
 @derive(cli.Command)
@@ -178,8 +178,8 @@ pub struct Reindex {
     input: str
     @cli.Command(positional: true, help: "New FLAC file")
     output: str
-    @cli.Command(help: "Distance of seek points, 0 for none", default: "0:10", value_name: "POSITION")
-    seek: sound.Position
+    @cli.Command(help: "Distance of seek points, 0 for none", default: "0:10", value_name: "LENGTH")
+    seek: sound.Length
 }
 
 @derive(cli.Command)
@@ -234,7 +234,7 @@ pub struct Align {
     search: Option<u64>
     @cli.Command(help: "Places to compare, 1 to 16", default: "1", value_name: "COUNT")
     checks: u64
-    @cli.Command(help: "Use this shift instead of searching", value_name: "SAMPLES", allow_hyphen_values: true, conflicts: "range")
+    @cli.Command(help: "Use this shift instead of searching", value_name: "SAMPLES", allow_hyphen_values: true, conflicts: "range search checks")
     shift: Option<i64>
     @cli.Command(help: "Print the result as JSON")
     json: bool
@@ -272,10 +272,10 @@ pub struct Marks {
     range: Option<(sound.Position, sound.Position)>
     @cli.Command(help: "Level of silence below full scale", default: "60", value_name: "DB")
     quiet: u64
-    @cli.Command(help: "Shortest silence", default: "0:00.1", value_name: "POSITION")
-    hold: sound.Position
-    @cli.Command(help: "Longest noise inside a silence", default: "0", value_name: "POSITION")
-    bridge: sound.Position
+    @cli.Command(help: "Shortest silence", default: "0:00.1", value_name: "LENGTH")
+    hold: sound.Length
+    @cli.Command(help: "Longest noise inside a silence", default: "0", value_name: "LENGTH")
+    bridge: sound.Length
     @cli.Command(help: "Shortest run at full scale", default: "3", value_name: "SAMPLES")
     rails: u64
     @cli.Command(help: "Print the report as JSON")
@@ -394,18 +394,18 @@ pub struct Tags {
 pub struct Art {
     @cli.Command(positional: true, help: "FLAC file")
     input: str
-    @cli.Command(help: "Set the front cover from a PNG or JPEG file", value_name: "FILE", conflicts: "add")
+    @cli.Command(help: "Set the front cover from a PNG or JPEG file", value_name: "FILE", conflicts: "add drop extract")
     front: Option<str>
-    @cli.Command(arity: 2, value_name: "ROLE FILE", help: "Add a picture with a FLAC role, 0 to 20", conflicts: "drop")
+    @cli.Command(arity: 2, value_name: "ROLE FILE", help: "Add a picture with a FLAC role, 0 to 20", conflicts: "drop extract")
     add: Option<(u64, str)>
-    @cli.Command(help: "Remove a picture, or all", value_name: "INDEX", conflicts: "front")
+    @cli.Command(help: "Remove a picture, or all", value_name: "INDEX", conflicts: "extract description")
     drop: Option<Which>
-    @cli.Command(help: "Description of the new picture", default: "")
-    description: str
-    @cli.Command(help: "Save a picture as a file of its own", value_name: "INDEX", conflicts: "front")
+    @cli.Command(help: "Description of the new picture", value_name: "TEXT")
+    description: Option<str>
+    @cli.Command(help: "Save a picture as a file of its own", value_name: "INDEX", conflicts: "description pad json", require: "output")
     extract: Option<u64>
-    @cli.Command(help: "Room for later edits: auto, keep or bytes", default: "auto", value_name: "ROOM")
-    pad: meta.Padding
+    @cli.Command(help: "Room for later edits: auto, keep or bytes", value_name: "ROOM")
+    pad: Option<meta.Padding>
     @cli.Command(short: "o", value_name: "FILE", help: "Write this file")
     output: Option<str>
     @cli.Command(help: "Print the list as JSON")
@@ -416,16 +416,16 @@ pub struct Art {
 pub struct Cues {
     @cli.Command(positional: true, help: "FLAC file")
     input: str
-    @cli.Command(help: "Track that owns the gaps", default: "next")
+    @cli.Command(help: "Track that owns the gaps", default: "next", conflicts: "text json output")
     gaps: cue.Gaps
     @cli.Command(help: "Print as a cue file", conflicts: "json")
     text: bool
     @cli.Command(help: "Set the cue sheet from a cue file or from JSON", value_name: "FILE", conflicts: "drop")
     load: Option<str>
-    @cli.Command(help: "Remove the cue sheet")
+    @cli.Command(help: "Remove the cue sheet", conflicts: "gaps text json")
     drop: bool
-    @cli.Command(help: "Room for later edits: auto, keep or bytes", default: "auto", value_name: "ROOM")
-    pad: meta.Padding
+    @cli.Command(help: "Room for later edits: auto, keep or bytes", value_name: "ROOM")
+    pad: Option<meta.Padding>
     @cli.Command(short: "o", value_name: "FILE", help: "Write this FLAC file")
     output: Option<str>
     @cli.Command(help: "Print as JSON")
@@ -464,8 +464,8 @@ pub struct Salvage {
     input: str
     @cli.Command(short: "o", value_name: "FILE", help: "Write the intact audio to this FLAC file")
     output: Option<str>
-    @cli.Command(help: "Most silence to put in for lost audio", default: "0", value_name: "POSITION")
-    silence: sound.Position
+    @cli.Command(help: "Most silence to put in for lost audio", default: "0", require: "output", value_name: "LENGTH")
+    silence: sound.Length
     @cli.Command(help: "Print the report as JSON")
     json: bool
 }
@@ -483,7 +483,7 @@ pub struct Reconcile {
 }
 
 @derive(cli.Command)
-@cli.Command(name: "groove", version: "0.29.0", about: "A lossless audio workstation for FLAC and WAVE files", after_help: "Commands with -o only show their plan until you name an output file.\nPositions are sample numbers from 0 or times such as 0:02.5, and end. The end of a range is excluded.\nGroove never replaces a file. It exits with 0, with 1 when compare finds a difference, and with 2 on an error.")
+@cli.Command(name: "groove", version: "groove 0.29.0", about: "A lossless audio workstation for FLAC and WAVE files", after_help: "Commands with -o only show their plan until you name an output file.\nPositions are sample numbers from 0, times such as 0:02.5, or end. A range excludes its end. Lengths are samples or times.\nGroove never replaces a file. It exits with 0, with 1 when compare finds a difference, and with 2 on an error.")
 pub enum Command {
     @cli.Command(help: "Write the demo song, Citrus FM")
     Demo { args: Demo }

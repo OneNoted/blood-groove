@@ -12,6 +12,7 @@ Groove now builds with [Blood](https://blood-lang.org) itself.
 - Files carry the MD5 digest of their audio. `verify` and a full `decode` check it.
 - The encoder fits its predictors better. The demo song went from 863 to 756 KB.
 - `--help` for every command, and guides by topic.
+- FLAC files between ID3 tags, and files with the block sizes of old versions of Flake.
 
 **Changed**
 
@@ -19,7 +20,8 @@ Groove now builds with [Blood](https://blood-lang.org) itself.
 - Parts are given with `--range START END` in `decode` and `solo`, and `reindex` takes `--seek`.
 - `inspect` is `frames --models`, `exercise` is `duet`, `montage-slice` is `montage --slice`, `measure --bins` is `measure --columns`.
 - `tags` applies its options in a fixed order: clear, drop, set, add.
-- In JSON, a pitch reading without a voice has `null` instead of 0, and `packets` are `frames`.
+- A message about a damaged file says which file it is.
+- Several fields have other names in JSON: those of `info`, `stats`, `verify`, `frames`, `locate`, `compare`, `join`, `art`, `split`, `album` and `normalize`. What is not there is `null` or left out, not 0 or an empty text. The reports of `measure`, `marks`, `loudness`, `headroom`, `pitch`, `spectrum`, `duet`, `coach`, `tags`, `salvage` and `reconcile` kept theirs.
 
 **Gone**
 

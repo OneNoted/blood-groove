@@ -27,6 +27,10 @@ pub fn Format.new(rate: u64, channels: u64, bits: u64, speakers: Option<u64>) ->
 
 pub fn Format.has_usual_speakers(format: Format) -> bool { format.speakers == USUAL_SPEAKERS[format.channels] }
 
+pub fn counted(count: u64, thing: str) -> str { if count == 1 { "1 $thing" } else { "$count ${thing}s" } }
+
+pub fn Format.label(format: Format) -> str { "${format.rate} Hz, ${format.bits} bits, ${counted(format.channels, "channel")}" }
+
 pub fn Format.sample_bytes(format: Format) -> u64 { (format.bits + 7) / 8 }
 
 @inline

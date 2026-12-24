@@ -42,6 +42,8 @@ $ groove salvage hurt.flac -o saved.flac --silence 4096
 
 First byte  End byte  First sample  End sample  Missing  Reason
     293284    302450        139264      143360     4096  wrong checksum
+
+saved.flac plays silence instead of the 4096 missing samples
 $ groove tags saved.flac
 GROOVE_SILENCE=[{"start":139264,"end":143360}]
 ```

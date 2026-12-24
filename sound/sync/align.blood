@@ -132,13 +132,6 @@ pub fn align(reference: tape.Source, first: [u8], take: tape.Source, second: [u8
 }
 
 pub fn Alignment.check(alignment: Alignment) fails { sound.Fault } {
-    let doubt = match alignment.status {
-        .Distinct | .Manual => return,
-        .Weak => "the match is weak",
-        .Edge => "the best match lies at the edge of the search",
-        .Ambiguous => "two shifts match equally well",
-        .Moving => "the shift changes along the recording",
-        .Polarity => "the polarity changes along the recording",
-    }
-    fail .Refused("$doubt, choose another --range or give the --shift yourself")
+    if alignment.status is .Distinct | .Manual { return }
+    fail .Refused("${alignment.status.message()}. Choose another --range, or give the --shift yourself")
 }

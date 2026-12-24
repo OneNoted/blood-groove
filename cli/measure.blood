@@ -2,6 +2,7 @@ namespace groove
 
 const MOST_COLUMNS: u64 = 8192
 const MOST_PEAKS: u64 = 32
+const MOST_QUIET: u64 = 240
 
 fn measure(args: Measure, source: tape.Source, data: [u8]) needs { std.sys.Stdio } fails { sound.Fault, std.sys.IoError } {
     if args.columns > MOST_COLUMNS { fail .Refused("--columns goes up to $MOST_COLUMNS, not ${args.columns}") }
@@ -42,7 +43,8 @@ struct MarkReport {
 fn marks(args: Marks, source: tape.Source, data: [u8]) needs { std.sys.Stdio } fails { sound.Fault, std.sys.IoError } {
     let span = part_of(source, args.range)?
     let rate = source.format.rate
-    let options = level.MarkOptions { quiet: args.quiet, hold: args.hold.at(rate, 0)?, bridge: args.bridge.at(rate, 0)?, rails: args.rails }
+    if args.quiet > MOST_QUIET { fail .Refused("--quiet goes up to $MOST_QUIET dB, not ${args.quiet}") }
+    let options = level.MarkOptions { quiet: args.quiet, hold: args.hold.samples(rate)?, bridge: args.bridge.samples(rate)?, rails: args.rails }
     if options.hold == 0 || options.rails == 0 { fail .Refused("--hold and --rails need at least one sample") }
     let marker = level.Marker.new(source.format, span.start, options)
     let reader = source.reader(data, span)
@@ -55,7 +57,7 @@ fn marks(args: Marks, source: tape.Source, data: [u8]) needs { std.sys.Stdio } f
 fn marks_text(report: MarkReport) -> str {
     let table = Table.of(["Kind", "Start", "End", "Samples", "Detail"])
     for take in report.takes { table.row(["take", "${take.start}", "${take.end}", "${take.len()}", ""]) }
-    for quiet in report.marks.quiet { table.row(["quiet", "${quiet.start}", "${quiet.end}", "${quiet.end - quiet.start}", "${quiet.interruptions} louder samples bridged"]) }
+    for quiet in report.marks.quiet { table.row(["quiet", "${quiet.start}", "${quiet.end}", "${quiet.end - quiet.start}", "${sound.counted(quiet.interruptions, "louder sample")} bridged"]) }
     for rail in report.marks.endpoints { table.row(["full scale", "${rail.start}", "${rail.end}", "${rail.end - rail.start}", "channel ${rail.channel} at ${rail.value}"]) }
     "Samples up to ${report.marks.threshold} count as quiet, ${report.rate} samples are one second\n\n${table.text()}"
 }
@@ -150,7 +152,7 @@ fn pitch(args: Pitch, source: tape.Source, data: [u8]) needs { std.sys.Stdio } f
 }
 
 fn pitch_text(report: tone.PitchReport) -> str {
-    let head = "${report.notes.len()} notes in ${report.frames.len()} windows, A4 at ${report.config.reference} Hz\n"
+    let head = "${sound.counted(report.notes.len(), "note")} in ${sound.counted(report.frames.len(), "window")}, A4 at ${report.config.reference} Hz\n"
     if report.notes.is_empty() { return "${head}Nothing was held long enough. Try another --range, --size or --minimum, or look at --json.\n" }
     let table = Table.of(["Start", "End", "Note", "Cents", "Spread", "Clarity %"])
     for note in report.notes {
@@ -168,7 +170,7 @@ fn spectrum(args: Spectrum, source: tape.Source, data: [u8]) needs { std.sys.Std
 }
 
 fn spectrum_text(report: tone.Spectrum) -> str {
-    let head = "${report.windows} windows of ${report.size} samples, ${level.hundredths(report.step)} Hz apart, A4 at ${report.reference} Hz\n"
+    let head = "${sound.counted(report.windows, "window")} of ${report.size} samples, ${level.hundredths(report.step)} Hz apart, A4 at ${report.reference} Hz\n"
     if report.peaks.is_empty() { return "${head}No peak is louder than -120 dBFS.\n" }
     let table = Table.of(["Hz", "dBFS", "Note", "Cents"])
     for peak in report.peaks { table.row([level.hundredths(peak.hz), level.hundredths(peak.db), peak.note.name.clone(), level.hundredths(peak.note.cents)]) }

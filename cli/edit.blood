@@ -13,7 +13,7 @@ fn encode(args: Encode, source: tape.Source, data: [u8]) needs { std.sys.Fs } fa
         tags: kept.tags,
         extra: kept.parts,
         marks: kept.marks,
-        interval: .Some(args.seek.at(source.format.rate, 0)?),
+        interval: .Some(args.seek.samples(source.format.rate)?),
         block: .Some(args.block),
         settings: codec.Settings { stereo: args.stereo, predict: !args.direct, order: args.lpc, level: args.partitions },
     })?
@@ -136,7 +136,9 @@ fn align(args: Align, sources: [tape.Source], data: Vec<[u8]>) needs { std.sys.F
 
 fn alignment_text(found: sync.Alignment) -> str {
     let out = std.text.Builder.new()
-    out.push_line("The take is ${found.shift} samples (${level.hundredths(found.milliseconds)} ms) late: ${found.status.name()}")
+    let distance = "${sound.counted(found.shift.unsigned_abs(), "sample")} (${level.hundredths(found.milliseconds.abs())} ms)"
+    out.push_line(if found.shift == 0 { "The recordings start together" } else { "The take is $distance ${if found.shift > 0 { "late" } else { "early" }}" })
+    out.push_line(found.status.message())
     if found.survey is .Some(survey) {
         let table = Table.of(["Start", "End", "Delay", "Match %", "Next delay", "Next %", "Result"])
         for reading in survey.readings {
@@ -166,6 +168,14 @@ struct ChannelDifference {
     peak: u64 = 0
 }
 
+@derive(Copy, std.Json)
+struct Difference {
+    sample: u64
+    channel: u64
+    left: i64
+    right: i64
+}
+
 @derive(std.Json)
 struct Comparison {
     equal: bool
@@ -173,7 +183,7 @@ struct Comparison {
     right_samples: u64
     compared: u64
     changed: u64 = 0
-    first: Option<rescue.Conflict> = .None
+    first: Option<Difference> = .None
     channels: Vec<ChannelDifference>
 }
 
@@ -185,7 +195,7 @@ fn Comparison.add(mut report: Comparison, left: sound.Block, right: sound.Block,
             let b = right.planes[channel][i]
             if a == b { continue }
             differs = true
-            if report.first.is_none() { report.first = .Some(rescue.Conflict { at: at + i, channel, primary: a, backup: b }) }
+            if report.first.is_none() { report.first = .Some(Difference { sample: at + i, channel, left: a, right: b }) }
             report.channels[channel].changed += 1
             report.channels[channel].peak = std.num.max(report.channels[channel].peak, (a - b).unsigned_abs())
         }
@@ -227,7 +237,7 @@ fn comparison_text(report: Comparison) -> str {
     if report.equal { return "Equal: ${report.compared} samples in ${report.channels.len()} channels\n" }
     let out = std.text.Builder.from_str("Different: ${report.changed} of ${report.compared} samples\n")
     if report.first is .Some(first) {
-        out.push_line("The first is sample ${first.at} of channel ${first.channel}, ${first.primary} against ${first.backup}")
+        out.push_line("The first is sample ${first.sample} of channel ${first.channel}, ${first.left} against ${first.right}")
         let table = Table.of(["Channel", "Changed", "Largest error"])
         for i in 0..report.channels.len() { table.row(["$i", "${report.channels[i].changed}", "${report.channels[i].peak}"]) }
         out.push_str("\n${table.text()}")

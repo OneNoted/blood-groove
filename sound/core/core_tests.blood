@@ -67,3 +67,14 @@ test "blocks slice and join channel by channel" {
     assert edge.len() == 5 && edge.planes[1] == [-2, -3, -1, -2, -3]
     assert Block.silence(2, 3).planes[1] == [0, 0, 0]
 }
+
+test "a length is a number of samples or a time, never the end" {
+    for (text, samples) in [("0", 0u64), ("0:00.5", 24000), ("44100", 44100)] { assert Length.parse(text).get()?.samples(48000)? == samples }
+    for text in ["end", "", "-1", "1.5"] { assert Length.parse(text).is_none() }
+}
+
+test "a wrong field is explained without the names of types" {
+    for (text, part) in [("{\"start\":-1,\"end\":2}", "a whole number at 'start'"), ("[]", "an object at byte 0"), ("{\"start\":1}", "'end'")] {
+        assert (try decode<Span>(text, "the span")) is .Err(.Refused(why)) && why.starts_with("the span: expected ") && why.contains(part)
+    }
+}

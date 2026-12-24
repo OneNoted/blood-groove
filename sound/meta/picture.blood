@@ -45,7 +45,7 @@ pub fn Picture.read(body: [u8]) -> (Picture, u64) fails { sound.Fault } {
     let at: u64 = 4
     let media = picture_text(body, mut at)?
     let description = picture_text(body, mut at)?
-    if !is_name(media) { fail .Refused("a picture has the media type '${printable(media)}'") }
+    if !is_name(media) { fail .Refused("a picture has the media type '${excerpt(media)}'") }
     if at + 20 > body.len() || at + 20 + be32(body, at + 16) != body.len() { fail .Refused("a picture does not fill its block") }
     let picture = Picture {
         role: be32(body, 0),

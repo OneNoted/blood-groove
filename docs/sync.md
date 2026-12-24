@@ -7,7 +7,8 @@ $ groove demo song.wav --stem lead
 $ groove solo song.wav recorder.flac 0
 $ groove solo song.wav camera.flac 1 --range 0:00.25 end
 $ groove align recorder.flac camera.flac --search 8000 --range 0:01 0:03
-The take is -6000 samples (-250.00 ms) late: distinct
+The take is 6000 samples (250.00 ms) early
+The match is clear
 
 Start    End  Delay  Match %  Next delay  Next %  Result
 24000  72000  -6000    99.82       -5979  -84.64  distinct
@@ -19,7 +20,8 @@ The take started 6,000 samples later, so its sound comes 6,000 samples early. **
 
 ```console
 $ groove align recorder.flac camera.flac --search 8000 --range 0:01 0:03 -o pair.flac
-The take is -6000 samples (-250.00 ms) late: distinct
+The take is 6000 samples (250.00 ms) early
+The match is clear
 
 Start    End  Delay  Match %  Next delay  Next %  Result
 24000  72000  -6000    99.82       -5979  -84.64  distinct

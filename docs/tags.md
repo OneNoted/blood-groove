@@ -1,6 +1,6 @@
 # Tags, pictures and cue sheets
 
-These commands write a new file in which the audio frames are the same bytes as before.
+These commands write a new file in which the audio frames are the same bytes as before. Groove checks every frame first, so a damaged recording is refused and not passed on. [Repair it](repair.md) before you tag it.
 
 ## Tags
 

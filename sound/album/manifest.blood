@@ -45,7 +45,7 @@ struct TrackList {
 }
 
 fn check_label(text: str) fails { sound.Fault } {
-    if text.trim().is_empty() || meta.printable(text) != text { fail .Refused("'${meta.printable(text)}' is not a title or name of one line") }
+    if text.trim().is_empty() || meta.printable(text) != text { fail .Refused("'${meta.excerpt(text)}' is not a title or name of one line") }
 }
 
 fn check_credit(title: str, artists: [str]) fails { sound.Fault } {

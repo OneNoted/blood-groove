@@ -19,9 +19,12 @@ pub struct Plan {
     pub credits: Vec<Credit>
 }
 
-fn position(text: str) -> sound.Position fails { sound.Fault } { sound.Position.parse(text) ?? fail .Refused("'${meta.printable(text)}' is not a sample number or a time") }
+fn position(text: str) -> sound.Position fails { sound.Fault } { sound.Position.parse(text) ?? fail .Refused("'${meta.excerpt(text)}' is not a sample number or a time") }
 
-fn duration(text: str, rate: u64) -> u64 fails { sound.Fault } { position(text)?.at(rate, 0)? }
+fn duration(text: str, rate: u64) -> u64 fails { sound.Fault } {
+    let length = sound.Length.parse(text) ?? fail .Refused("'${meta.excerpt(text)}' is not a number of samples or a time")
+    length.samples(rate)?
+}
 
 fn Plan.push(mut plan: Plan, track: u64, input: Option<u64>, span: sound.Span) fails { sound.Fault } {
     if span.len() > sound.MAX_SAMPLES - plan.samples { fail .Refused("track $track makes the album longer than FLAC can count") }

@@ -282,3 +282,9 @@ test "an ID3 tag in front of the signature is passed over" {
         for size in 0..start + 4 { assert (try Header.read(data.view_of()[..size])) is .Err(.Refused(_)) }
     }
 }
+
+test "a quoted line is short and has no control characters" {
+    assert excerpt("  a\tb  ") == "a b" && excerpt("x".repeat(80)).len() == 80
+    let long = excerpt("é".repeat(5000))
+    assert long.ends_with("é...") && long.len() == 83
+}

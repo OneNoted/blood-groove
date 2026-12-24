@@ -90,7 +90,7 @@ test "a rehearsal judges the player against the score" {
     let lesson = score.Score.parse("duet 120 432\nA4 18\n_ 6\nG4 24 -22\n")?
     let rendered = synth.duet(lesson, .Wire)
     let data = wav.file(rendered, synth.format(synth.DUET_RATE)?)?
-    let asked = RehearsalOptions { score: lesson, count_in: .Sample(0), take: .None, tolerance: 12 }
+    let asked = RehearsalOptions { score: lesson, count_in: sound.Length.parse("0").get()?, take: .None, tolerance: 12 }
     let page = shown(data, Options { span: sound.Span { start: 0, end: rendered.len() }, rehearsal: .Some(asked) })?
     let rehearsal = page.rehearsal ?? fail sound.Fault.Refused("no rehearsal")
     assert rehearsal.slot == 1 && rehearsal.bpm == 120 && rehearsal.report.centered == 1 && rehearsal.report.reference == 432

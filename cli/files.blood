@@ -9,7 +9,11 @@ fn say_json<T: std.Json>(value: T) needs { std.sys.Stdio } fails { std.sys.IoErr
 
 fn about(path: str, fault: sound.Fault) -> sound.Fault { .Refused("$path: ${fault.message()}") }
 
-fn open_source(path: str, data: [u8]) -> tape.Source fails { sound.Fault } { try { tape.Source.open(data)? } catch { fault => fail about(path, fault) } }
+fn open_source(path: str, data: [u8]) -> tape.Source fails { sound.Fault } {
+    let source = try { tape.Source.open(data)? } catch { fault => fail about(path, fault) }
+    source.name = path.clone()
+    source
+}
 
 fn with_source<R>(path: str, body: (tape.Source, [u8]) -> R fails E) -> R needs { std.sys.Fs } fails { sound.Fault, std.sys.IoError, E } {
     let file = tape.map(path)?

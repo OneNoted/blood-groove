@@ -28,7 +28,8 @@ mkdir build/try && cp -r examples build/try/ && cd build/try
 
 - Groove never replaces a file. Choose a new name each time.
 - A command with `-o` only shows its plan until you name the output file.
-- A position is a sample number, counted from 0 for each channel, or a time such as `7.5`, `0:07.5` or `1:02:07.5`. The word `end` is the end of the recording. A range includes its start and excludes its end.
+- A position is a sample number, counted from 0 for each channel, or a time with a colon, such as `0:07.5` or `1:02:07.5`. The word `end` is the end of the recording. A range includes its start and excludes its end.
 - Channels are counted from 0, so 0 is left and 1 is right.
+- Lengths, such as `--seek` and `--hold`, are samples or times as well.
 - `--json` prints the same facts for scripts.
 - The exit status is 0, or 1 when `compare` finds a difference, or 2 when something went wrong.

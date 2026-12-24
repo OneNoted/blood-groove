@@ -14,13 +14,23 @@ pub fn Fault.message(fault: Fault) -> str {
     }
 }
 
+fn in_words(kind: str) -> str {
+    match kind {
+        "str" => "text",
+        "u64" | "i64" => "a whole number",
+        "bool" => "true or false",
+        _ if kind.byte(0) >= 'A' && kind.byte(0) <= 'Z' => "an object",
+        _ => kind.clone(),
+    }
+}
+
 pub fn decode<T: std.Json>(text: str, what: str) -> T fails { Fault } {
     let decoded = try std.json.decode<T>(text)
     match move decoded {
         .Ok(value) => value,
         .Err(bad) => {
             let place = if bad.field is .Some(field) { "'$field'" } else { "byte ${bad.at}" }
-            fail .Refused("$what: expected ${bad.expected} at $place")
+            fail .Refused("$what: expected ${in_words(bad.expected)} at $place")
         },
     }
 }

@@ -16,12 +16,13 @@ fn header_text(before: meta.Header, updated: [u8], size: u64) -> str fails { sou
     table.text()
 }
 
-fn save_header(path: str, updated: [u8], header: meta.Header, data: [u8]) needs { std.sys.Fs } fails { sound.Fault, std.sys.IoError } {
+fn save_header(path: str, updated: [u8], source: tape.Source, header: meta.Header, data: [u8]) needs { std.sys.Fs } fails { sound.Fault, std.sys.IoError } {
     let _ = meta.Header.read(updated)?
-    tape.create(path) { file => write_header(updated, data[header.audio..], file)? }?
+    let frames = try { tape.read_through(data, header)? } catch { fault => fail source.blame(fault) }
+    tape.create(path) { file => write_header(updated, data[header.audio..frames.at], file)? }?
 }
 
-fn tags(args: Tags, header: meta.Header, data: [u8]) needs { std.sys.Fs, std.sys.Stdio } fails { sound.Fault, std.sys.IoError } {
+fn tags(args: Tags, source: tape.Source, header: meta.Header, data: [u8]) needs { std.sys.Fs, std.sys.Stdio } fails { sound.Fault, std.sys.IoError } {
     let load: Option<Vec<meta.Tag>> = .None
     if args.load is .Some(path) { load = .Some(sound.decode<Vec<meta.Tag>>(read_json(path)?, path)?) }
     let changes = load.is_some() || args.clear || !args.drop.is_empty() || !args.set.is_empty() || !args.add.is_empty()
@@ -38,7 +39,7 @@ fn tags(args: Tags, header: meta.Header, data: [u8]) needs { std.sys.Fs, std.sys
         if changes { meta.replace_part(mut parts, meta.Part.tags(revised)) }
         updated = meta.revise(header, parts, args.pad ?? .Auto)?
     }
-    if args.output is .Some(path) { save_header(path, updated, header, data)? }
+    if args.output is .Some(path) { save_header(path, updated, source, header, data)? }
     if args.json { say_json(revised.fields)? } else if args.output.is_none() {
         say(tags_text(revised.fields))?
         if plan { say("\n${header_text(header, updated, data.len())?}")? }
@@ -49,6 +50,7 @@ fn tags(args: Tags, header: meta.Header, data: [u8]) needs { std.sys.Fs, std.sys
 struct PictureRow {
     index: u64
     role: str
+    at: u64
     size: u64
     picture: meta.Picture
 }
@@ -58,38 +60,45 @@ fn picture_at(placed: [meta.Placed], index: u64) -> u64 fails { sound.Fault } {
     fail .Refused(if placed.is_empty() { "the recording has no pictures" } else { "there is no picture $index, the last one is ${placed.len() - 1}" })
 }
 
-fn art(args: Art, header: meta.Header, data: [u8]) needs { std.sys.Fs, std.sys.Stdio } fails { sound.Fault, std.sys.IoError } {
+fn save_picture(path: str, placed: [meta.Placed], index: u64, data: [u8]) needs { std.sys.Fs } fails { sound.Fault, std.sys.IoError } {
+    let found = placed[picture_at(placed, index)?]
+    if found.picture.is_link() { fail .Refused("picture $index is only a link") }
+    tape.create(path) { file => std.sys.Fs.write_all(file, data[found.at..found.at + found.size])? }?
+}
+
+fn art(args: Art, source: tape.Source, header: meta.Header, data: [u8]) needs { std.sys.Fs, std.sys.Stdio } fails { sound.Fault, std.sys.IoError } {
     let placed = header.pictures(data)?
-    let changes = args.front.is_some() || args.add.is_some() || args.drop.is_some()
-    if changes || args.extract.is_some() {
-        let path = args.output.clone() ?? fail .Refused("name the new file with -o")
-        if args.extract is .Some(index) {
-            let picture = placed[picture_at(placed, index)?]
-            if picture.picture.is_link() { fail .Refused("picture $index is only a link") }
-            tape.create(path) { file => std.sys.Fs.write_all(file, data[picture.at..picture.at + picture.size])? }?
-            return
-        }
-        save_header(path, meta.revise(header, art_parts(args, header, data, placed)?, args.pad)?, header, data)?
+    if args.extract is .Some(index) && args.output is .Some(path) {
+        save_picture(path, placed, index, data)?
         return
     }
-    if args.output.is_some() { fail .Refused("-o needs --front, --add, --drop or --extract") }
-    let rows = [PictureRow { index: i, role: placed[i].picture.label(), size: placed[i].size, picture: placed[i].picture.clone() } for i in 0..placed.len()]
+    let paints = args.front.is_some() || args.add.is_some()
+    let changes = paints || args.drop.is_some()
+    if args.description.is_some() && !paints { fail .Refused("--description belongs to --front or --add") }
+    if !changes && (args.output.is_some() || args.pad.is_some()) { fail .Refused("-o and --pad need a change, such as --front, --add or --drop") }
+    let updated = std.bytes.Bytes.new()
+    if changes {
+        updated = meta.revise(header, art_parts(args, header, data, placed)?, args.pad ?? .Auto)?
+        placed = meta.Header.read(updated)?.pictures(updated)?
+    }
+    if args.output is .Some(path) { save_header(path, updated, source, header, data)? }
     if args.json {
-        say_json(rows)?
-        return
+        say_json([PictureRow { index: i, role: placed[i].picture.label(), at: placed[i].at, size: placed[i].size, picture: placed[i].picture.clone() } for i in 0..placed.len()])?
+    } else if args.output.is_none() {
+        say(art_text(placed))?
+        if changes { say("\n${header_text(header, updated, data.len())?}")? }
     }
-    if rows.is_empty() {
-        say("The recording has no pictures.\n")?
-        return
-    }
+}
+
+fn art_text(placed: [meta.Placed]) -> str {
+    if placed.is_empty() { return "The recording has no pictures.\n" }
     let table = Table.of(["Index", "Role", "Media", "Width", "Height", "Bytes", "Description"])
-    for row in rows {
-        let picture = row.picture
+    for i in 0..placed.len() {
+        let picture = placed[i].picture
         let media = if picture.is_link() { "link" } else { picture.media.clone() }
-        let note = meta.printable(picture.description)
-        table.row(["${row.index}", row.role.clone(), media, "${picture.width}", "${picture.height}", "${row.size}", note])
+        table.row(["$i", picture.label(), media, "${picture.width}", "${picture.height}", "${placed[i].size}", meta.printable(picture.description)])
     }
-    say(table.text())?
+    table.text()
 }
 
 fn art_parts(args: Art, header: meta.Header, data: [u8], placed: [meta.Placed]) -> Vec<meta.Part> needs { std.sys.Fs } fails { sound.Fault, std.sys.IoError } {
@@ -105,30 +114,45 @@ fn art_parts(args: Art, header: meta.Header, data: [u8], placed: [meta.Placed]) 
     if role > meta.MOST_ROLE { fail .Refused("picture roles go from 0 to ${meta.MOST_ROLE}, not $role") }
     let file = tape.map(path)?
     defer tape.unmap(move file)
-    let picture = meta.Picture { role, description: args.description.clone(), ..meta.read_image(file.view_of())? }
+    let image = try { meta.read_image(file.view_of())? } catch { fault => fail about(path, fault) }
+    let picture = meta.Picture { role, description: args.description.clone() ?? "", ..image }
     meta.add_picture(mut parts, placed, picture, file.view_of(), args.front.is_some())?
     parts
 }
 
+fn read_sheet(path: str, source: tape.Source) -> cue.Sheet needs { std.sys.Fs } fails { sound.Fault, std.sys.IoError } {
+    let text = read_json(path)?
+    let sheet = if text.trim_view().starts_with("{") { cue.Sheet.from_json(text, path)? } else { cue.Sheet.parse(text, source.format, source.total)? }
+    let _ = sheet.pieces(source.format, source.total, .Next)?
+    sheet
+}
+
 fn cues(args: Cues, source: tape.Source, header: meta.Header, data: [u8]) needs { std.sys.Fs, std.sys.Stdio } fails { sound.Fault, std.sys.IoError } {
     let changes = args.load.is_some() || args.drop
-    if args.output.is_some() != changes { fail .Refused("--load and --drop write a new file, name it with -o") }
-    if args.output is .Some(path) {
-        let parts = header.parts(data)
-        if args.load is .Some(cue_path) {
-            let text = read_json(cue_path)?
-            let sheet = if text.trim_view().starts_with("{") { cue.Sheet.from_json(text, cue_path)? } else { cue.Sheet.parse(text, source.format, source.total)? }
-            let _ = sheet.pieces(source.format, source.total, .Next)?
-            meta.replace_part(mut parts, sheet.write()?)
-        } else {
-            let _ = cue.Sheet.find(header, data)?
-            meta.drop_parts(mut parts, .Cues)
-        }
-        save_header(path, meta.revise(header, parts, args.pad)?, header, data)?
+    if !changes && (args.output.is_some() || args.pad.is_some()) { fail .Refused("-o and --pad need a change, --load or --drop") }
+    let parts = header.parts(data)
+    if args.drop {
+        if header.find(.Cues).is_none() { fail .Refused("the recording has no cue sheet") }
+        meta.drop_parts(mut parts, .Cues)
+        let updated = meta.revise(header, parts, args.pad ?? .Auto)?
+        if args.output is .Some(path) { save_header(path, updated, source, header, data)? } else { say(header_text(header, updated, data.len())?)? }
         return
     }
-    let sheet = cue.Sheet.find(header, data)?
-    if args.text { say(sheet.text()?)? } else if args.json { say_json(sheet)? } else { say(cues_text(sheet.pieces(source.format, source.total, args.gaps)?))? }
+    let sheet = if args.load is .Some(path) { read_sheet(path, source)? } else { cue.Sheet.find(header, data)? }
+    let updated = std.bytes.Bytes.new()
+    if changes {
+        meta.replace_part(mut parts, sheet.write()?)
+        updated = meta.revise(header, parts, args.pad ?? .Auto)?
+    }
+    if args.output is .Some(path) { save_header(path, updated, source, header, data)? }
+    if args.text {
+        say(sheet.text()?)?
+    } else if args.json {
+        say_json(sheet)?
+    } else if args.output.is_none() {
+        say(cues_text(sheet.pieces(source.format, source.total, args.gaps)?))?
+        if changes { say("\n${header_text(header, updated, data.len())?}")? }
+    }
 }
 
 fn cues_text(pieces: [cue.Piece]) -> str {
@@ -169,25 +193,45 @@ fn split(args: Split, source: tape.Source, header: meta.Header, data: [u8]) need
     let sheet = cue.Sheet.find(header, data)?
     let credits = read_credits(args.credits)? ?? album.stored_credits(header.tags, sheet)?
     let cuttings = album.cuttings(sheet.pieces(source.format, source.total, args.gaps)?, header.tags, credits)?
+    let rows = [SplitRow { cutting: cutting.clone() } for cutting in cuttings]
     if args.output is .Some(prefix) {
-        let paths = ["$prefix${cutting.suffix}" for cutting in cuttings]
-        for path in paths { tape.check_new(path)? }
+        for row in mut rows { row.file = .Some("$prefix${row.cutting.suffix}") }
+        for row in rows { tape.check_new(row.file.clone() ?? "")? }
         let done: Vec<str> = []
         errdefer { for i in 0..done.len() { tape.remove_quiet(std.path.OsPath.from_str(done[i])) } }
-        for i in 0..cuttings.len() {
-            tape.create(paths[i]) { file => album.render_cutting(source, data, cuttings[i], file)? }?
-            done.push(paths[i].clone())
+        for i in 0..rows.len() {
+            let path = rows[i].file.clone() ?? break
+            let outcome = tape.create(path) { file => album.render_cutting(source, data, cuttings[i], file)? }?
+            rows[i].reused = .Some(outcome.reused)
+            rows[i].rebuilt = .Some(outcome.rebuilt)
+            done.push(path)
         }
     }
-    if args.json { say_json(cuttings)? } else { say(split_text(cuttings, args.output))? }
+    if args.json { say_json(rows)? } else { say(split_text(rows))? }
 }
 
-fn split_text(cuttings: [album.Cutting], prefix: Option<str>) -> str {
-    let table = Table.of(["Track", "Start", "End", "Samples", "Title", "File"])
-    for cutting in cuttings {
+@derive(std.Json)
+struct SplitRow {
+    @std.Json(flatten: true)
+    cutting: album.Cutting
+    @std.Json(omit_empty: true)
+    file: Option<str> = .None
+    @std.Json(omit_empty: true)
+    reused: Option<u64> = .None
+    @std.Json(omit_empty: true)
+    rebuilt: Option<u64> = .None
+}
+
+fn split_text(rows: [SplitRow]) -> str {
+    let names: Vec<str> = ["Track", "Start", "End", "Samples", "Title"]
+    if rows.any({ row => row.file.is_some() }) { names.append_move(["Copied", "Coded", "File"]) }
+    let table = Table.of(names)
+    for row in rows {
+        let cutting = row.cutting
         let title = meta.Tags { fields: cutting.tags.clone() }.first("TITLE") ?? ""
-        let file = if prefix is .Some(path) { "$path${cutting.suffix}" } else { "not written" }
-        table.row(["${cutting.number}", "${cutting.range.start}", "${cutting.range.end}", "${cutting.range.len()}", meta.printable(title), file])
+        let cells: Vec<str> = ["${cutting.number}", "${cutting.range.start}", "${cutting.range.end}", "${cutting.range.len()}", meta.printable(title)]
+        if row.file is .Some(path) { cells.append_move(["${row.reused ?? 0}", "${row.rebuilt ?? 0}", path.clone()]) }
+        table.row(cells)
     }
     table.text()
 }

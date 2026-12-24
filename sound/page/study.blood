@@ -16,7 +16,7 @@ pub struct MapOptions {
 
 pub struct RehearsalOptions {
     pub score: score.Score
-    pub count_in: sound.Position
+    pub count_in: sound.Length
     pub take: Option<u64>
     pub tolerance: u64
 }
@@ -131,7 +131,7 @@ fn draw_map(source: tape.Source, data: [u8], span: sound.Span, pair: [u64], opti
 }
 
 fn rehearse(source: tape.Source, data: [u8], span: sound.Span, pair: [u64], options: RehearsalOptions) -> Rehearsal fails { sound.Fault } {
-    let start = span.start + options.count_in.at(source.format.rate, 0)?
+    let start = span.start + options.count_in.samples(source.format.rate)?
     let chart = options.score.chart(source.format.rate, start)
     if chart.end > span.end { fail .Refused("the score ends at sample ${chart.end}, the page at ${span.end}") }
     let channel = options.take ?? pair[pair.len() - 1]

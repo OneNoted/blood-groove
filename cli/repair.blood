@@ -3,10 +3,15 @@ namespace groove
 fn salvage(args: Salvage, source: tape.Source, header: meta.Header, data: [u8]) needs { std.sys.Fs, std.sys.Stdio } fails { sound.Fault, std.sys.IoError } {
     let report = rescue.survey(data, header)?
     if args.output is .Some(path) {
-        report.check_budget(args.silence.at(source.format.rate, source.total)?)?
+        report.check_budget(args.silence.samples(source.format.rate)?)?
         tape.create(path) { file => rescue.salvage(source, data, report, file)? }?
     }
-    if args.json { say_json(report)? } else { say(damage_text(report))? }
+    if args.json {
+        say_json(report)?
+        return
+    }
+    say(damage_text(report))?
+    if args.output is .Some(path) && report.missing > 0 { say("\n$path plays silence instead of the ${report.missing} missing samples\n")? }
 }
 
 fn damage_text(report: rescue.Report) -> str {

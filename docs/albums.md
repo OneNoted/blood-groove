@@ -76,15 +76,15 @@ The recordings need the same sample rate, precision and speakers. Whole frames o
 
 ```console
 $ groove split herbarium.flac --gaps omit
-Track   Start     End  Samples  Title      File
-    1    5333  128000   122667  Coltsfoot  not written
-    2  132000  292000   160000  Foxglove   not written
-    3  298000  442000   144000  Sea Holly  not written
+Track   Start     End  Samples  Title
+    1    5333  128000   122667  Coltsfoot
+    2  132000  292000   160000  Foxglove
+    3  298000  442000   144000  Sea Holly
 $ groove split herbarium.flac --gaps omit -o herbarium
-Track   Start     End  Samples  Title      File
-    1    5333  128000   122667  Coltsfoot  herbarium-01.flac
-    2  132000  292000   160000  Foxglove   herbarium-02.flac
-    3  298000  442000   144000  Sea Holly  herbarium-03.flac
+Track   Start     End  Samples  Title      Copied  Coded  File
+    1    5333  128000   122667  Coltsfoot      30      1  herbarium-01.flac
+    2  132000  292000   160000  Foxglove       40      0  herbarium-02.flac
+    3  298000  442000   144000  Sea Holly      36      0  herbarium-03.flac
 $ groove compare herbarium-02.flac foxglove.wav
 Equal: 160000 samples in 2 channels
 ```

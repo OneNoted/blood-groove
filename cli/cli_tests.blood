@@ -6,9 +6,9 @@ struct Reply {
     err: str
 }
 
-fn ask(line: str) -> Reply needs { std.sys.Fs } {
+fn ask(move words: Vec<str>) -> Reply needs { std.sys.Fs } {
     provide { std.sys.Stdio.Capture } {
-        let status = answer([word.clone() for word in line.split(" ")])
+        let status = answer(words)
         Reply {
             status,
             out: std.text.from_utf8_lossy(std.sys.Stdio.Capture.stdout_bytes()),
@@ -18,16 +18,30 @@ fn ask(line: str) -> Reply needs { std.sys.Fs } {
 }
 
 fn told(line: str) -> str needs { std.sys.Fs, std.test.Asserts } {
-    let reply = ask(line)
+    let reply = ask(words_of(line))
     if reply.status != 0 { std.test.fail_msg("$line: ${reply.status} ${reply.err}") }
     reply.out
 }
 
 fn refused(line: str, part: str) -> bool needs { std.sys.Fs, std.test.Asserts } {
-    let reply = ask(line)
+    let reply = ask(words_of(line))
     if reply.status == 2 && reply.out.is_empty() && reply.err.contains(part) { return true }
     std.test.fail_msg("$line: ${reply.status} ${reply.out} ${reply.err}")
     false
+}
+
+fn words_of(line: str) -> Vec<str> {
+    let words: Vec<str> = []
+    let parts = line.split("\"")
+    for i in 0..parts.len() { if i % 2 == 1 { words.push(parts[i].clone()) } else { words.append_move(parts[i].split_whitespace()) } }
+    words
+}
+
+fn spoil(path: str, at: u64) needs { std.sys.Fs } fails { std.sys.IoError } {
+    let data = std.bytes.Bytes.from_vec(std.sys.Fs.read(path)?)
+    let place = data.slice_mut(at, at + 6)
+    let _ = place.copy_bytes("broken")
+    std.sys.Fs.write_atomic(path, data)?
 }
 
 fn put(path: str, text: str) needs { std.sys.Fs } fails { std.sys.IoError } { std.sys.Fs.write_atomic(path, text)? }
@@ -35,7 +49,8 @@ fn put(path: str, text: str) needs { std.sys.Fs } fails { std.sys.IoError } { st
 test "the version is that of the package" {
     provide { std.sys.SystemFs } {
         let manifest = std.sys.Fs.read_text("package.blood")?
-        assert manifest.contains("version: \"${told("--version").trim().replace("groove ", "")}\"")
+        let shown = told("--version").trim()
+        assert shown.starts_with("groove ") && manifest.contains("version: \"${shown[7..]}\"")
     }
 }
 
@@ -50,7 +65,37 @@ test "every command explains itself" {
 
 test "wrong words are refused before any file is read" {
     provide { std.sys.MemFs } {
-        for line in ["paint", "demo", "demo a.wav b.wav", "cut a b 5 0:61", "tags a --pad much", "encode a b --lpc many", "study a b --tune", "art a --drop some", "study a b --take 1", "join", "join -o a.flac"] { assert refused(line, "") }
+        for line in ["paint", "demo", "demo a.wav b.wav", "cut a b 5 0:61", "tags a --pad much", "encode a b --lpc many", "study a b --tune", "art a --drop some", "study a b --take 1", "join", "join -o a.flac", "encode a b --seek end", "marks a --hold end"] { assert refused(line, "") }
+    }
+}
+
+test "options that would do nothing are refused" {
+    provide { std.sys.MemFs } {
+        for line in [
+            "study a b --size 512", "study a b --columns 9", "study a b --ceiling -3", "study a b --count-in 5", "study a b --tolerance 5", "study a b --gaps omit",
+            "encode a b --direct --lpc 5", "encode a b --direct --partitions 2", "align a b --shift 5 --checks 4", "align a b --shift 5 --search 40", "align a b --shift 5 --range 0 9",
+            "art a --extract 0", "art a --extract 0 --drop 1 -o b", "art a --drop 0 --description x -o b", "cues a --json --gaps omit", "cues a --drop --text", "salvage a --silence 9",
+        ] { assert refused(line, "error: the argument '--") }
+        told("demo song.wav --bars 1")
+        told("encode song.wav song.flac")
+        for line in ["art song.flac --description x", "art song.flac --pad 5", "art song.flac -o b", "cues song.flac --pad 5", "cues song.flac -o b", "tags song.flac -o b", "marks song.flac --quiet 241"] { assert refused(line, "groove: ") }
+        assert std.sys.Fs.list(".")?.len() == 2
+    }
+}
+
+test "a damaged file is named, and no command copies the damage" {
+    provide { std.sys.MemFs } {
+        told("demo song.wav --bars 1")
+        told("encode song.wav song.flac")
+        std.sys.Fs.write_atomic("hurt.flac", std.sys.Fs.read("song.flac")?)?
+        spoil("hurt.flac", 40000)?
+        put("cover.jpg", "x")?
+        for line in [
+            "compare song.flac hurt.flac", "join song.flac hurt.flac -o new.flac", "decode hurt.flac new.wav", "frames hurt.flac", "locate hurt.flac end", "tags hurt.flac --set A=1 -o new.flac",
+            "reindex hurt.flac new.flac --seek 0", "reindex hurt.flac new.flac", "encode hurt.flac new.flac", "verify hurt.flac", "cut hurt.flac new.flac 0 end",
+        ] { assert refused(line, if line.starts_with("locate") { "sample 48000" } else { "groove: hurt.flac: wrong checksum in the frame at byte " }) }
+        assert refused("art song.flac --front cover.jpg", "cover.jpg: ") && std.sys.Fs.list(".")?.len() == 4
+        assert told("salvage hurt.flac -o saved.flac --silence 0:01").contains("saved.flac plays silence instead of the 4096 missing samples")
     }
 }
 
@@ -78,11 +123,11 @@ test "a session from the song to a mix" {
         assert told("info song.flac").contains("FLAC, 48000 samples, 24000 Hz, 16 bits, 2 channels") && told("verify song.flac").contains("MD5")
         assert told("compare song.wav song.flac").contains("48000")
         assert told("cut song.flac part.flac 0:00.5 end").contains("frames copied unchanged")
-        assert ask("compare song.flac part.flac").status == 1
+        assert ask(words_of("compare song.flac part.flac")).status == 1
         let plan = told("join song.flac@0-12000 part.flac")
         assert plan.contains("12000") && !std.sys.Fs.exists("whole.flac")?
         told("join song.flac@0-12000 part.flac -o whole.flac")
-        assert ask("compare song.wav whole.flac").status == 0
+        assert ask(words_of("compare song.wav whole.flac")).status == 0
         assert told("tags whole.flac --set TITLE=Morning").starts_with("ARTIST=Citrus\nTITLE=Morning\n") && told("tags whole.flac") == "ARTIST=Citrus\n"
         put("mix.json", r#"{"version":1,"title":"Mix","rate":24000,"samples":48000,"region":{"start":0,"end":48000},"cuts":[{"start":0,"end":24000},{"start":0,"end":24000,"join":2400,"reverse":true}]}"#)?
         assert told("montage song.flac mix.json").contains("Mix: 45600 samples")

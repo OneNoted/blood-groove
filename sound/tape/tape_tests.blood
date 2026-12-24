@@ -225,3 +225,15 @@ test "an old Flake file numbers samples without saying so" {
     }
     assert read_all(data, .None)?.planes == block.planes
 }
+
+test "a named source puts its name before the fault" {
+    let data = flac_file(ramp(1000), Recipe { format: stereo()?, total: 1000, block: .Some(256) })?
+    data.set(data.len() - 1, data.byte(data.len() - 1) ^ 1)
+    let source = Source.open(data)?
+    source.name = "take.flac"
+    let reader = source.reader(data, source.whole())
+    let last = try { while reader.next(source, data)? is .Some(_) {} }
+    assert last is .Err(.Refused(why)) && why.starts_with("take.flac: wrong checksum in the frame at byte ")
+    let other = Source { format: sound.Format.new(9000, 2, 16, .None)?, name: "other.wav", ..source.clone() }
+    assert (try source.check_like(other)) is .Err(.Refused(why)) && why.contains("take.flac has 8000 Hz, 16 bits, 2 channels, other.wav has 9000 Hz")
+}

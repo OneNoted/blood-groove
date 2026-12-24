@@ -9,6 +9,14 @@ pub struct Source {
     pub format: sound.Format
     pub total: u64
     pub kind: Kind
+    pub name: str = ""
+}
+
+fn Source.called(source: Source, otherwise: str) -> str { if source.name.is_empty() { otherwise.clone() } else { source.name.clone() } }
+
+pub fn Source.blame(source: Source, fault: sound.Fault) -> sound.Fault {
+    if source.name.is_empty() { return fault.clone() }
+    .Refused("${source.name}: ${fault.message()}")
 }
 
 pub fn Source.open(data: [u8]) -> Source fails { sound.Fault } {
@@ -23,16 +31,12 @@ pub fn Source.open(data: [u8]) -> Source fails { sound.Fault } {
     Source { format: header.info.format, total, kind: .Flac(header) }
 }
 
-fn count_samples(data: [u8], header: meta.Header) -> u64 fails { sound.Fault } {
-    let frames = Frames.first(header)
-    while frames.next(data, header)? is .Some(_) {}
-    frames.sample
-}
+fn count_samples(data: [u8], header: meta.Header) -> u64 fails { sound.Fault } { read_through(data, header)?.sample }
 
 pub fn Source.header(source: Source) -> meta.Header fails { sound.Fault } {
     match source.kind {
         .Flac(header) => header.clone(),
-        .Wave(_) => fail .Refused("this needs a FLAC file, not a WAVE file"),
+        .Wave(_) => fail source.blame(.Refused("this needs a FLAC file, not a WAVE file")),
     }
 }
 
@@ -46,5 +50,9 @@ pub fn Source.tags(source: Source) -> meta.Tags {
 pub fn Source.whole(source: Source) -> sound.Span { sound.Span { start: 0, end: source.total } }
 
 pub fn Source.check_like(source: Source, other: Source) fails { sound.Fault } {
-    if source.format != other.format { fail .Refused("the recordings differ in rate, bit depth, channels or speaker layout") }
+    if source.format == other.format { return }
+    let ours = source.format.label()
+    let theirs = other.format.label()
+    if ours == theirs { fail .Refused("the recordings have different speakers") }
+    fail .Refused("the recordings differ: ${source.called("one")} has $ours, ${other.called("another")} has $theirs")
 }

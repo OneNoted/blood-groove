@@ -1,0 +1,44 @@
+namespace tone
+
+@derive(Copy, Eq)
+pub enum Pick {
+    Channel(u64)
+    Mid
+    Side
+}
+
+impl cli.Value for Pick {
+    fn kind() -> cli.Kind { .One }
+    fn choices() -> Vec<str> { [] }
+    fn read(move texts: Vec<str>) -> Pick fails { cli.ValueError } {
+        let text = texts[texts.len() - 1].clone()
+        if text == "mid" { return .Mid }
+        if text == "side" { return .Side }
+        .Channel(sound.parse_number(text, sound.MAX_CHANNELS - 1) ?? fail cli.ValueError { text, expected: "a channel number, mid or side" })
+    }
+}
+
+pub fn Pick.label(pick: Pick) -> str {
+    match pick {
+        .Channel(channel) => "$channel",
+        .Mid => "mid",
+        .Side => "side",
+    }
+}
+
+pub fn Pick.check(pick: Pick, channels: u64) fails { sound.Fault } {
+    match pick {
+        .Channel(channel) if channel >= channels => fail .Refused("there is no channel $channel, the last one is ${channels - 1}"),
+        .Mid | .Side if channels != 2 => fail .Refused("mid and side need a stereo recording"),
+        _ => {},
+    }
+}
+
+pub fn Pick.samples(pick: Pick, block: sound.Block, bits: u64) -> Vec<f64> {
+    let scale = 1.0 / (1u64 << (bits - 1)).to_f64()
+    let sign: i64 = if pick == .Side { -1 } else { 1 }
+    match pick {
+        .Channel(channel) => [value.to_f64() * scale for value in block.planes[channel]],
+        .Mid | .Side => [(block.planes[0][i] + sign * block.planes[1][i]).to_f64() * 0.5 * scale for i in 0..block.len()],
+    }
+}

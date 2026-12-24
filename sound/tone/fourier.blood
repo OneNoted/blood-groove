@@ -1,0 +1,95 @@
+namespace tone
+
+pub const LARGEST_WINDOW: u64 = 32768
+
+pub struct Complex {
+    pub real: Vec<f64>
+    pub imag: Vec<f64>
+}
+
+pub fn Complex.zeros(size: u64) -> Complex { Complex { real: Vec.filled(size, 0.0), imag: Vec.filled(size, 0.0) } }
+
+pub struct Fourier {
+    pub size: u64
+    pub hann: Vec<f64>
+    order: Vec<u64>
+    cosine: Vec<f64>
+    sine: Vec<f64>
+}
+
+fn is_power_of_two(value: u64) -> bool { value.popcount() == 1 }
+
+pub fn check_window(size: u64, least: u64, most: u64) fails { sound.Fault } {
+    if !is_power_of_two(size) || size < least || size > most { fail .Refused("the window is a power of two from $least to $most, not $size") }
+}
+
+pub fn Fourier.new(size: u64) -> Fourier requires size >= 2 && size.popcount() == 1 {
+    let bits = size.trailing_zeros()
+    let angles = [std.f64.TAU * i.to_f64() / size.to_f64() for i in 0..size]
+    Fourier {
+        size,
+        hann: [0.5 - 0.5 * angle.cos() for angle in angles],
+        order: [i.reverse_bits() >> (64 - bits) for i in 0..size],
+        cosine: [angle.cos() for angle in angles.view_of()[..size / 2]],
+        sine: [angle.sin() for angle in angles.view_of()[..size / 2]],
+    }
+}
+
+fn Fourier.turn(plan: Fourier, mut data: Complex, sign: f64) requires data.real.len() == plan.size && data.imag.len() == plan.size {
+    for i in 0..plan.size {
+        let j = plan.order[i]
+        if i < j {
+            data.real.swap(i, j)
+            data.imag.swap(i, j)
+        }
+    }
+    let half: u64 = 1
+    while half < plan.size {
+        let stride = plan.size / (2 * half)
+        for group in 0..stride {
+            for j in 0..half {
+                let left = group * 2 * half + j
+                let right = left + half
+                let c = plan.cosine[j * stride]
+                let s = sign * plan.sine[j * stride]
+                let x = c * data.real[right] - s * data.imag[right]
+                let y = s * data.real[right] + c * data.imag[right]
+                data.real[right] = data.real[left] - x
+                data.imag[right] = data.imag[left] - y
+                data.real[left] += x
+                data.imag[left] += y
+            }
+        }
+        half *= 2
+    }
+}
+
+pub fn Fourier.forward(plan: Fourier, mut data: Complex) { plan.turn(mut data, -1.0) }
+
+pub fn Fourier.inverse(plan: Fourier, mut data: Complex) {
+    plan.turn(mut data, 1.0)
+    let scale = 1.0 / plan.size.to_f64()
+    for value in mut data.real { value *= scale }
+    for value in mut data.imag { value *= scale }
+}
+
+pub fn Fourier.powers(plan: Fourier, ring: [f64], first: u64, count: u64) -> Vec<f64> requires count > 1 && count <= plan.size {
+    let pad = (plan.size - count) / 2
+    let data = Complex.zeros(plan.size)
+    let gain = 0.0
+    for i in 0..count {
+        let weight = plan.hann[pad + i]
+        data.real[pad + i] = ring[(first + i) % ring.len()] * weight
+        gain += weight
+    }
+    plan.forward(mut data)
+    let half = plan.size / 2
+    let powers = Vec.with_capacity<f64>(half + 1)
+    for bin in 0..half + 1 {
+        let scale = (if bin == 0 || bin == half { 1.0 } else { 2.0 }) / gain
+        let x = data.real[bin] * scale
+        let y = data.imag[bin] * scale
+        powers.push(x * x + y * y)
+    }
+    powers
+}

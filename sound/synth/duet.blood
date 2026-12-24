@@ -1,0 +1,55 @@
+namespace synth
+
+@derive(Copy, Eq, cli.Value)
+pub enum Voice { Reed, Wire, Nylon }
+
+pub fn format(rate: u64) -> sound.Format fails { sound.Fault } { sound.Format.new(rate, 2, 16, .None)? }
+
+fn bend(event: score.Event, time: f64) -> f64 {
+    let depth = event.vibrato.to_f64() * fade((time - 0.085) / 0.15)
+    event.cents.to_f64() + depth * (time * 33.3 + 0.35 * (time * 2.7).sin()).sin()
+}
+
+fn reed(piece: score.Score, event: score.Event) -> sound.Block {
+    let rate = DUET_RATE.to_f64()
+    let count = piece.sample(DUET_RATE, event.end) - piece.sample(DUET_RATE, event.start)
+    let step = std.f64.TAU * piece.pitch(event) / rate
+    let guide = Vec.with_capacity<i64>(count)
+    let player = Vec.with_capacity<i64>(count)
+    let seed = 112589 + event.start
+    let last_noise = 0.0
+    let phase = 0.0
+    for i in 0..count {
+        let t = i.to_f64() / rate
+        let left = (count - 1 - i).to_f64() / rate
+        let p = step * i.to_f64()
+        let hammer = (-t * 9.0).exp()
+        let struck = p.sin() + 0.22 * hammer * (p * 2.0).sin() + 0.09 * hammer * (p * 3.0).sin()
+        let damper = fade(t / 0.004) * fade(left / 0.038)
+        guide.push((12600.0 * struck * damper * (0.62 + 0.38 * (-t * 4.3).exp())).round().to_i64())
+        seed = next_seed(seed)
+        let noise = noise_of(seed)
+        let breath = (noise - last_noise) * (0.004 + 0.026 * (-t * 42.0).exp())
+        last_noise = noise
+        let blown = phase.sin() + 0.14 * (phase * 2.0).sin() + 0.26 * (phase * 3.0).sin() + 0.05 * (phase * 5.0).sin()
+        let pressure = fade(t / 0.025) * fade(left / 0.060) * (0.88 + 0.12 * (-t * 2.6).exp())
+        let tremolo = 1.0 + 0.032 * (t * 33.3 + 0.8).sin()
+        player.push((15200.0 * pressure * tremolo * (blown + breath)).round().to_i64())
+        phase += step * (bend(event, t) / 1200.0).exp2()
+    }
+    sound.Block { planes: [guide, player] }
+}
+
+pub fn duet(piece: score.Score, voice: Voice) -> sound.Block {
+    let whole = sound.Block { planes: [[], []] }
+    for event in piece.events {
+        whole.append(sound.Block.silence(2, piece.sample(DUET_RATE, event.start) - whole.len()))
+        whole.append(match voice {
+            .Reed => reed(piece, event),
+            .Wire => pluck(piece, event, WIRE),
+            .Nylon => pluck(piece, event, NYLON),
+        })
+    }
+    whole.append(sound.Block.silence(2, piece.sample(DUET_RATE, piece.ticks) - whole.len()))
+    whole
+}

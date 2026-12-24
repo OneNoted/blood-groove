@@ -1,0 +1,100 @@
+namespace score
+
+const SHORTEST_PROBE: u64 = 32
+
+@derive(Copy, Eq, std.Json, std.Enum)
+@std.Json(rename_all: "kebab-case")
+pub enum Verdict { Short, Unclear, Unstable, Centered, Flat, Sharp }
+
+@derive(std.Json)
+pub struct Assessment {
+    pub target: Note
+    pub measurements: Vec<tone.PitchFrame>
+    pub voiced: u64 = 0
+    pub beats: Option<f64> = .None
+    pub cents: Option<f64> = .None
+    pub span: Option<f64> = .None
+    pub profile: Option<tone.Harmonics> = .None
+    pub verdict: Verdict = .Unclear
+}
+
+@derive(std.Json)
+pub struct Coaching {
+    pub channel: str
+    pub rate: u64
+    pub reference: u64
+    pub tolerance: u64
+    pub partials: bool
+    pub centered: u64
+    pub measured: u64
+    pub results: Vec<Assessment>
+}
+
+pub struct Options {
+    pub channel: u64
+    pub tolerance: u64
+    pub partials: bool
+}
+
+fn probes(note: Note, size: u64) -> Vec<sound.Span> {
+    let length = note.end - note.start
+    let half = std.num.min(length / 4, size / 2)
+    if half < SHORTEST_PROBE { return [] }
+    [sound.Span { start: note.start + quarter * length / 4 - half, end: note.start + quarter * length / 4 + half } for quarter in 1..4u64]
+}
+
+fn assess(target: Note, move measurements: Vec<tone.PitchFrame>, tolerance: u64) -> Assessment {
+    let offsets: Vec<f64> = []
+    for frame in measurements { if frame.hz is .Some(hz) { offsets.push(1200.0 * (hz / target.hz).log2()) } }
+    let found = Assessment { target: target.clone(), voiced: offsets.len(), verdict: if measurements.is_empty() { .Short } else { .Unclear }, measurements }
+    if offsets.len() < 2 { return found }
+    offsets.sort_by { a, b => if a < b { .Less } else if a > b { .Greater } else { .Equal } }
+    let last = offsets.len() - 1
+    let span = offsets[last] - offsets[0]
+    found.span = .Some(span)
+    if span >= 100.0 {
+        found.verdict = .Unstable
+        return found
+    }
+    let cents = 0.5 * (offsets[last / 2] + offsets[(last + 1) / 2])
+    found.cents = .Some(cents)
+    found.beats = .Some(target.hz * ((cents / 1200.0).exp2() - 1.0).abs())
+    found.verdict = if cents.abs() <= tolerance.to_f64() { .Centered } else if cents < 0.0 { .Flat } else { .Sharp }
+    found
+}
+
+pub fn Chart.coach(chart: Chart, samples: [f64], options: Options) -> Coaching fails { sound.Fault } {
+    if samples.len() != chart.end - chart.start { fail .Refused("the recording is shorter than the score") }
+    if options.tolerance == 0 || options.tolerance > 100 { fail .Refused("the tolerance is 1 to 100 cents, not ${options.tolerance}") }
+    let tuner = tone.Tuner.new(tone.PitchConfig { reference: chart.reference, ..tone.PitchConfig.usual(chart.rate) })?
+    let results: Vec<Assessment> = []
+    for note in chart.notes {
+        let spans = probes(note, tuner.config.size)
+        let frames = [tuner.frame(span.start, samples[span.start - chart.start..span.end - chart.start]) for span in spans]
+        let result = assess(note, frames, options.tolerance)
+        if options.partials && result.cents.is_some() && result.measurements[1].hz is .Some(hz) {
+            result.profile = tone.Harmonics.of(samples[spans[1].start - chart.start..spans[1].end - chart.start], spans[1].start, chart.rate, hz)
+        }
+        results.push(result)
+    }
+    Coaching {
+        channel: "${options.channel}",
+        rate: chart.rate,
+        reference: chart.reference,
+        tolerance: options.tolerance,
+        partials: options.partials,
+        centered: results.count { result => result.verdict == .Centered },
+        measured: results.count { result => result.cents.is_some() },
+        results,
+    }
+}
+
+pub fn listen(source: tape.Source, data: [u8], chart: Chart, options: Options) -> Coaching fails { sound.Fault } {
+    let pick = tone.Pick.Channel(options.channel)
+    pick.check(source.format.channels)?
+    let span = sound.span_between(.Sample(chart.start), .Sample(chart.end), source.format.rate, source.total)?
+    let samples = Vec.with_capacity<f64>(span.len())
+    let reader = source.reader(data, span)
+    while reader.next(source, data)? is .Some(block) { samples.append_copy(pick.samples(block, source.format.bits)) }
+    chart.coach(samples, options)?
+}

@@ -1,0 +1,63 @@
+namespace tone
+
+const SHORTEST: u64 = 4
+
+@derive(Copy)
+pub struct Period {
+    pub samples: Option<f64> = .None
+    pub clarity: f64 = 0.0
+    pub level: f64
+}
+
+fn lag_curve(plan: Fourier, samples: [f64]) -> Vec<f64> requires samples.len() >= 4 && samples.len() * 2 <= plan.size {
+    let count = samples.len()
+    let data = Complex.zeros(plan.size)
+    let energy = 0.0
+    for i in 0..count {
+        data.real[i] = samples[i]
+        energy += 2.0 * samples[i] * samples[i]
+    }
+    plan.forward(mut data)
+    for i in 0..plan.size {
+        data.real[i] = data.real[i] * data.real[i] + data.imag[i] * data.imag[i]
+        data.imag[i] = 0.0
+    }
+    plan.inverse(mut data)
+    let curve = Vec.with_capacity<f64>(count / 2 + 2)
+    for lag in 0..count / 2 + 2 {
+        curve.push(if energy > 0.0 { 2.0 * data.real[lag] / energy } else { 0.0 })
+        energy -= samples[lag] * samples[lag] + samples[count - 1 - lag] * samples[count - 1 - lag]
+    }
+    curve
+}
+
+fn centered(samples: [f64]) -> (Vec<f64>, f64) {
+    let sum = 0.0
+    for sample in samples { sum += sample }
+    let mean = sum / samples.len().to_f64()
+    let moved = [sample - mean for sample in samples]
+    let energy = 0.0
+    for sample in moved { energy += sample * sample }
+    (moved, energy)
+}
+
+pub fn Period.find(plan: Fourier, samples: [f64], gate: f64, clarity: f64) -> Period requires samples.len() >= SHORTEST {
+    let (moved, energy) = centered(samples)
+    let best = Period { level: (energy / samples.len().to_f64()).sqrt() }
+    if best.level <= gate { return best }
+    let curve = lag_curve(plan, moved)
+    let peaks: Vec<(f64, f64)> = []
+    let crossed = false
+    for lag in 1..curve.len() - 1 {
+        crossed = crossed || curve[lag] <= 0.0
+        if !crossed || curve[lag] <= 0.0 || curve[lag] <= curve[lag - 1] || curve[lag] < curve[lag + 1] { continue }
+        let before = curve[lag - 1]
+        let after = curve[lag + 1]
+        let offset = 0.5 * (before - after) / (before - 2.0 * curve[lag] + after)
+        let height = std.f64.min(curve[lag] - 0.25 * (before - after) * offset, 1.0)
+        best.clarity = std.f64.max(best.clarity, height)
+        if height >= clarity { peaks.push((lag.to_f64() + offset, height)) }
+    }
+    for (samples, height) in peaks { if height >= best.clarity - 0.03 { return Period { samples: .Some(samples), clarity: height, level: best.level } } }
+    best
+}

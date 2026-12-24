@@ -1,0 +1,195 @@
+namespace tone
+
+const MOST_FRAMES: u64 = 65536
+pub const SMALLEST_WINDOW: u64 = 64
+
+@derive(Copy, std.Json)
+pub struct PitchConfig {
+    pub rate: u64
+    pub size: u64
+    pub hop: u64
+    pub low: u64 = 40
+    pub high: u64
+    pub gate: u64 = 60
+    pub clarity: u64 = 85
+    pub reference: u64 = CONCERT_PITCH
+}
+
+pub fn PitchConfig.usual(rate: u64) -> PitchConfig {
+    let size = SMALLEST_WINDOW
+    while size * 16 < rate && size < LARGEST_WINDOW { size *= 2 }
+    PitchConfig { rate, size, hop: size / 4, high: std.num.min(rate / 4, 1600) }
+}
+
+pub fn PitchConfig.check(config: PitchConfig) fails { sound.Fault } {
+    check_window(config.size, SMALLEST_WINDOW, LARGEST_WINDOW)?
+    check_reference(config.reference)?
+    if config.hop < config.size / 16 || config.hop > config.size { fail .Refused("the hop is ${config.size / 16} to ${config.size} samples for this window, not ${config.hop}") }
+    if config.low < 1 || config.low >= config.high || config.high > config.rate / 4 { fail .Refused("the pitch range needs a low and a higher frequency of up to ${config.rate / 4} Hz") }
+    if config.high * config.size < 2 * config.rate { fail .Refused("the window is too short for two cycles of ${config.high} Hz") }
+    if config.gate < 1 || config.gate > 160 { fail .Refused("the gate is 1 to 160 dB, not ${config.gate}") }
+    if config.clarity < 50 || config.clarity > 100 { fail .Refused("the clarity is 50 to 100 percent, not ${config.clarity}") }
+}
+
+@derive(Copy, Eq, std.Json, std.Enum)
+@std.Json(rename_all: "kebab-case")
+pub enum Voicing { Voiced, Quiet, Irregular, Range }
+
+@derive(std.Json)
+pub struct PitchFrame {
+    pub start: u64
+    pub end: u64
+    pub center: u64
+    pub hz: Option<f64> = .None
+    pub note: Option<Note> = .None
+    pub reason: Voicing
+    pub clarity: f64
+    pub ac_db: Option<f64>
+}
+
+pub struct Tuner {
+    pub config: PitchConfig
+    plan: Fourier
+}
+
+pub fn Tuner.new(config: PitchConfig) -> Tuner fails { sound.Fault } {
+    config.check()?
+    Tuner { config, plan: Fourier.new(2 * config.size) }
+}
+
+pub fn Tuner.frame(tuner: Tuner, start: u64, samples: [f64]) -> PitchFrame requires samples.len() >= SMALLEST_WINDOW {
+    let config = tuner.config
+    let gate = 10.0f64.pow(- config.gate.to_f64() / 20.0)
+    let period = Period.find(tuner.plan, samples, gate, config.clarity.to_f64() / 100.0)
+    let frame = PitchFrame {
+        start,
+        end: start + samples.len(),
+        center: start + samples.len() / 2,
+        reason: if period.level <= gate { .Quiet } else { .Irregular },
+        clarity: period.clarity,
+        ac_db: level.decibels(period.level),
+    }
+    if period.samples is .Some(length) {
+        let hz = config.rate.to_f64() / length
+        frame.reason = .Range
+        if hz >= config.low.to_f64() && hz <= config.high.to_f64() && length * 2.0 <= samples.len().to_f64() {
+            frame.hz = .Some(hz)
+            frame.note = .Some(Note.of(hz, config.reference))
+            frame.reason = .Voiced
+        }
+    }
+    frame
+}
+
+pub struct Tracker {
+    tuner: Tuner
+    start: u64
+    ring: Vec<f64>
+    seen: u64 = 0
+    measured: u64 = 0
+    frames: Vec<PitchFrame> = []
+}
+
+pub fn Tracker.new(config: PitchConfig, start: u64) -> Tracker fails { sound.Fault } { Tracker { tuner: Tuner.new(config)?, start, ring: Vec.filled(config.size, 0.0) } }
+
+fn Tracker.measure(mut tracker: Tracker) fails { sound.Fault } {
+    let size = tracker.tuner.config.size
+    let count = std.num.min(tracker.seen, size)
+    if tracker.frames.len() >= MOST_FRAMES { fail .Refused("more than $MOST_FRAMES windows, use a shorter --range or a longer --hop") }
+    if count < SMALLEST_WINDOW { fail .Refused("pitch needs at least $SMALLEST_WINDOW samples") }
+    let offset = tracker.seen - count
+    let samples = [tracker.ring[(offset + i) % size] for i in 0..count]
+    tracker.frames.push(tracker.tuner.frame(tracker.start + offset, samples))
+    tracker.measured = tracker.seen
+}
+
+pub fn Tracker.add(mut tracker: Tracker, samples: [f64]) fails { sound.Fault } {
+    let config = tracker.tuner.config
+    for sample in samples {
+        tracker.ring[tracker.seen % config.size] = sample
+        tracker.seen += 1
+        if tracker.seen >= config.size && (tracker.seen - config.size) % config.hop == 0 { tracker.measure()? }
+    }
+}
+
+pub fn Tracker.finish(mut tracker: Tracker) -> Vec<PitchFrame> fails { sound.Fault } {
+    if tracker.measured != tracker.seen || tracker.seen == 0 { tracker.measure()? }
+    std.mem.take(mut tracker.frames)
+}
+
+@derive(std.Json)
+pub struct HeldNote {
+    pub start: u64
+    pub end: u64
+    pub frames: u64
+    pub name: str
+    pub midi: i64
+    pub cents: f64
+    pub spread: f64
+    pub clarity: f64
+}
+
+fn edge(frames: [PitchFrame], index: u64) -> u64 {
+    if index == 0 { return frames[0].start }
+    if index == frames.len() { return frames[index - 1].end }
+    (frames[index - 1].center + frames[index].center) / 2
+}
+
+fn hold(frames: [PitchFrame], first: u64, target: Note) -> (HeldNote, u64) {
+    let start = edge(frames, first)
+    let held = HeldNote { start, end: start, frames: 0, name: target.name.clone(), midi: target.midi, cents: 0.0, spread: 0.0, clarity: 0.0 }
+    let squares = 0.0
+    let next = first
+    while next < frames.len() {
+        let current = frames[next].note.clone() ?? break
+        let cents = (current.midi - target.midi).to_f64() * 100.0 + current.cents
+        if cents.abs() > 60.0 { break }
+        let end = edge(frames, next + 1)
+        let weight = (end - held.end).to_f64()
+        let delta = cents - held.cents
+        held.end = end
+        held.cents += delta * weight / (end - start).to_f64()
+        held.clarity += weight * frames[next].clarity
+        squares += weight * delta * (cents - held.cents)
+        next += 1
+    }
+    let length = (held.end - start).to_f64()
+    held.frames = next - first
+    held.clarity /= length
+    held.spread = if squares > 0.0 { (squares / length).sqrt() } else { 0.0 }
+    (held, next)
+}
+
+pub fn held_notes(frames: [PitchFrame], least: u64) -> Vec<HeldNote> {
+    let found: Vec<HeldNote> = []
+    let next: u64 = 0
+    while next < frames.len() {
+        if frames[next].note is .Some(target) {
+            let (held, after) = hold(frames, next, target)
+            if held.frames >= least { found.push(held) }
+            next = after
+        } else {
+            next += 1
+        }
+    }
+    found
+}
+
+@derive(std.Json)
+pub struct PitchReport {
+    pub config: PitchConfig
+    pub channel: str
+    pub range: sound.Span
+    pub minimum: u64
+    pub frames: Vec<PitchFrame>
+    pub notes: Vec<HeldNote>
+}
+
+pub fn track_pitch(source: tape.Source, data: [u8], span: sound.Span, config: PitchConfig, pick: Pick, minimum: u64) -> PitchReport fails { sound.Fault } {
+    pick.check(source.format.channels)?
+    let tracker = Tracker.new(config, span.start)?
+    let reader = source.reader(data, span)
+    while reader.next(source, data)? is .Some(block) { tracker.add(pick.samples(block, source.format.bits))? }
+    let frames = tracker.finish()?
+    PitchReport { config, channel: pick.label(), range: span, minimum, notes: held_notes(frames, minimum), frames }
+}

@@ -1,0 +1,51 @@
+namespace sync
+
+struct Lane {
+    reader: tape.Reader
+    channel: u64
+    held: Vec<i64> = []
+    at: u64 = 0
+}
+
+fn Lane.fill(mut lane: Lane, source: tape.Source, data: [u8], count: u64, bits: u64) -> Vec<i64> fails { sound.Fault } {
+    let shift = (bits - source.format.bits).to_i64()
+    let out = Vec.with_capacity<i64>(count)
+    while out.len() < count {
+        if lane.at == lane.held.len() {
+            let block = lane.reader.next(source, data)? ?? fail .Refused("the recording ends early")
+            lane.held = std.mem.take(mut block.planes[lane.channel])
+            lane.at = 0
+        }
+        let end = std.num.min(lane.held.len(), lane.at + count - out.len())
+        for value in lane.held[lane.at..end] { out.push(value << shift) }
+        lane.at = end
+    }
+    out
+}
+
+pub struct Input {
+    pub source: tape.Source
+    pub span: sound.Span
+    pub channel: u64
+}
+
+pub fn render(inputs: [Input], data: Vec<[u8]>, file: std.os.Fd) needs { std.sys.Fs } fails { sound.Fault, std.sys.IoError } {
+    let bits: u64 = 0
+    for input in inputs {
+        tone.Pick.Channel(input.channel).check(input.source.format.channels)?
+        bits = std.num.max(bits, input.source.format.bits)
+    }
+    let total = inputs[0].span.len()
+    let format = sound.Format.new(inputs[0].source.format.rate, inputs.len(), bits, .None)?
+    let track = tape.Track.new(tape.Recipe { format, total })?
+    let lanes = [Lane { reader: inputs[i].source.reader(data[i], inputs[i].span), channel: inputs[i].channel } for i in 0..inputs.len()]
+    let whole = sound.Span { start: 0, end: total }
+    while track.written() < total {
+        let count = whole.steps(track.written(), 4096).len()
+        let block = sound.Block { planes: [] }
+        for i in 0..inputs.len() { block.planes.push(lanes[i].fill(inputs[i].source, data[i], count, bits)?) }
+        track.add(block)?
+        track.flush(file)?
+    }
+    track.close(file)?
+}

@@ -1,0 +1,138 @@
+namespace tone
+
+const NAMES: [str; 12] = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"]
+const FAINTEST: f64 = 0.000001
+pub const CONCERT_PITCH: u64 = 440
+pub const LOWEST_PITCH: u64 = 390
+pub const HIGHEST_PITCH: u64 = 500
+
+@derive(std.Json)
+pub struct Note {
+    pub midi: i64
+    pub name: str
+    pub cents: f64
+}
+
+pub fn Note.of(hz: f64, reference: u64) -> Note {
+    let exact = 69.0 + 12.0 * (hz / reference.to_f64()).log2()
+    let midi = exact.round().to_i64()
+    let name = NAMES[midi.rem_floor(12).to_u64()]
+    Note { midi, name: "$name${midi.div_floor(12) - 1}", cents: (exact - midi.to_f64()) * 100.0 }
+}
+
+@derive(std.Json)
+pub struct Peak {
+    pub bin: u64
+    pub hz: f64
+    pub db: f64
+    pub note: Note
+}
+
+fn Peak.at(amplitudes: [f64], bin: u64, step: f64, reference: u64) -> Peak {
+    let level = 20.0 * amplitudes[bin].log10()
+    let offset = 0.0
+    let left = amplitudes[bin - 1]
+    let right = amplitudes[bin + 1]
+    if left > 0.0 && right > 0.0 {
+        let a = 20.0 * left.log10()
+        let b = 20.0 * right.log10()
+        let curve = a - 2.0 * level + b
+        if curve < 0.0 {
+            offset = 0.5 * (a - b) / curve
+            level -= 0.25 * (a - b) * offset
+        }
+    }
+    let hz = (bin.to_f64() + offset) * step
+    Peak { bin, hz, db: level, note: Note.of(hz, reference) }
+}
+
+pub fn find_peaks(amplitudes: [f64], step: f64, most: u64, reference: u64) -> Vec<Peak> {
+    let found: Vec<Peak> = []
+    for bin in 1..amplitudes.len() - 1 {
+        let value = amplitudes[bin]
+        if value < FAINTEST || value <= amplitudes[bin - 1] || value < amplitudes[bin + 1] { continue }
+        found.insert_top_k(Peak.at(amplitudes, bin, step, reference), most) { a, b => a.db > b.db }
+    }
+    found
+}
+
+pub struct SpectrumOptions {
+    pub size: u64
+    pub pick: Pick
+    pub reference: u64
+    pub top: u64
+}
+
+@derive(std.Json)
+pub struct Spectrum {
+    pub rate: u64
+    pub size: u64
+    pub range: sound.Span
+    pub windows: u64
+    pub channel: str
+    pub reference: u64
+    pub step: f64
+    pub amplitudes: Vec<f64>
+    pub peaks: Vec<Peak>
+}
+
+struct Average {
+    plan: Fourier
+    ring: Vec<f64>
+    powers: Vec<f64>
+    seen: u64 = 0
+    windows: u64 = 0
+    measured: u64 = 0
+}
+
+fn Average.new(size: u64) -> Average { Average { plan: Fourier.new(size), ring: Vec.filled(size, 0.0), powers: Vec.filled(size / 2 + 1, 0.0) } }
+
+fn Average.measure(mut average: Average) {
+    let size = average.plan.size
+    let first = if average.seen < size { 0 } else { average.seen % size }
+    let powers = average.plan.powers(average.ring, first, std.num.min(average.seen, size))
+    for bin in 0..powers.len() { average.powers[bin] += powers[bin] }
+    average.windows += 1
+    average.measured = average.seen
+}
+
+fn Average.add(mut average: Average, samples: [f64]) {
+    let size = average.plan.size
+    for sample in samples {
+        average.ring[average.seen % size] = sample
+        average.seen += 1
+        if average.seen >= size && average.seen % (size / 2) == 0 { average.measure() }
+    }
+}
+
+fn Average.finish(mut average: Average) -> Vec<f64> {
+    if average.measured != average.seen { average.measure() }
+    [(power / average.windows.to_f64()).sqrt() for power in average.powers]
+}
+
+pub fn spectrum(source: tape.Source, data: [u8], span: sound.Span, options: SpectrumOptions) -> Spectrum fails { sound.Fault } {
+    check_window(options.size, 64, LARGEST_WINDOW)?
+    check_reference(options.reference)?
+    options.pick.check(source.format.channels)?
+    if span.len() < 2 { fail .Refused("a spectrum needs at least two samples") }
+    let average = Average.new(options.size)
+    let reader = source.reader(data, span)
+    while reader.next(source, data)? is .Some(block) { average.add(options.pick.samples(block, source.format.bits)) }
+    let amplitudes = average.finish()
+    let step = source.format.rate.to_f64() / options.size.to_f64()
+    Spectrum {
+        rate: source.format.rate,
+        size: options.size,
+        range: span,
+        windows: average.windows,
+        channel: options.pick.label(),
+        reference: options.reference,
+        step,
+        peaks: find_peaks(amplitudes, step, options.top, options.reference),
+        amplitudes,
+    }
+}
+
+pub fn check_reference(reference: u64) fails { sound.Fault } {
+    if reference < LOWEST_PITCH || reference > HIGHEST_PITCH { fail .Refused("A4 lies between $LOWEST_PITCH and $HIGHEST_PITCH Hz, not at $reference") }
+}

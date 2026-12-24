@@ -1,0 +1,222 @@
+namespace synth
+
+const TICK: u64 = 125
+const BAR: u64 = 384
+const BARS: u64 = 8
+pub const TITLE: str = "Citrus FM"
+
+@derive(Copy, Eq, cli.Value)
+pub enum Stem { Mix, Keys, Lead, Kit, Bass }
+
+@derive(Copy, Eq, std.Hash)
+enum Sound { Tine, Round, Glass, Kick, Snare, Hat }
+
+@derive(Copy, Eq, std.Hash)
+struct Tone {
+    sound: Sound
+    note: u64
+    length: u64
+}
+
+@derive(Copy)
+struct Hit {
+    tone: Tone
+    start: u64
+    gain: f64
+    pan: f64
+}
+
+const CHORDS: [[u64; 4]; 8] = [
+    [53, 60, 64, 69], [53, 59, 64, 69], [52, 59, 62, 67], [55, 61, 65, 71],
+    [53, 60, 64, 69], [53, 57, 60, 62], [55, 58, 62, 65], [53, 59, 64, 69],
+]
+const ROOTS: [u64; 8] = [38, 31, 36, 33, 38, 34, 40, 38]
+const APPROACHES: [u64; 8] = [32, 35, 34, 37, 35, 39, 37, 38]
+const MELODY: [[u64; 6]; 7] = [
+    [69, 72, 76, 77, 76, 72], [71, 74, 76, 81, 79, 76], [67, 71, 74, 76, 74, 71], [69, 73, 76, 77, 76, 73],
+    [81, 79, 77, 76, 72, 69], [65, 69, 72, 74, 77, 76], [74, 70, 67, 69, 73, 76],
+]
+const MELODY_STARTS: [u64; 6] = [48, 99, 144, 219, 264, 339]
+const MELODY_LENGTHS: [u64; 6] = [42, 34, 57, 40, 64, 38]
+
+struct Sheet { hits: Vec<Hit> = [] }
+
+fn Sheet.play(mut sheet: Sheet, sound: Sound, start: u64, length: u64, note: u64, gain: f64, pan: f64) {
+    sheet.hits.push(Hit { tone: Tone { sound, note, length: length * TICK }, start: start * TICK, gain, pan })
+}
+
+fn Sheet.chord(mut sheet: Sheet, start: u64, chord: [u64], length: u64, gain: f64) {
+    for i in 0..chord.len() { sheet.play(.Tine, start + i, length - i, chord[i], gain, -0.65 + 0.36 * i.to_f64()) }
+}
+
+fn Sheet.keys(mut sheet: Sheet, bar: u64) {
+    let at = bar * BAR
+    let chord = CHORDS[bar]
+    if bar == 7 {
+        sheet.chord(at, chord, 335, 0.135)
+        return
+    }
+    sheet.chord(at, chord, 134, 0.115)
+    if bar == 6 {
+        sheet.chord(at + 192, [55, 58, 61, 64], 165, 0.13)
+        return
+    }
+    sheet.chord(at + 171, chord, 60, 0.075)
+    sheet.chord(at + 264, chord, 101, 0.096)
+}
+
+fn Sheet.bass(mut sheet: Sheet, bar: u64) {
+    let root = ROOTS[bar]
+    let at = bar * BAR
+    sheet.play(.Round, at, 117, root, 0.345, -0.04)
+    if bar == 7 {
+        sheet.play(.Round, at + 144, 166, root + 12, 0.21, 0.06)
+        return
+    }
+    sheet.play(.Round, at + 147, 37, root + 12, 0.24, 0.05)
+    sheet.play(.Round, at + 192, 64, if bar == 6 { 33 } else { root + 7 }, 0.265, 0.0)
+    sheet.play(.Round, at + 267, 42, root, 0.285, 0.0)
+    sheet.play(.Round, at + 339, 36, APPROACHES[bar], 0.205, -0.04)
+}
+
+fn Sheet.lead(mut sheet: Sheet, bar: u64) {
+    if bar == 7 {
+        sheet.play(.Glass, bar * BAR, 42, 77, 0.19, 0.22)
+        sheet.play(.Glass, bar * BAR + 48, 34, 76, 0.145, 0.22)
+        sheet.play(.Glass, bar * BAR + 96, 242, 74, 0.145, 0.22)
+        return
+    }
+    for i in 0..6u64 {
+        let gain = if i == 0 || i == 3 { 0.19 } else { 0.145 }
+        sheet.play(.Glass, bar * BAR + MELODY_STARTS[i], MELODY_LENGTHS[i], MELODY[bar][i], gain, 0.22)
+    }
+}
+
+fn Sheet.kit(mut sheet: Sheet, bar: u64) {
+    let at = bar * BAR
+    sheet.play(.Kick, at, 69, 36, 0.43, 0.0)
+    if bar == 7 { return }
+    for i in 0..8u64 {
+        let offbeat = i % 2 == 1
+        sheet.play(.Hat, at + i * 48 + (if offbeat { 3 } else { 0 }), if i == 7 { 40 } else { 21 }, 42, if offbeat { 0.09 } else { 0.052 }, 0.56)
+    }
+    sheet.play(.Snare, at + 98, 39, 38, 0.185, -0.27)
+    sheet.play(.Snare, at + 289, 52, 38, 0.21, -0.27)
+    sheet.play(.Kick, at + 168, 52, 36, 0.275, 0.0)
+    sheet.play(.Kick, at + 216, 66, 36, 0.39, 0.0)
+    if bar % 2 == 1 { sheet.play(.Snare, at + 360, 20, 38, 0.065, -0.15) }
+}
+
+fn citrus(bars: u64, stem: Stem) -> Sheet {
+    let sheet = Sheet {}
+    for bar in 0..bars {
+        if stem is .Mix | .Keys { sheet.keys(bar) }
+        if stem is .Mix | .Lead { sheet.lead(bar) }
+        if stem is .Mix | .Bass { sheet.bass(bar) }
+        if stem is .Mix | .Kit { sheet.kit(bar) }
+    }
+    sheet
+}
+
+fn Tone.pitched(tone: Tone) -> Vec<f64> {
+    let step = score.note_pitch(tone.note) * std.f64.TAU / 24000.0
+    let attack = if tone.sound == .Round { 108.0 } else { 51.0 }
+    let out = Vec.with_capacity<f64>(tone.length)
+    for i in 0..tone.length {
+        let sample = i.to_f64()
+        let phase = step * sample
+        let t = sample / 24000.0
+        let value = match tone.sound {
+            .Round => (phase.sin() + 0.26 * (phase * 2.0).sin() + 0.085 * (phase * 3.0).sin()) * 0.86 * (-t * 2.3).exp(),
+            .Tine => {
+                let modulator = (phase * 2.005).sin() * 1.14 * (-t * 8.0).exp()
+                let ring = (phase * 3.997).sin() * 0.16 * (-t * 14.0).exp()
+                ((phase + modulator).sin() + ring) * 0.84 * (-t * 3.3).exp()
+            },
+            _ => {
+                let fundamental = (phase + 0.07 * (t * 32.0).sin()).sin()
+                let ring = 0.35 * (phase * 2.01).sin() + 0.15 * (phase * 4.07).sin()
+                (fundamental + ring * (-t * 8.0).exp()) * 0.80 * (-t * 3.7).exp()
+            },
+        }
+        let left = (tone.length - 1 - i).to_f64()
+        out.push(value * std.f64.min(sample / attack, 1.0) * std.f64.min(left / 480.0, 1.0))
+    }
+    out
+}
+
+fn Tone.struck(tone: Tone) -> Vec<f64> {
+    let out = Vec.with_capacity<f64>(tone.length)
+    let state = 173621 + tone.length
+    let last = 0.0
+    let filtered = 0.0
+    for i in 0..tone.length {
+        let t = i.to_f64() / 24000.0
+        state = (state * 1664525 + 1013904223) & 0xffff_ffff
+        let noise = state.to_f64() / 2147483648.0 - 1.0
+        let high = (noise - last) * 0.5
+        last = noise
+        filtered += (noise - filtered) * 0.58
+        let value = match tone.sound {
+            .Kick => {
+                let phase = std.f64.TAU * (51.0 * t + 3.4 * (1.0 - (-41.0 * t).exp()))
+                phase.sin() * (-t * 11.0).exp() + 0.1 * high * (-t * 230.0).exp()
+            },
+            .Snare => (t * 1260.0).sin() * 0.55 * (-t * 30.0).exp() + (filtered + 0.35 * high) * (-t * 18.0).exp(),
+            _ => high * (-t * (if tone.length > 3000 { 22.0 } else { 49.0 })).exp(),
+        }
+        let left = (tone.length - 1 - i).to_f64()
+        out.push(value * std.f64.min(i.to_f64() / 10.0, 1.0) * std.f64.min(left / 160.0, 1.0))
+    }
+    out
+}
+
+fn Tone.samples(tone: Tone) -> Vec<f64> { if tone.sound is .Kick | .Snare | .Hat { tone.struck() } else { tone.pitched() } }
+
+struct Bus {
+    left: Vec<f64>
+    right: Vec<f64>
+}
+
+fn Bus.new(length: u64) -> Bus { Bus { left: Vec.filled(length, 0.0), right: Vec.filled(length, 0.0) } }
+
+fn Bus.add(mut bus: Bus, hit: Hit, samples: [f64]) {
+    let left = hit.gain * ((1.0 - hit.pan) * 0.5).sqrt()
+    let right = hit.gain * ((1.0 + hit.pan) * 0.5).sqrt()
+    for i in 0..std.num.min(samples.len(), std.u64.saturating_sub(bus.left.len(), hit.start)) {
+        bus.left[hit.start + i] += samples[i] * left
+        bus.right[hit.start + i] += samples[i] * right
+    }
+}
+
+fn Bus.echo(mut bus: Bus, delay: u64, gain: f64) {
+    for i in delay..bus.left.len() {
+        bus.left[i] += bus.right[i - delay] * gain
+        bus.right[i] += bus.left[i - delay] * gain
+    }
+}
+
+fn Bus.master(bus: Bus) -> sound.Block {
+    let length = bus.left.len()
+    let block = sound.Block { planes: [[], []] }
+    for i in 0..length {
+        let scale = 30000.0 * std.f64.min((length - 1 - i).to_f64() / 3600.0, 1.0)
+        block.planes[0].push((bus.left[i] * scale).round().to_i64())
+        block.planes[1].push((bus.right[i] * scale).round().to_i64())
+    }
+    block
+}
+
+pub fn demo(bars: u64, stem: Stem) -> sound.Block fails { sound.Fault } {
+    if bars == 0 || bars > BARS { fail .Refused("$TITLE has 1 to $BARS bars, not $bars") }
+    let bus = Bus.new(bars * BAR * TICK)
+    let cache: Map<Tone, Vec<f64>> = Map.new()
+    for hit in citrus(bars, stem).hits {
+        if !cache.contains(hit.tone) { cache.insert(hit.tone, hit.tone.samples()) }
+        if cache.get_view(hit.tone) is .Some(samples) { bus.add(hit, samples.view_of()) }
+    }
+    bus.echo(9000, 0.122)
+    bus.echo(683, 0.078)
+    bus.echo(1031, 0.061)
+    bus.master()
+}

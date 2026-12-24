@@ -1,0 +1,96 @@
+namespace synth
+
+fn piece(text: str) -> score.Score fails { sound.Fault } { score.Score.parse(text)? }
+
+test "the guide holds its pitch while the player bends" {
+    for voice in [Voice.Reed, .Wire, .Nylon] {
+        let straight = duet(piece("duet 120 440\nE2 8")?, voice)
+        let bent = duet(piece("duet 120 440\nE2 8 25 12")?, voice)
+        assert straight.len() == 2667 && straight.planes[0] == bent.planes[0]
+        let different: u64 = 0
+        for i in 0..2667u64 { if bent.planes[0][i] != bent.planes[1][i] { different += 1 } }
+        assert different > 2400
+        for plane in bent.planes { assert plane[0] == 0 && plane[2666] == 0 }
+        if voice != .Reed { assert straight.planes[0] == straight.planes[1] }
+    }
+}
+
+test "rests are silent and follow the score's clock" {
+    for voice in [Voice.Reed, .Wire, .Nylon] {
+        let block = duet(piece("duet 120 440\n_ 2\nA4 3\n_ 1\n")?, voice)
+        assert block.len() == 2000
+        for plane in block.planes { assert plane[..667].all({ value => value == 0 }) && plane[1667..].all({ value => value == 0 }) && plane[667..1667].any({ value => value != 0 }) }
+    }
+}
+
+test "vibrato starts late and stays inside its depth" {
+    let event = piece("duet 120 440\nA4 24 -21 19")?.events[0].clone()
+    assert bend(event, 0.0) == -21.0 && (bend(event, 0.45) + 21.0).abs() > 5.0 && (bend(event, 1.3) + 21.0).abs() <= 19.0
+}
+
+test "extreme notes stay in 16 bits" {
+    for row in ["duet 200 390\nC2 24 -100 60", "duet 200 500\nC6 24 100 60"] {
+        for voice in [Voice.Reed, .Wire, .Nylon] { for plane in duet(piece(row)?, voice).planes { assert plane.all({ value => value > -32768 && value < 32767 }) } }
+    }
+}
+
+test "the fractional delay follows cubic curves exactly" {
+    let cubes: Vec<f64> = [0.0, 1.0, 8.0, 27.0, 64.0, 125.0, 216.0]
+    for i in 0..32u64 {
+        let x = 1.0 + i.to_f64() / 8.0
+        assert (tap(cubes, x) - x * x * x).abs() < 0.0000001
+    }
+}
+
+fn energy(mut cord: Cord, hz: f64, count: u64) -> f64 {
+    let sum = 0.0
+    for _ in 0..count {
+        let value = cord.next(hz)
+        sum += value * value
+    }
+    sum
+}
+
+test "strings sound, decay and repeat" {
+    for material in [WIRE, NYLON] {
+        for hz in [52.0f64, 1320.0] { assert energy(mut Cord.strike(hz, material, 17), hz, 2400) > 15.0 }
+    }
+    let cord = Cord.strike(220.0, NYLON, 37)
+    let early = energy(mut cord, 220.0, 1000)
+    let _ = energy(mut cord, 220.0, 7000)
+    let late = energy(mut cord, 220.0, 1000)
+    assert late > 0.0 && late < early * 0.1
+    assert energy(mut Cord.strike(196.0, NYLON, 123), 196.0, 550) == energy(mut Cord.strike(196.0, NYLON, 123), 196.0, 550)
+}
+
+test "the demo keeps to its bars and its stems add up to the mix" {
+    let mix = citrus(8, .Mix).hits
+    assert mix.len() > 150 && mix.all { hit => hit.start < 384000 && hit.tone.length > 0 && hit.pan.abs() <= 1.0 && hit.gain > 0.0 }
+    let count: u64 = 0
+    for stem in [Stem.Keys, .Lead, .Bass, .Kit] { count += citrus(8, stem).hits.len() }
+    assert count == mix.len()
+    let bass = citrus(1, .Bass).hits
+    let lead = citrus(1, .Lead).hits
+    assert bass[0].start == 0 && bass[0].tone.note == 38 && lead[0].start == 6000 && lead[0].tone.note == 69
+    assert (try demo(0, .Mix)) is .Err(.Refused(_)) && (try demo(9, .Mix)) is .Err(.Refused(_))
+}
+
+test "every voice starts and ends at zero" {
+    for sound in [Sound.Tine, .Round, .Glass, .Kick, .Snare, .Hat] {
+        let samples = Tone { sound, note: 69, length: 720 }.samples()
+        assert samples.len() == 720 && samples[0] == 0.0 && samples[719] == 0.0
+        assert samples.all { value => value.is_finite() && value.abs() < 1.5 } && samples.any { value => value.abs() > 0.02 }
+    }
+}
+
+test "panning keeps the power, echoes cross over" {
+    let bus = Bus.new(16)
+    let hit = Hit { tone: Tone { sound: .Glass, note: 69, length: 3 }, start: 7, gain: 0.1, pan: -0.5 }
+    bus.add(hit, [1.0, 0.5, -1.0])
+    assert bus.left[6] == 0.0 && bus.left[7] > bus.right[7] && (bus.left[7] * bus.left[7] + bus.right[7] * bus.right[7] - 0.01).abs() < 0.0000001
+    bus.add(Hit { start: 15, ..hit }, [1.0, 1.0])
+    let reflected = Bus.new(16)
+    reflected.left[1] = 0.8
+    reflected.echo(4, 0.2)
+    assert (reflected.right[5] - 0.16).abs() < 0.00001 && (reflected.left[9] - 0.032).abs() < 0.00001
+}

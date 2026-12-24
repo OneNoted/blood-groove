@@ -1,0 +1,95 @@
+namespace score
+
+test "a score takes flats, sharps, signs, tabs and blank lines" {
+    let found = Score.parse("duet 108 442\r\n\nDb4   24 -14 5\n_ 8\nF#4\t16 +9\n")?
+    assert found.bpm == 108 && found.reference == 442 && found.ticks == 48 && found.events.len() == 2
+    assert found.events[0].line == 3 && found.events[0].midi == 61 && found.events[0].cents == -14 && found.events[0].vibrato == 5
+    assert found.events[1].midi == 66 && found.events[1].start == 32 && found.events[1].cents == 9
+}
+
+test "ticks round once from the start of the score" {
+    let found = Score.parse("duet 113 440\nA4 1\nA4 1\nA4 1\n_ 21\n")?
+    assert found.sample(44100, 1) == 976 && found.sample(44100, 3) == 2927 && found.sample(44100, 24) == 23416
+}
+
+test "the line at fault is named" {
+    for row in ["_", "_ 2 0", "A4 -10", "H5 22", "D6 30", "A#1 12", "A4 0", "C4 8 -101", "D3 24 -4 61", "C4 12 hello", "A 4"] {
+        assert (try Score.parse("duet 100 440\n\n$row\n")) is .Err(.Refused(why)) && why.contains("line 3 ")
+    }
+    for text in ["", "B4 24", "duet 0 442\nA4 12", "duet 130 300\nA4 12", "duet 90 440\n_ 24", "duet 40 440\n${"A4 384\n".repeat(6)}", "duet 200 440\n${"A4 1\n".repeat(129)}"] {
+        assert (try Score.parse(text)) is .Err(.Refused(_))
+    }
+}
+
+test "a chart places the notes in the recording" {
+    let chart = Score.parse("duet 120 442\n_ 12\nA4 24 -6 15\n_ 6\n")?.chart(16000, 0)
+    let note = chart.notes[0].clone()
+    assert chart.end == 14000 && note.hz == 442.0 && note.start == 4000 && note.end == 12000 && note.cents == -6 && note.line == 3 && note.vibrato == 15
+    let late = Score.parse("duet 120 440\nD4 24\nA4 24")?.chart(44100, 1300)
+    assert late.end == 45400 && late.notes[0].end == 23350 && late.notes[1].start == 23350
+    assert note_pitch(69) == 440.0 && note_pitch(57) == 220.0 && (note_pitch(60) - 261.625565).abs() < 0.0001
+}
+
+fn frame(hz: Option<f64>) -> tone.PitchFrame {
+    tone.PitchFrame { start: 0, end: 500, center: 250, hz, reason: if hz.is_some() { .Voiced } else { .Quiet }, clarity: 1.0, ac_db: .None }
+}
+
+fn judged(pitches: Vec<Option<f64>>, tolerance: u64) -> Assessment fails { sound.Fault } {
+    let note = Score.parse("duet 120 440\nA4 12 -23")?.chart(8000, 0).notes[0].clone()
+    assess(note, [frame(hz) for hz in pitches], tolerance)
+}
+
+test "a take is compared with concert pitch, not with the written error" {
+    let low: Option<f64> = .Some(440.0 * (-23.0f64 / 1200.0).exp2())
+    let right: Option<f64> = .Some(440.0)
+    let high: Option<f64> = .Some(445.0)
+    let flat = judged([low, right, low], 10)?
+    assert flat.verdict == .Flat && ((flat.cents ?? 0.0) + 23.0).abs() < 0.001
+    assert judged([low, high, right], 10)?.verdict == .Centered && judged([high, high], 10)?.verdict == .Sharp && judged([low, low], 25)?.verdict == .Centered
+}
+
+test "too few or scattered readings give no verdict" {
+    let right: Option<f64> = .Some(440.0)
+    assert judged([], 10)?.verdict == .Short && judged([right, .None, .None], 10)?.verdict == .Unclear && judged([right, right, .Some(880.0)], 10)?.verdict == .Unstable
+    let two = judged([right, .None, right], 10)?
+    assert two.verdict == .Centered && two.voiced == 2 && two.beats == .Some(0.0)
+}
+
+test "probes sit at the quarters of each note" {
+    let chart = Score.parse("duet 120 440\n_ 24\nA4 24\n_ 12\nC5 12\nA4 1")?.chart(8000, 400)
+    let first = probes(chart.notes[0], 512)
+    assert first.len() == 3 && first[0] == sound.Span { start: 5144, end: 5656 }
+    let second = probes(chart.notes[1], 512)
+    assert second[0].start == 10644 && second[2].end == 12156 && probes(chart.notes[2], 64).len() == 3
+    assert probes(Score.parse("duet 200 440\nA4 1")?.chart(8000, 0).notes[0], 512).is_empty()
+}
+
+test "coaching measures beats and partials of the middle probe" {
+    let chart = Score.parse("duet 120 440\nA4 24\n")?.chart(8000, 200)
+    let played = tone.wave(4000, 444.0 / 8000.0, 0.5)
+    let upper = tone.wave(4000, 888.0 / 8000.0, 0.1)
+    for i in 0..4000u64 { played[i] += upper[i] }
+    for partials in [true, false] {
+        let report = chart.coach(played, Options { channel: 0, tolerance: 12, partials })?
+        let result = report.results[0].clone()
+        assert result.verdict == .Sharp && ((result.beats ?? 0.0) - 4.0).abs() < 0.3 && report.measured == 1 && report.centered == 0
+        assert result.profile.is_some() == partials
+        if result.profile is .Some(profile) { assert profile.start == 1944 && profile.end == 2456 && (profile.bands[1].amplitude - 0.1).abs() < 0.001 }
+    }
+    let silent = chart.coach(Vec.filled(4000, 0.0f64), Options { channel: 0, tolerance: 12, partials: true })?
+    assert silent.results[0].profile.is_none() && silent.results[0].beats.is_none() && silent.measured == 0
+    assert (try chart.coach(played[..3999], Options { channel: 0, tolerance: 12, partials: true })) is .Err(.Refused(_))
+}
+
+test "listening finds the score inside a longer recording" {
+    let piece = Score.parse("duet 120 440\nA4 12\nC5 12 40\n")?
+    let format = synth.format(16000)?
+    let block = sound.Block.silence(2, 1000)
+    block.append(synth.duet(piece, .Reed))
+    let data = wav.file(block, format)?
+    let source = tape.Source.open(data)?
+    let report = listen(source, data, piece.chart(16000, 1000), Options { channel: 1, tolerance: 12, partials: false })?
+    assert report.results[0].verdict == .Centered && report.results[1].verdict == .Sharp && ((report.results[1].cents ?? 0.0) - 40.0).abs() < 2.0
+    assert (try listen(source, data, piece.chart(16000, 1001), Options { channel: 1, tolerance: 12, partials: false })) is .Err(.Refused(_))
+    assert (try listen(source, data, piece.chart(16000, 0), Options { channel: 2, tolerance: 12, partials: false })) is .Err(.Refused(_))
+}

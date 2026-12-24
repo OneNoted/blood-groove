@@ -1,0 +1,109 @@
+namespace tone
+
+pub const MOST_COLUMNS: u64 = 512
+const PEAKS_PER_COLUMN: u64 = 3
+
+@derive(Copy, std.Json)
+pub struct Grid {
+    pub first: u64
+    pub length: u64
+    pub size: u64
+    pub span: u64
+    pub columns: u64
+}
+
+pub fn Grid.new(span: sound.Span, size: u64, columns: u64) -> Grid fails { sound.Fault } {
+    check_window(size, 256, 4096)?
+    if columns < 2 || columns > MOST_COLUMNS { fail .Refused("a spectrogram has 2 to $MOST_COLUMNS columns, not $columns") }
+    if span.len() < SMALLEST_WINDOW { fail .Refused("a spectrogram needs at least $SMALLEST_WINDOW samples") }
+    let length = std.num.min(span.len(), size)
+    let free = span.len() - length
+    let hop = size / 4
+    Grid { first: span.start, length, size, span: free, columns: std.num.min(1 + (free + hop - 1) / hop, columns) }
+}
+
+fn Grid.start(grid: Grid, column: u64) -> u64 {
+    if grid.columns == 1 { return grid.first }
+    let steps = grid.columns - 1
+    grid.first + (column * grid.span + steps / 2) / steps
+}
+
+pub fn Grid.has_gaps(grid: Grid) -> bool { grid.span > (grid.columns - 1) * grid.length }
+
+fn shade(power: f64) -> u8 {
+    if power <= 0.000000000001 { return 0 }
+    (240.0 + 20.0 * power.log10()).round().to_u8()
+}
+
+@derive(std.Json)
+pub struct Column {
+    pub center: u64
+    pub peaks: Vec<Peak>
+    pub tone: Option<PitchFrame>
+}
+
+@derive(std.Json)
+pub struct Spectrogram {
+    pub grid: Grid
+    pub step: f64
+    pub pixels: str
+    pub columns: Vec<Column>
+    pub notes: Vec<HeldNote>
+}
+
+pub struct Mapper {
+    grid: Grid
+    plan: Fourier
+    step: f64
+    reference: u64
+    tuner: Option<Tuner> = .None
+    at: u64
+    ring: Vec<f64>
+    columns: Vec<Column> = []
+    pixels: std.bytes.Bytes = std.bytes.Bytes.new()
+}
+
+pub fn Mapper.new(grid: Grid, rate: u64, reference: u64, tune: bool) -> Mapper fails { sound.Fault } {
+    let config = PitchConfig { size: grid.size, hop: grid.size / 4, reference, ..PitchConfig.usual(rate) }
+    Mapper {
+        grid,
+        plan: Fourier.new(grid.size),
+        step: rate.to_f64() / grid.size.to_f64(),
+        reference,
+        tuner: if tune { .Some(Tuner.new(config)?) } else { .None },
+        at: grid.first,
+        ring: Vec.filled(grid.length, 0.0),
+    }
+}
+
+fn Mapper.draw(mut mapper: Mapper) {
+    let length = mapper.grid.length
+    let start = mapper.at - length
+    let first = (start - mapper.grid.first) % length
+    let powers = mapper.plan.powers(mapper.ring, first, length)
+    for power in powers { mapper.pixels.push_byte(shade(power)) }
+    let amplitudes = [power.sqrt() for power in powers]
+    let peaks = find_peaks(amplitudes, mapper.step, PEAKS_PER_COLUMN, mapper.reference)
+    let tone: Option<PitchFrame> = .None
+    if mapper.tuner is .Some(tuner) {
+        let samples = [mapper.ring[(first + i) % length] for i in 0..length]
+        tone = .Some(tuner.frame(start, samples))
+    }
+    mapper.columns.push(Column { center: start + length / 2, peaks, tone })
+}
+
+pub fn Mapper.add(mut mapper: Mapper, samples: [f64]) {
+    for sample in samples {
+        if mapper.columns.len() == mapper.grid.columns { return }
+        let start = mapper.grid.start(mapper.columns.len())
+        if mapper.at >= start { mapper.ring[(mapper.at - mapper.grid.first) % mapper.grid.length] = sample }
+        mapper.at += 1
+        if mapper.at == start + mapper.grid.length { mapper.draw() }
+    }
+}
+
+pub fn Mapper.finish(move mapper: Mapper) -> Spectrogram {
+    let tones: Vec<PitchFrame> = []
+    for column in mapper.columns { if column.tone is .Some(frame) { tones.push(frame.clone()) } }
+    Spectrogram { grid: mapper.grid, step: mapper.step, pixels: std.enc.base64_str(mapper.pixels, .Standard), notes: held_notes(tones, 2), columns: mapper.columns }
+}

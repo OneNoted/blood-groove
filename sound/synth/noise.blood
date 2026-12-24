@@ -1,0 +1,14 @@
+namespace synth
+
+pub const DUET_RATE: u64 = 16000
+pub const DEMO_RATE: u64 = 24000
+
+fn next_seed(seed: u64) -> u64 { seed * 16807 % 2147483647 }
+
+fn noise_of(seed: u64) -> f64 { seed.to_f64() / 1073741824.0 - 1.0 }
+
+fn fade(t: f64) -> f64 {
+    if t >= 1.0 { return 1.0 }
+    if t <= 0.0 { return 0.0 }
+    t * t * (3.0 - 2.0 * t)
+}

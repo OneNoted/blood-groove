@@ -1,0 +1,62 @@
+namespace tone
+
+pub const PARTIALS: u64 = 8
+
+@derive(std.Json)
+pub struct Partial {
+    pub hz: f64
+    pub amplitude: f64
+    pub relative: Option<f64> = .None
+}
+
+@derive(std.Json)
+pub struct Harmonics {
+    pub start: u64
+    pub end: u64
+    pub fundamental: f64
+    pub dominant: u64 = 0
+    pub bands: Vec<Partial> = []
+}
+
+fn project(windowed: [f64], angle: f64) -> f64 {
+    let turn = 2.0 * angle.cos()
+    let last = 0.0
+    let before = 0.0
+    for value in windowed {
+        let next = value + turn * last - before
+        before = last
+        last = next
+    }
+    (last - before * angle.cos()).hypot(before * angle.sin())
+}
+
+pub fn Harmonics.of(samples: [f64], start: u64, rate: u64, hz: f64) -> Option<Harmonics> {
+    let count = samples.len()
+    let resolution = rate.to_f64() / count.to_f64()
+    if count < 16 || !(hz >= 4.0 * resolution) { return .None }
+    let gain = 0.0
+    let windowed = Vec.with_capacity<f64>(count)
+    for i in 0..count {
+        let weight = 0.5 - 0.5 * (std.f64.TAU * i.to_f64() / count.to_f64()).cos()
+        windowed.push(samples[i] * weight)
+        gain += weight
+    }
+    let found = Harmonics { start, end: start + count, fundamental: hz }
+    let loudest = 0.0
+    for number in 1..=PARTIALS {
+        let partial = number.to_f64() * hz
+        if partial + 2.0 * resolution >= 0.5 * rate.to_f64() { break }
+        let amplitude = 2.0 * project(windowed, std.f64.TAU * partial / rate.to_f64()) / gain
+        found.bands.push(Partial { hz: partial, amplitude })
+        if amplitude > loudest {
+            loudest = amplitude
+            found.dominant = number
+        }
+    }
+    if loudest <= 0.000000001 { return .None }
+    for band in mut found.bands {
+        let ratio = band.amplitude / loudest
+        if ratio > FAINTEST { band.relative = level.decibels(ratio) }
+    }
+    .Some(found)
+}

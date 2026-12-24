@@ -1,0 +1,253 @@
+namespace tone
+
+pub fn wave(length: u64, turns: f64, amplitude: f64) -> Vec<f64> { [(std.f64.TAU * turns * i.to_f64()).sin() * amplitude for i in 0..length] }
+
+fn sum(parts: Vec<Vec<f64>>) -> Vec<f64> { [parts.fold(0.0) { total, part => total + part[i] } for i in 0..parts[0].len()] }
+
+fn close(a: f64, b: f64, tolerance: f64) -> bool { (a - b).abs() < tolerance }
+
+test "the transform matches its definition and turns back" {
+    let plan = Fourier.new(16)
+    let before = Complex { real: [((i * 11) % 13).to_f64() - 6.0 for i in 0..16u64], imag: [((i * 3) % 7).to_f64() - 3.0 for i in 0..16u64] }
+    let data = Complex { real: before.real.clone(), imag: before.imag.clone() }
+    plan.forward(mut data)
+    for k in 0..16u64 {
+        let real = 0.0
+        let imag = 0.0
+        for i in 0..16u64 {
+            let (s, c) = (-std.f64.TAU * (i * k).to_f64() / 16.0).sin_cos()
+            real += before.real[i] * c - before.imag[i] * s
+            imag += before.real[i] * s + before.imag[i] * c
+        }
+        assert close(real, data.real[k], 0.0000001) && close(imag, data.imag[k], 0.0000001)
+    }
+    plan.inverse(mut data)
+    for i in 0..16u64 { assert close(data.real[i], before.real[i], 0.0000001) && close(data.imag[i], before.imag[i], 0.0000001) }
+}
+
+test "the Hann window keeps its gain and energy" {
+    let plan = Fourier.new(256)
+    let data = Complex { real: plan.hann.clone(), imag: Vec.filled(256, 0.0f64) }
+    plan.forward(mut data)
+    let energy = 0.0
+    for i in 0..256u64 { energy += data.real[i] * data.real[i] + data.imag[i] * data.imag[i] }
+    assert close(data.real[0], 128.0, 0.000001) && close(energy / 256.0, 96.0, 0.000001)
+    for size in [0u64, 1, 255, 65536] { assert (try check_window(size, 2, 32768)) is .Err(.Refused(_)) }
+}
+
+fn averaged(samples: [f64], size: u64, step: u64) -> (Vec<f64>, u64) {
+    let average = Average.new(size)
+    for i in 0..(samples.len() + step - 1) / step { average.add(samples[i * step..std.num.min((i + 1) * step, samples.len())]) }
+    let found = average.finish()
+    (found, average.windows)
+}
+
+test "a half-scale tone shows its amplitude" {
+    let (found, windows) = averaged(wave(1024, 13.0 / 256.0, 0.5), 256, 1024)
+    assert windows == 7 && found.len() == 129 && close(found[13], 0.5, 0.000001) && close(found[12], 0.25, 0.000001) && found[15] < 0.000001
+    let alternating = [(if i % 2 == 0 { 0.75f64 } else { -0.25 }) for i in 0..64u64]
+    let (edges, _) = averaged(alternating, 64, 64)
+    assert close(edges[0], 0.25, 0.0000001) && close(edges[32], 0.5, 0.0000001)
+}
+
+test "a spectrum does not depend on the blocks" {
+    let samples = wave(251, 0.17, 0.7)
+    let whole = averaged(samples, 64, 251)
+    assert whole.1 == 7 && whole.0 == averaged(samples, 64, 17).0 && whole.0 == averaged(samples, 64, 1).0
+}
+
+test "mid cancels what side keeps" {
+    let block = sound.Block { planes: [[64, 64], [-64, -64]] }
+    assert Pick.Side.samples(block, 8) == [0.5, 0.5] && Pick.Mid.samples(block, 8) == [0.0, 0.0] && Pick.Channel(1).samples(block, 8) == [-0.5, -0.5]
+    assert (try Pick.Channel(2).check(2)) is .Err(_) && (try Pick.Mid.check(1)) is .Err(_)
+    Pick.Side.check(2)?
+}
+
+test "notes follow the reference pitch" {
+    let a = Note.of(440.0, 440)
+    let c = Note.of(261.625565, 440)
+    assert a.name == "A4" && a.cents == 0.0 && a.midi == 69 && c.name == "C4" && c.cents.abs() < 0.001
+    assert Note.of(432.0, 432).name == "A4" && Note.of(432.0, 440).cents < -30.0 && Note.of(8.0, 440).name == "C-1"
+}
+
+test "peaks between two bins are interpolated and sorted by level" {
+    let (found, _) = averaged(sum([wave(1024, 27.28 / 1024.0, 0.5), wave(1024, 100.0 / 1024.0, 0.1), wave(1024, 200.0 / 1024.0, 0.3)]), 1024, 1024)
+    let peaks = find_peaks(found, 10.0, 2, 440)
+    assert peaks.len() == 2 && peaks[0].bin == 27 && close(peaks[0].hz, 272.8, 0.3) && close(peaks[0].db, -6.0206, 0.3) && peaks[1].bin == 200
+    assert find_peaks([0.5, 0.25, 0.0, 0.0, 0.0, 0.25, 0.5], 10.0, 8, 440).is_empty()
+}
+
+test "lag products match direct sums" {
+    let samples: Vec<f64> = [0.2, 0.3, -0.5, -0.6, 0.23, 0.5, -0.001, 0.4, 0.2]
+    let curve = lag_curve(Fourier.new(32), samples)
+    for lag in 0..curve.len() {
+        let dot = 0.0
+        let power = 0.0
+        for i in lag..samples.len() {
+            dot += samples[i] * samples[i - lag]
+            power += samples[i] * samples[i] + samples[i - lag] * samples[i - lag]
+        }
+        assert close(curve[lag], 2.0 * dot / power, 0.00000001)
+    }
+}
+
+fn period(samples: [f64]) -> Period { Period.find(Fourier.new(4096), samples, 0.001, 0.85) }
+
+test "a period survives a loud overtone, an offset and a missing fundamental" {
+    let loud = sum([wave(2048, 146.83 / 24000.0, 0.16), wave(2048, 293.66 / 24000.0, 0.60), Vec.filled(2048, 0.12f64)])
+    let found = period(loud)
+    assert close(24000.0 / (found.samples ?? 1.0), 146.83, 0.01) && found.clarity > 0.99 && close(found.level, 0.435, 0.035)
+    let missing = period(sum([wave(1024, 330.0 / 16000.0, 0.45), wave(1024, 495.0 / 16000.0, 0.45)]))
+    assert close(16000.0 / (missing.samples ?? 1.0), 165.0, 0.1)
+}
+
+test "silence, offsets, noise and faint tones have no period" {
+    assert period(Vec.filled(1024, 0.0f64)).samples.is_none() && period(Vec.filled(1024, 0.3f64)).samples.is_none()
+    let state: u64 = 711
+    let noise: Vec<f64> = []
+    for _ in 0..1024 {
+        state = state * 16807 % 2147483647
+        noise.push(state.to_f64() / 1073741824.0 - 1.0)
+    }
+    let found = period(noise)
+    assert found.samples.is_none() && found.clarity < 0.3 && period(wave(1024, 0.02, 0.0004)).samples.is_none()
+}
+
+fn tracked(samples: [f64], split: u64, high: u64) -> Vec<PitchFrame> fails { sound.Fault } {
+    let tracker = Tracker.new(PitchConfig { rate: 8000, size: 512, hop: 128, high }, 100)?
+    tracker.add(samples[..split])?
+    tracker.add(samples[split..])?
+    tracker.finish()?
+}
+
+test "pitch frames have absolute places and ignore the blocks" {
+    let samples = wave(800, 440.0 / 8000.0, 0.5)
+    let frames = tracked(samples, 316, 1200)?
+    assert std.json.encode(frames) == std.json.encode(tracked(samples, 800, 1200)?)
+    assert [frame.center for frame in frames] == [356, 484, 612, 644] && frames[3].end == 900
+    for frame in frames { assert frame.reason == .Voiced && close(frame.hz ?? 0.0, 440.0, 0.2) && frame.note is .Some(note) && note.name == "A4" }
+}
+
+test "short passages give one estimate, tiny ones none" {
+    let frames = tracked(wave(215, 220.0 / 8000.0, 0.3), 0, 1200)?
+    assert frames.len() == 1 && frames[0].center == 207 && close(frames[0].hz ?? 0.0, 220.0, 0.2)
+    assert (try tracked(wave(20, 0.1, 0.3), 0, 1200)) is .Err(.Refused(_)) && (try tracked([], 0, 1200)) is .Err(.Refused(_))
+}
+
+test "a note above the range is not reported an octave lower" {
+    let high = tracked(wave(512, 880.0 / 8000.0, 0.5), 0, 550)?
+    assert high.len() == 1 && high[0].hz.is_none() && high[0].reason == .Range
+    assert tracked(Vec.filled(512, 0.0f64), 255, 1200)?[0].reason == .Quiet
+}
+
+test "tuner settings adapt to the rate and are checked" {
+    assert PitchConfig.usual(8000).size == 512 && PitchConfig.usual(8000).high == 1600 && PitchConfig.usual(44100).size == 4096 && PitchConfig.usual(4000).high == 1000
+    let base = PitchConfig.usual(8000)
+    let bad: Vec<PitchConfig> = [
+        PitchConfig { hop: 0, ..base }, PitchConfig { hop: 513, ..base }, PitchConfig { low: 450, high: 330, ..base }, PitchConfig { high: 2400, ..base }, PitchConfig { size: 500, ..base },
+        PitchConfig { gate: 0, ..base }, PitchConfig { clarity: 49, ..base }, PitchConfig { reference: 380, ..base }, PitchConfig { high: 41, low: 40, size: 64, hop: 16, ..base },
+    ]
+    for config in bad { assert (try config.check()) is .Err(.Refused(_)) }
+    base.check()?
+}
+
+fn frame(center: u64, cents: f64) -> PitchFrame {
+    let hz = 440.0 * (cents / 1200.0).exp2()
+    PitchFrame { start: center - 10, end: center + 10, center, hz: .Some(hz), note: .Some(Note.of(hz, 440)), reason: .Voiced, clarity: 0.9, ac_db: .None }
+}
+
+test "held notes weigh each frame by its time" {
+    let notes = held_notes([frame(10, 0.0), frame(30, -10.0), frame(35, 10.0)], 1)
+    assert notes.len() == 1 && notes[0].start == 0 && notes[0].end == 45 && notes[0].frames == 3
+    assert close(notes[0].cents, 10.0 / 45.0, 0.0001) && close(notes[0].spread, 7.45, 0.05)
+}
+
+test "vibrato stays one note, a step makes two" {
+    let notes = held_notes([frame(10, 47.0), frame(30, 53.0), frame(50, 90.0), frame(70, 101.0)], 2)
+    assert notes.len() == 2 && notes[0].name == "A4" && notes[1].name == "A#4" && notes[1].start == 40 && notes[0].end == 40
+    assert close(notes[0].cents, 50.0, 0.001) && close(notes[1].cents, -4.5, 0.001)
+}
+
+test "rests separate notes and short ones can be left out" {
+    let rest = PitchFrame { start: 20, center: 30, end: 40, reason: .Quiet, clarity: 0.0, ac_db: .None }
+    let frames: Vec<PitchFrame> = [frame(10, 0.0), rest, frame(50, -1.0), frame(70, -2.0)]
+    let all = held_notes(frames, 1)
+    let long = held_notes(frames, 2)
+    assert all.len() == 2 && all[0].end == 20 && all[1].start == 40 && long.len() == 1 && long[0].start == 40
+}
+
+test "partials show their true level" {
+    for hz in [250.0f64, 282.7] {
+        let samples = sum([wave(2048, hz / 16000.0, 0.5), wave(2048, 2.0 * hz / 16000.0, 0.125), wave(2048, 3.0 * hz / 16000.0, 0.2), Vec.filled(2048, 0.125f64)])
+        let found = Harmonics.of(samples, 800, 16000, hz).get()?
+        assert found.start == 800 && found.end == 2848 && found.bands.len() == 8 && found.dominant == 1
+        assert close(found.bands[0].amplitude, 0.5, 0.0001) && close(found.bands[1].amplitude, 0.125, 0.0001) && close(found.bands[2].amplitude, 0.2, 0.0001)
+        assert close(found.bands[1].relative ?? 0.0, -12.0412, 0.01)
+    }
+    let upper = Harmonics.of(sum([wave(2048, 250.0 / 8000.0, 0.01), wave(2048, 500.0 / 8000.0, 0.1)]), 0, 8000, 250.0).get()?
+    assert upper.dominant == 2 && close(upper.bands[0].relative ?? 0.0, -20.0, 0.0001)
+}
+
+test "partials beyond the band and unresolved ones stay hidden" {
+    let samples = wave(512, 690.0 / 8000.0, 0.5)
+    assert Harmonics.of(samples, 0, 8000, 690.0).get()?.bands.len() == 5
+    assert Harmonics.of(samples, 0, 8000, 50.0).is_none() && Harmonics.of(samples, 0, 8000, 0.0).is_none() && Harmonics.of(Vec.filled(512, 0.0f64), 0, 8000, 440.0).is_none()
+}
+
+test "a grid reaches both ends and spreads its columns evenly" {
+    let grid = Grid.new(sound.Span { start: 1900, end: 3013 }, 256, 512)?
+    assert grid.first == 1900 && grid.length == 256 && grid.columns == 15 && grid.start(14) == 2757 && !grid.has_gaps()
+    for i in 1..grid.columns {
+        let step = grid.start(i) - grid.start(i - 1)
+        assert step == 61 || step == 62
+    }
+    let coarse = Grid.new(sound.Span { start: 504, end: 890000 }, 1024, 180)?
+    assert coarse.columns == 180 && coarse.start(179) + coarse.length == 890000 && coarse.has_gaps()
+    let tiny = Grid.new(sound.Span { start: 8, end: 88 }, 1024, 100)?
+    assert tiny.columns == 1 && tiny.length == 80 && tiny.start(0) == 8
+    for size in [0u64, 128, 774, 8192] { assert (try Grid.new(sound.Span { start: 2, end: 502 }, size, 12)) is .Err(_) }
+}
+
+test "shades step by half a decibel" {
+    assert shade(0.0) == 0 && shade(0.000001) == 120 && shade(0.25) == 228 && shade(1.0) == 240 && shade(9.0) == 255
+}
+
+test "map columns agree with the exact transform and pitch" {
+    let samples = wave(1024, 16.0 / 512.0, 0.5)
+    let grid = Grid.new(sound.Span { start: 2000, end: 3024 }, 512, 512)?
+    let mapper = Mapper.new(grid, 8000, 440, true)?
+    for (from, to) in [(0u64, 211u64), (211, 900), (900, 1024)] { mapper.add(samples[from..to]) }
+    let pixels = mapper.pixels.clone()
+    let found = mapper.finish()
+    assert found.columns.len() == 5 && found.notes.len() == 1 && found.notes[0].start == 2000 && found.notes[0].end == 3024
+    for i in 0..5u64 {
+        let column = found.columns[i]
+        assert pixels.byte(i * 257 + 16) == 228 && pixels.byte(i * 257 + 15) == 216 && column.center == 2256 + i * 128
+        assert column.peaks.len() == 1 && close(column.peaks[0].hz, 250.0, 0.001)
+        assert column.tone is .Some(tone) && tone.center == column.center && close(tone.hz ?? 0.0, 250.0, 0.1)
+    }
+}
+
+test "a sparse map skips the samples between its columns" {
+    let grid = Grid.new(sound.Span { start: 523, end: 2571 }, 256, 2)?
+    let mapper = Mapper.new(grid, 8000, 440, false)?
+    mapper.add(wave(1024, 0.0625, 0.5))
+    mapper.add(wave(1024, 0.125, 0.25))
+    mapper.add([1.0])
+    let found = mapper.finish()
+    assert found.columns[0].peaks[0].bin == 16 && found.columns[1].peaks[0].bin == 32 && found.columns[1].tone.is_none() && found.notes.is_empty()
+}
+
+test "spectrum and pitch read a range of a file" {
+    let format = sound.Format.new(8000, 1, 16, .None)?
+    let samples: Vec<i64> = [0, 0, 0]
+    for value in wave(4000, 440.0 / 8000.0, 0.5) { samples.push((value * 32768.0).round().to_i64()) }
+    let data = wav.file(sound.Block { planes: [samples] }, format)?
+    let source = tape.Source.open(data)?
+    let span = sound.Span { start: 3, end: 4003 }
+    let found = spectrum(source, data, span, SpectrumOptions { size: 1024, pick: .Channel(0), reference: 440, top: 1 })?
+    assert found.peaks[0].note.name == "A4" && found.channel == "0" && found.windows > 6
+    let pitch = track_pitch(source, data, span, PitchConfig.usual(8000), .Channel(0), 2)?
+    assert pitch.notes.len() == 1 && pitch.notes[0].name == "A4" && pitch.notes[0].start == 3 && pitch.notes[0].end == 4003
+    assert (try track_pitch(source, data, span, PitchConfig.usual(8000), .Mid, 2)) is .Err(.Refused(_))
+}

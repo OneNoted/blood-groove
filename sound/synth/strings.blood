@@ -1,0 +1,119 @@
+namespace synth
+
+const RATE: f64 = 16000.0
+const WIRE: Material = Material { pick: 0.11, loss: 0.08, decay: 4.1, noise: 0.052 }
+const NYLON: Material = Material { pick: 0.24, loss: 0.23, decay: 2.4, noise: 0.018 }
+
+@derive(Copy)
+struct Material {
+    pick: f64
+    loss: f64
+    decay: f64
+    noise: f64
+}
+
+struct Cord {
+    history: Vec<f64> = []
+    older: f64 = 0.0
+    last: f64 = 0.0
+    sustain: f64
+    loss: f64
+}
+
+fn tap(history: [f64], position: f64) -> f64 {
+    let index = position.floor().to_u64()
+    let x = position - index.to_f64()
+    let a = 1.0 + x
+    let b = 1.0 - x
+    let c = 2.0 - x
+    let leading = (a * history[index] - x * history[index - 1] / 3.0) * b * c
+    let trailing = (c * history[index + 1] - b * history[index + 2] / 3.0) * a * x
+    (leading + trailing) * 0.5
+}
+
+fn Cord.damp(mut cord: Cord, value: f64) {
+    let bend = cord.older + value - 2.0 * cord.last
+    cord.history.push(cord.last + cord.loss * bend)
+    cord.older = cord.last
+    cord.last = value
+}
+
+fn Cord.strike(hz: f64, material: Material, origin: u64) -> Cord {
+    let sustain = (-6.907755279 / (material.decay * hz)).exp()
+    let most = (1.0 - sustain) / (2.0 - 2.0 * (std.f64.TAU * hz / RATE).cos())
+    let cord = Cord { sustain, loss: std.f64.min(material.loss, most) }
+    let count = (18000.0 / hz).floor().to_u64() + 8
+    let seed = origin
+    for i in 0..count {
+        let turns = (i.to_f64() - count.to_f64()) * hz / RATE
+        let cycle = turns - turns.floor()
+        let shape = if cycle < material.pick { cycle / material.pick } else { (1.0 - cycle) / (1.0 - material.pick) }
+        seed = next_seed(seed)
+        cord.damp(1.8 * (shape - 0.5) + material.noise * noise_of(seed))
+    }
+    cord
+}
+
+fn Cord.next(mut cord: Cord, hz: f64) -> f64 {
+    let value = cord.sustain * tap(cord.history, cord.history.len().to_f64() + 1.0 - RATE / hz)
+    cord.damp(value)
+    value
+}
+
+@derive(Copy)
+struct Mode {
+    cosine: f64
+    sine: f64
+    input: f64
+    real: f64 = 0.0
+    imag: f64 = 0.0
+}
+
+fn Mode.new(hz: f64, seconds: f64) -> Mode {
+    let phase = hz * std.f64.TAU / RATE
+    let decay = (-1.0 / (RATE * seconds)).exp()
+    Mode { cosine: phase.cos() * decay, sine: phase.sin() * decay, input: 1.0 - decay }
+}
+
+fn Mode.next(mut mode: Mode, x: f64) -> f64 {
+    let real = mode.real * mode.cosine - mode.imag * mode.sine + x * mode.input
+    mode.imag = mode.real * mode.sine + mode.imag * mode.cosine
+    mode.real = real
+    real
+}
+
+struct Instrument {
+    cord: Cord
+    air: Mode
+    plate: Mode
+    last: f64 = 0.0
+    highpass: f64 = 0.0
+}
+
+fn Instrument.new(hz: f64, material: Material, seed: u64) -> Instrument {
+    Instrument { cord: Cord.strike(hz, material, seed), air: Mode.new(101.0, 0.011), plate: Mode.new(207.0, 0.007) }
+}
+
+fn Instrument.next(mut body: Instrument, hz: f64, envelope: f64) -> i64 {
+    let wave = body.cord.next(hz)
+    body.highpass = wave - body.last + body.highpass * 0.992
+    body.last = wave
+    let value = body.highpass + (body.air.next(body.highpass) * 0.55 + body.plate.next(body.highpass) * 0.42)
+    (20400.0 * envelope * value / (1.0 + value * value * 0.50).sqrt()).round().to_i64()
+}
+
+fn pluck(piece: score.Score, event: score.Event, material: Material) -> sound.Block {
+    let count = piece.sample(DUET_RATE, event.end) - piece.sample(DUET_RATE, event.start)
+    let pitch = piece.pitch(event)
+    let played = pitch * (event.cents.to_f64() / 1200.0).exp2()
+    let guide = Instrument.new(pitch, material, event.start + 19)
+    let player = Instrument.new(played, material, event.start + 19)
+    let block = sound.Block { planes: [[], []] }
+    for i in 0..count {
+        let envelope = fade(i.to_f64() / 24.0) * fade((count - 1 - i).to_f64() / 420.0)
+        let hz = if event.vibrato == 0 { played } else { pitch * (bend(event, i.to_f64() / RATE) / 1200.0).exp2() }
+        block.planes[0].push(guide.next(pitch, envelope))
+        block.planes[1].push(player.next(hz, envelope))
+    }
+    block
+}

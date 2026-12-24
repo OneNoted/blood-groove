@@ -1,0 +1,104 @@
+namespace sync
+
+pub const SHORTEST: u64 = 128
+pub const LONGEST: u64 = 65536
+const WEAK: f64 = 0.85
+const CLOSE: f64 = 0.02
+
+@derive(Copy, Eq, std.Json, std.Enum)
+@std.Json(rename_all: "kebab-case")
+pub enum Certainty { Distinct, Weak, Edge, Ambiguous, Moving, Polarity, Manual }
+
+@derive(Copy, std.Json)
+pub struct Lag {
+    pub shift: i64
+    pub correlation: f64
+}
+
+@derive(std.Json)
+pub struct Estimate {
+    pub best: Lag
+    pub rival: Option<Lag> = .None
+    pub status: Certainty
+}
+
+fn center(samples: [f64], mut out: [f64]) -> f64 {
+    let sum = 0.0
+    for sample in samples { sum += sample }
+    let mean = sum / samples.len().to_f64()
+    let power = 0.0
+    for i in 0..samples.len() {
+        out[i] = samples[i] - mean
+        power += out[i] * out[i]
+    }
+    power
+}
+
+fn correlations(reference: [f64], take: [f64], search: u64) -> Vec<f64> fails { sound.Fault } {
+    let count = reference.len()
+    let width = count - 2 * search
+    let size = SHORTEST
+    while size < count { size *= 2 }
+    let plan = tone.Fourier.new(size)
+    let a = tone.Complex.zeros(size)
+    let b = tone.Complex.zeros(size)
+    let energy = center(reference[search..count - search], mut a.real)
+    let floor = width.to_f64() * 0.000000000001
+    if center(take, mut b.real) < floor || energy < floor { fail .Refused("one of the recordings is silent here, choose another --range") }
+    let moved = b.real.clone()
+    plan.forward(mut a)
+    plan.forward(mut b)
+    for i in 0..size {
+        let real = a.real[i]
+        let imag = a.imag[i]
+        a.real[i] = real * b.real[i] + imag * b.imag[i]
+        a.imag[i] = real * b.imag[i] - imag * b.real[i]
+    }
+    plan.inverse(mut a)
+    let sum = 0.0
+    let squares = 0.0
+    for value in moved.view_of()[..width] {
+        sum += value
+        squares += value * value
+    }
+    let found = Vec.with_capacity<f64>(2 * search + 1)
+    for offset in 0..2 * search + 1 {
+        if offset > 0 {
+            let gone = moved[offset - 1]
+            let next = moved[offset + width - 1]
+            sum += next - gone
+            squares += next * next - gone * gone
+        }
+        let power = squares - sum * sum / width.to_f64()
+        found.push(if power < floor { 0.0 } else { (a.real[offset] / (energy * power).sqrt()).clamp(-1.0, 1.0) })
+    }
+    found
+}
+
+fn Lag.beats(a: Lag, b: Lag) -> bool {
+    let margin = a.correlation.abs() - b.correlation.abs()
+    if margin.abs() > 0.000000001 { margin > 0.0 } else { a.shift.unsigned_abs() < b.shift.unsigned_abs() }
+}
+
+pub fn estimate(reference: [f64], take: [f64], search: u64) -> Estimate fails { sound.Fault } {
+    let curve = correlations(reference, take, search)?
+    let peaks: Vec<Lag> = []
+    for i in 0..curve.len() {
+        let height = curve[i].abs()
+        if (i > 0 && height < curve[i - 1].abs()) || (i + 1 < curve.len() && height < curve[i + 1].abs()) { continue }
+        peaks.insert_top_k(Lag { shift: i.to_i64() - search.to_i64(), correlation: curve[i] }, 2) { a, b => a.beats(b) }
+    }
+    let best = peaks[0]
+    let rival = peaks.get_cloned(1)
+    let height = best.correlation.abs()
+    let status: Certainty = if height < WEAK {
+        .Weak
+    } else if best.shift.unsigned_abs() == search {
+        .Edge
+    } else if rival is .Some(other) && height - other.correlation.abs() < CLOSE {
+        .Ambiguous
+    } else {
+        .Distinct
+    }
+    Estimate { best, rival, status }
+}

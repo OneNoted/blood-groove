@@ -1,0 +1,121 @@
+namespace sync
+
+fn noise(count: u64) -> Vec<f64> {
+    let state: u64 = 169
+    let out: Vec<f64> = []
+    for _ in 0..count {
+        state = state * 16807 % 2147483647
+        out.push(state.to_f64() / 2147483648.0 - 0.5)
+    }
+    out
+}
+
+test "a late, inverted and quieter copy is found exactly" {
+    let signal = noise(2023)
+    let late = [(if i < 137 { 0.0 } else { 0.13 - 0.35 * signal[i - 137] }) for i in 0..2023u64]
+    let found = estimate(signal, late, 201)?
+    assert found.best.shift == 137 && found.best.correlation < -0.999999 && found.status == .Distinct
+    assert estimate(late, signal, 201)?.best.shift == -137
+}
+
+test "repeated pulses are ambiguous and the edge of the search is no answer" {
+    let pulses = tone.wave(1024, 1.0 / 32.0, 0.2)
+    let tied = estimate(pulses, pulses, 127)?
+    assert tied.status == .Ambiguous && tied.best.shift == 0
+    let signal = noise(1088)
+    let edge = estimate(signal[..1024], signal[64..], 64)?
+    assert edge.best.shift == -64 && edge.status == .Edge
+    let flat = Vec.filled(1024, 0.55f64)
+    assert (try estimate(flat, signal[..1024], 100)) is .Err(.Refused(_)) && (try estimate(signal[..1024], flat, 100)) is .Err(.Refused(_))
+}
+
+test "each correlation matches its definition" {
+    let data = noise(730)
+    let a = data[..300]
+    let b = data[430..]
+    let curve = correlations(a, b, 24)?
+    for i in 0..49u64 {
+        let (x, y, xy, xx, yy) = (0.0f64, 0.0f64, 0.0f64, 0.0f64, 0.0f64)
+        for j in 0..252u64 {
+            x += a[24 + j]
+            y += b[i + j]
+            xy += a[24 + j] * b[i + j]
+            xx += a[24 + j] * a[24 + j]
+            yy += b[i + j] * b[i + j]
+        }
+        assert (curve[i] - (252.0 * xy - x * y) / ((252.0 * xx - x * x) * (252.0 * yy - y * y)).sqrt()).abs() < 0.0000001
+    }
+}
+
+fn recording(samples: [f64], bits: u64, delay: u64) -> std.bytes.Bytes fails { sound.Fault } {
+    let full = (1u64 << (bits - 1)).to_f64()
+    let plane = Vec.filled(delay, 0i64)
+    for value in samples { plane.push((value * full).round().to_i64()) }
+    wav.file(sound.Block { planes: [Vec.filled(plane.len(), 1), plane] }, sound.Format.new(8000, 2, bits, .None)?)?
+}
+
+fn aligned(first: [u8], second: [u8], options: Options) -> Alignment fails { sound.Fault } { align(tape.Source.open(first)?, first, tape.Source.open(second)?, second, options)? }
+
+test "a shift says which recording starts late and what they share" {
+    let signal = noise(9000)
+    let a = recording(signal, 16, 0)?
+    let b = recording(signal, 24, 123)?
+    let options = Options { left: 1, right: 1 }
+    let found = aligned(a, b, options)?
+    assert found.shift == 123 && found.status == .Distinct && found.samples == 9000 && found.take.start == 123 && found.milliseconds == 15.375
+    let manual = aligned(b, a, Options { shift: .Some(-201), ..options })?
+    assert manual.status == .Manual && manual.reference.start == 201 && manual.samples == 8922 && manual.survey.is_none()
+    manual.check()?
+    let spread = aligned(a, b, Options { checks: 4, ..options })?
+    let readings = spread.survey.get()?.readings
+    assert readings.len() == 4 && readings[0].window.start == 0 && readings[3].window.end == 9000 && spread.status == .Distinct
+}
+
+test "options outside the common audio are refused" {
+    let a = recording(noise(9000), 16, 0)?
+    let b = recording(noise(3000), 16, 0)?
+    let bad: Vec<Options> = [
+        Options { shift: .Some(-9000) }, Options { shift: .Some(3000) }, Options { right: 2, shift: .Some(0) }, Options { left: 1, right: 1, checks: 0 }, Options { left: 1, right: 1, checks: 17 },
+        Options { left: 1, right: 1, search: .Some(0) }, Options { left: 1, right: 1, search: .Some(800) }, Options { left: 1, right: 1, span: .Some(sound.Span { start: 0, end: 127 }) },
+        Options { left: 1, right: 1, checks: 2, span: .Some(sound.Span { start: 100, end: 300 }) },
+    ]
+    for options in bad { assert (try aligned(a, b, options)) is .Err(.Refused(_)) }
+}
+
+fn reading(start: u64, shift: i64, correlation: f64, status: Certainty) -> Reading {
+    Reading { window: sound.Span { start, end: start + 500 }, timing: Estimate { best: Lag { shift, correlation }, status } }
+}
+
+test "a moving shift, a flipped polarity and doubt anywhere are noticed" {
+    let moving = survey([reading(0, 7, 0.98, .Distinct), reading(100000, 10, 0.99, .Distinct)])
+    assert moving.status == .Moving && moving.spread == 3 && moving.change_ppm == .Some(30.0)
+    assert survey([reading(0, 7, 0.98, .Distinct), reading(9, 7, 0.99, .Distinct)]).status == .Distinct
+    assert survey([reading(0, 7, 0.98, .Distinct), reading(9, 7, -1.0, .Distinct)]).status == .Polarity
+    let doubt = survey([reading(0, 7, 0.98, .Distinct), reading(9, 7, -1.0, .Ambiguous)])
+    assert doubt.status == .Ambiguous && doubt.change_ppm.is_none()
+}
+
+test "only a sure or a given shift makes a file" {
+    let base = Alignment { rate: 1, left: 0, right: 0, reference: sound.Span { start: 0, end: 1 }, take: sound.Span { start: 0, end: 1 }, samples: 1, shift: 0, milliseconds: 0.0, status: .Distinct, search: 1, survey: .None }
+    for status in std.Variants.values<Certainty>() {
+        base.status = status
+        assert (try base.check()) is .Ok(_) == (status is .Distinct | .Manual)
+    }
+}
+
+test "channels of different depth meet without a change of level" {
+    provide { std.sys.MemFs } {
+        let a = recording([0.5, -0.5, 0.25, 0.0, -1.0], 16, 0)?
+        let b = recording([0.25, 0.125, 0.0, -0.5, 0.5, 0.75], 24, 0)?
+        let inputs: Vec<Input> = [
+            Input { source: tape.Source.open(a)?, span: sound.Span { start: 0, end: 5 }, channel: 1 },
+            Input { source: tape.Source.open(b)?, span: sound.Span { start: 1, end: 6 }, channel: 1 },
+        ]
+        tape.create("pair.flac") { file => render(inputs, [a, b], file)? }?
+        let file = tape.map("pair.flac")?
+        defer tape.unmap(move file)
+        let source = tape.Source.open(file.view_of())?
+        assert source.format == sound.Format.new(8000, 2, 24, .None)?
+        assert tape.read_all(file.view_of(), .None)?.planes == [[4194304, -4194304, 2097152, 0, -8388608], [1048576, 0, -4194304, 4194304, 6291456]]
+    }
+}

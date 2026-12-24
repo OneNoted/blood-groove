@@ -1,0 +1,145 @@
+namespace score
+
+const BEAT: u64 = 24
+const LONGEST_NOTE: u64 = 384
+const MOST_NOTES: u64 = 128
+pub const LONGEST_TEXT: u64 = 65536
+const LOWEST: u64 = 36
+const HIGHEST: u64 = 84
+const LETTERS: [u64; 7] = [9, 11, 0, 2, 4, 5, 7]
+
+@derive(std.Json)
+pub struct Event {
+    pub line: u64
+    pub name: str
+    pub midi: u64
+    pub start: u64
+    pub end: u64
+    pub cents: i64 = 0
+    pub vibrato: u64 = 0
+}
+
+pub struct Score {
+    pub bpm: u64
+    pub reference: u64
+    pub ticks: u64 = 0
+    pub events: Vec<Event> = []
+}
+
+fn parse_pitch(name: str) -> Option<u64> {
+    let size = name.len()
+    if size < 2 || size > 3 || name.byte(0) < 'A' || name.byte(0) > 'G' || !std.text.is_ascii_digit(name.byte(size - 1)) { return .None }
+    let note = LETTERS[name.byte(0) - 'A'] + 12 * (name.byte(size - 1) - '0' + 1).to_u64()
+    if size == 3 {
+        match name.byte(1) {
+            '#' => note += 1,
+            'b' => note -= 1,
+            _ => return .None,
+        }
+    }
+    if note < LOWEST || note > HIGHEST { .None } else { .Some(note) }
+}
+
+fn parse_cents(text: str) -> Option<i64> {
+    let signed = text.starts_with("-") || text.starts_with("+")
+    let size = sound.parse_number(if signed { text[1..].clone() } else { text.clone() }, 100)?.to_i64()
+    .Some(if text.starts_with("-") { -size } else { size })
+}
+
+fn read_header(words: [str]) -> Option<Score> {
+    if words.len() != 3 || words[0] != "duet" { return .None }
+    let bpm = sound.parse_number(words[1], 200)?
+    let reference = sound.parse_number(words[2], tone.HIGHEST_PITCH)?
+    if bpm < 40 || reference < tone.LOWEST_PITCH { return .None }
+    .Some(Score { bpm, reference })
+}
+
+fn Score.read_row(mut score: Score, line: u64, words: [str]) -> Option<()> {
+    if words.len() < 2 || words.len() > 4 { return .None }
+    let ticks = sound.parse_number(words[1], LONGEST_NOTE)?
+    if ticks == 0 { return .None }
+    let start = score.ticks
+    score.ticks += ticks
+    if words[0] == "_" { return if words.len() == 2 { .Some(()) } else { .None } }
+    score.events.push(Event {
+        line,
+        name: words[0].clone(),
+        midi: parse_pitch(words[0])?,
+        start,
+        end: score.ticks,
+        cents: if words.len() > 2 { parse_cents(words[2])? } else { 0 },
+        vibrato: if words.len() > 3 { sound.parse_number(words[3], 60)? } else { 0 },
+    })
+    .Some(())
+}
+
+pub fn Score.parse(text: str) -> Score fails { sound.Fault } {
+    let lines = text.lines()
+    let score: Option<Score> = .None
+    for i in 0..lines.len() {
+        let words = lines[i].split_whitespace()
+        if words.is_empty() { continue }
+        if score is .Some(started) {
+            let next = started.clone()
+            if next.read_row(i + 1, words).is_none() {
+                fail .Refused("line ${i + 1} of the score is not PITCH TICKS [CENTS [VIBRATO]] or _ TICKS: ${meta.printable(lines[i].trim())}")
+            }
+            score = .Some(next)
+        } else {
+            score = .Some(read_header(words) ?? fail .Refused("line ${i + 1} of the score is not duet BPM A4, with 40 to 200 beats and 390 to 500 Hz"))
+        }
+    }
+    let found = score ?? fail .Refused("the score is empty")
+    if found.events.is_empty() || found.events.len() > MOST_NOTES { fail .Refused("a score has 1 to $MOST_NOTES notes, not ${found.events.len()}") }
+    if found.ticks > found.bpm * 2 * BEAT { fail .Refused("the score is longer than two minutes") }
+    found
+}
+
+pub fn Score.sample(score: Score, rate: u64, tick: u64) -> u64 {
+    let divisor = score.bpm * BEAT
+    (tick * rate * 60 + divisor / 2) / divisor
+}
+
+pub fn Score.pitch(score: Score, event: Event) -> f64 { note_pitch(event.midi) * score.reference.to_f64() / 440.0 }
+
+pub fn note_pitch(midi: u64) -> f64 { 440.0 * ((midi.to_f64() - 69.0) / 12.0).exp2() }
+
+@derive(std.Json)
+pub struct Note {
+    pub line: u64
+    pub name: str
+    pub start: u64
+    pub end: u64
+    pub hz: f64
+    pub cents: i64
+    pub vibrato: u64
+}
+
+@derive(std.Json)
+pub struct Chart {
+    pub bpm: u64
+    pub reference: u64
+    pub rate: u64
+    pub start: u64
+    pub end: u64
+    pub notes: Vec<Note>
+}
+
+pub fn Score.chart(score: Score, rate: u64, start: u64) -> Chart {
+    Chart {
+        bpm: score.bpm,
+        reference: score.reference,
+        rate,
+        start,
+        end: start + score.sample(rate, score.ticks),
+        notes: [Note {
+            line: event.line,
+            name: event.name.clone(),
+            start: start + score.sample(rate, event.start),
+            end: start + score.sample(rate, event.end),
+            hz: score.pitch(event),
+            cents: event.cents,
+            vibrato: event.vibrato,
+        } for event in score.events],
+    }
+}

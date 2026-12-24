@@ -1,0 +1,146 @@
+namespace sync
+
+const USUAL: u64 = 8192
+pub const MOST_CHECKS: u64 = 16
+pub const WIDEST_SEARCH: u64 = 16384
+
+@derive(Copy)
+pub struct Options {
+    pub left: u64 = 0
+    pub right: u64 = 0
+    pub span: Option<sound.Span> = .None
+    pub search: Option<u64> = .None
+    pub checks: u64 = 1
+    pub shift: Option<i64> = .None
+}
+
+@derive(std.Json)
+pub struct Reading {
+    pub window: sound.Span
+    pub timing: Estimate
+}
+
+@derive(std.Json)
+pub struct Survey {
+    pub readings: Vec<Reading>
+    pub spread: u64
+    pub change_ppm: Option<f64>
+    pub status: Certainty
+}
+
+@derive(std.Json)
+pub struct Alignment {
+    pub rate: u64
+    pub left: u64
+    pub right: u64
+    pub reference: sound.Span
+    pub take: sound.Span
+    pub samples: u64
+    pub shift: i64
+    pub milliseconds: f64
+    pub status: Certainty
+    pub search: u64
+    pub survey: Option<Survey>
+}
+
+fn windows(span: sound.Span, checks: u64) -> Vec<sound.Span> {
+    if checks == 1 { return [span] }
+    let width = std.num.min(span.len() / checks, USUAL)
+    let free = span.len() - width
+    [sound.Span { start: span.start + i * free / (checks - 1), end: span.start + i * free / (checks - 1) + width } for i in 0..checks]
+}
+
+fn survey(move readings: Vec<Reading>) -> Survey {
+    let first = readings[0].timing.best
+    let last = readings[readings.len() - 1].timing.best
+    let distance = readings[readings.len() - 1].window.start - readings[0].window.start
+    let low = first.shift
+    let high = first.shift
+    let status = Certainty.Distinct
+    let swapped = false
+    for reading in readings {
+        let best = reading.timing.best
+        low = std.num.min(low, best.shift)
+        high = std.num.max(high, best.shift)
+        if best.correlation * first.correlation < 0.0 { swapped = true }
+        if status == .Distinct { status = reading.timing.status }
+    }
+    let spread = (high - low).to_u64()
+    if status == .Distinct && swapped { status = .Polarity }
+    let change: Option<f64> = .None
+    if status == .Distinct && distance > 0 { change = .Some((last.shift - first.shift).to_f64() * 1000000.0 / distance.to_f64()) }
+    if status == .Distinct && spread != 0 { status = .Moving }
+    Survey { readings, spread, change_ppm: change, status }
+}
+
+fn probe(source: tape.Source, data: [u8], span: sound.Span, channel: u64) -> Vec<f64> fails { sound.Fault } {
+    let samples: Vec<f64> = []
+    let reader = source.reader(data, span)
+    while reader.next(source, data)? is .Some(block) { samples.append_copy(tone.Pick.Channel(channel).samples(block, source.format.bits)) }
+    samples
+}
+
+fn Options.search_plan(options: Options, common: u64) -> (Vec<sound.Span>, u64) fails { sound.Fault } {
+    if options.checks == 0 || options.checks > MOST_CHECKS { fail .Refused("1 to $MOST_CHECKS checks are possible, not ${options.checks}") }
+    let usual = sound.Span { start: 0, end: if options.checks > 1 { common } else { std.num.min(common, USUAL) } }
+    let spans = windows(options.span ?? usual, options.checks)
+    let width = spans[0].len()
+    if width < SHORTEST || width > LONGEST { fail .Refused("each check compares $SHORTEST to $LONGEST samples, not $width") }
+    let search = options.search ?? width / 4
+    if search == 0 || search > width / 4 { fail .Refused("the search goes up to a quarter of the $width samples compared, not $search") }
+    (spans, search)
+}
+
+pub fn align(reference: tape.Source, first: [u8], take: tape.Source, second: [u8], options: Options) -> Alignment fails { sound.Fault } {
+    if reference.format.rate != take.format.rate { fail .Refused("the recordings have different sample rates, ${reference.format.rate} and ${take.format.rate} Hz") }
+    tone.Pick.Channel(options.left).check(reference.format.channels)?
+    tone.Pick.Channel(options.right).check(take.format.channels)?
+    let search: u64 = 0
+    let found: Option<Survey> = .None
+    if options.shift.is_none() {
+        let (spans, radius) = options.search_plan(std.num.min(reference.total, take.total))?
+        search = radius
+        let readings: Vec<Reading> = []
+        for window in spans {
+            let left = probe(reference, first, window, options.left)?
+            let right = probe(take, second, window, options.right)?
+            readings.push(Reading { window, timing: estimate(left, right, search)? })
+        }
+        found = .Some(survey(readings))
+    }
+    let shift = options.shift ?? 0
+    let status = Certainty.Manual
+    if found is .Some(summary) {
+        shift = summary.readings[0].timing.best.shift
+        status = summary.status
+    }
+    let left = std.num.max(-shift, 0).to_u64()
+    let right = std.num.max(shift, 0).to_u64()
+    if left >= reference.total || right >= take.total { fail .Refused("a shift of $shift samples leaves nothing in common") }
+    let samples = std.num.min(reference.total - left, take.total - right)
+    Alignment {
+        rate: reference.format.rate,
+        left: options.left,
+        right: options.right,
+        reference: sound.Span { start: left, end: left + samples },
+        take: sound.Span { start: right, end: right + samples },
+        samples,
+        shift,
+        milliseconds: shift.to_f64() * 1000.0 / reference.format.rate.to_f64(),
+        status,
+        search,
+        survey: found,
+    }
+}
+
+pub fn Alignment.check(alignment: Alignment) fails { sound.Fault } {
+    let doubt = match alignment.status {
+        .Distinct | .Manual => return,
+        .Weak => "the match is weak",
+        .Edge => "the best match lies at the edge of the search",
+        .Ambiguous => "two shifts match equally well",
+        .Moving => "the shift changes along the recording",
+        .Polarity => "the polarity changes along the recording",
+    }
+    fail .Refused("$doubt, choose another --range or give the --shift yourself")
+}

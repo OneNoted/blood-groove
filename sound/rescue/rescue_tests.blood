@@ -14,11 +14,13 @@ fn frames(data: [u8]) -> Vec<codec.Frame> fails { sound.Fault } {
     found
 }
 
-fn hurt(data: std.bytes.Bytes, index: u64) -> std.bytes.Bytes fails { sound.Fault } {
-    let frame = frames(data)?[index].clone()
+fn hurt(data: std.bytes.Bytes, which: Vec<u64>) -> std.bytes.Bytes fails { sound.Fault } {
+    let list = frames(data)?
     let copy = data.clone()
-    let middle = frame.at + frame.size / 2
-    copy.set(middle, data.byte(middle) ^ 4)
+    for index in which {
+        let middle = list[index].at + list[index].size / 2
+        copy.set(middle, data.byte(middle) ^ 4)
+    }
     copy
 }
 
@@ -32,7 +34,7 @@ test "an intact recording has no damage" {
 test "a wrong checksum, a lost header and a missing tail are placed exactly" {
     let data = recording(meta.Tags {})?
     let list = frames(data)?
-    let bad = surveyed(hurt(data, 1)?)?
+    let bad = surveyed(hurt(data, [1])?)?
     assert bad.missing == 256 && bad.frames == 4 && bad.damage.len() == 1 && bad.damage[0].start == 256 && bad.damage[0].end == 512
     assert bad.damage[0].start_byte == list[1].at && bad.damage[0].end_byte == list[2].at && bad.skipped == list[1].size && bad.stale_seek == 1
     let headless = data.clone()
@@ -90,7 +92,7 @@ test "tagged spans form a sorted union" {
 }
 
 test "silence needs a budget and at least one good frame" {
-    let report = surveyed(hurt(recording(meta.Tags {})?, 0)?)?
+    let report = surveyed(hurt(recording(meta.Tags {})?, [0])?)?
     report.check_budget(256)?
     assert (try report.check_budget(255)) is .Err(.Refused(_))
     report.frames = 0
@@ -101,7 +103,7 @@ fn open(data: [u8]) -> tape.Source fails { sound.Fault } { tape.Source.open(data
 
 test "a salvaged file plays silence where frames were lost and says so" {
     provide { std.sys.MemFs } {
-        let data = hurt(hurt(recording(meta.Tags { fields: [meta.Tag { name: "ARTIST", value: "Rain" }] })?, 0)?, 3)?
+        let data = hurt(recording(meta.Tags { fields: [meta.Tag { name: "ARTIST", value: "Rain" }] })?, [0, 3])?
         let report = surveyed(data)?
         let source = open(data)?
         tape.create("fixed.flac") { file => salvage(source, data, report, file)? }?
@@ -118,8 +120,8 @@ test "a salvaged file plays silence where frames were lost and says so" {
 test "two damaged copies make one whole recording" {
     provide { std.sys.MemFs } {
         let good = recording(meta.Tags { fields: [meta.Tag { name: "ARTIST", value: "Rain" }] })?
-        let first = hurt(good, 1)?
-        let second = hurt(good, 3)?
+        let first = hurt(good, [1])?
+        let second = hurt(good, [3])?
         let report = compare_copies(open(first)?, first, open(second)?, second)?
         assert report.ready && report.borrowed == 256 && report.primary_only == 256 && report.shared == LENGTH - 512
         assert report.repairs == [sound.Span { start: 256, end: 512 }]
@@ -149,7 +151,7 @@ test "copies that disagree, miss the same part or share nothing are refused" {
     let conflict = compare_copies(open(good)?, good, open(changed)?, changed)?
     assert conflict.conflicting == 1 && conflict.first is .Some(found) && found.at == 700 && found.channel == 1 && found.backup == found.primary + 1
     assert (try conflict.check()) is .Err(.Refused(_))
-    let hole = hurt(good, 2)?
+    let hole = hurt(good, [2])?
     let both = compare_copies(open(hole)?, hole, open(hole)?, hole)?
     assert !both.ready && both.holes == [sound.Span { start: 512, end: 768 }] && (try both.check()) is .Err(_)
     assert (try PairReport { total: 5, rate: 1, primary_only: 5 }.check()) is .Err(_)

@@ -1,0 +1,69 @@
+namespace sound
+
+test "positions read as sample numbers, clock times and the end" {
+    let cases: Vec<(str, u64)> = [
+        ("0", 0), ("44100", 44100), ("0:01", 48000), ("1:02.5", 3000000), ("1:00:00", 172800000),
+        ("0:00.0000104", 0), ("0:00.0000105", 1), ("0:00.000010417", 1), ("end", 777), ("68719476735", 68719476735),
+    ]
+    for (text, sample) in cases {
+        let position = Position.parse(text).get()?
+        assert position.at(48000, 777)? == sample
+    }
+}
+
+test "broken positions are refused before a file is opened" {
+    for text in [
+        "", "-1", "+4", "1.5", "0:60", "0:0.1234567890", "1:60:00", "0:01.", ":01", "0:01:02:03", "0:1.2.3", "ends",
+        "68719476736", "99999999999999999999", "0:0x", " 1",
+    ] {
+        assert Position.parse(text).is_none()
+    }
+    let late = Position.parse("1145324612:59").get()?
+    assert (try late.at(1048575, 0)) is .Err(.Refused(_))
+}
+
+test "ranges are ordered, inside the recording and exclusive at the end" {
+    assert span_between(.Sample(3), .End, 8000, 10)? == Span { start: 3, end: 10 }
+    for (from, to) in [(3u64, 3u64), (4, 3), (0, 11), (10, 11)] {
+        assert (try span_between(.Sample(from), .Sample(to), 8000, 10)) is .Err(.Refused(_))
+    }
+}
+
+test "spans meet, move and merge" {
+    let packet = Span { start: 200, end: 240 }
+    assert packet.meet(Span { start: 203, end: 220 }) == .Some(Span { start: 203, end: 220 })
+    assert packet.meet(Span { start: 199, end: 245 }) == .Some(packet)
+    assert packet.meet(Span { start: 10, end: 200 }).is_none() && packet.meet(Span { start: 240, end: 300 }).is_none()
+    assert packet.from(200) == Span { start: 0, end: 40 }
+    let spans: Vec<Span> = []
+    push_span(mut spans, Span { start: 0, end: 4 })
+    push_span(mut spans, Span { start: 4, end: 9 })
+    push_span(mut spans, Span { start: 10, end: 11 })
+    assert spans.len() == 2 && spans[0].end == 9
+}
+
+test "steps never leave a tail that FLAC could not store as an inner block" {
+    let whole = Span { start: 0, end: 8207 }
+    assert whole.steps(0, 4096) == Span { start: 0, end: 4096 }
+    assert whole.steps(4096, 4096) == Span { start: 4096, end: 8207 }
+}
+
+test "formats check rate, depth, channels and speakers" {
+    assert Format.new(96000, 6, 24, .None)?.speakers == 63
+    assert !Format.new(96000, 6, 24, .Some(1551))?.has_usual_speakers()
+    let cases: Vec<(u64, u64, u64, u64)> = [
+        (0, 2, 16, 3), (1048576, 2, 16, 3), (44100, 0, 16, 0), (44100, 9, 16, 511), (44100, 2, 3, 3), (44100, 2, 33, 3), (44100, 6, 24, 7),
+    ]
+    for (rate, channels, bits, speakers) in cases {
+        assert (try Format.new(rate, channels, bits, .Some(speakers))) is .Err(.Refused(_))
+    }
+}
+
+test "blocks slice and join channel by channel" {
+    let block = Block { planes: [[1, 2, 3], [-1, -2, -3]] }
+    let edge = Block { planes: [] }
+    edge.append(block.part(Span { start: 1, end: 3 }))
+    edge.append(block)
+    assert edge.len() == 5 && edge.planes[1] == [-2, -3, -1, -2, -3]
+    assert Block.silence(2, 3).planes[1] == [0, 0, 0]
+}

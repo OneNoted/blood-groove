@@ -1,0 +1,64 @@
+namespace sound
+
+const NANOS: u64 = 1_000_000_000
+const MAX_MINUTES: u64 = 1_145_324_612
+
+@derive(Copy, Eq)
+pub enum Position {
+    Sample(u64)
+    Clock { seconds: u64, nanos: u64 }
+    End
+}
+
+pub fn parse_number(text: str, most: u64) -> Option<u64> {
+    if text.is_empty() || !std.text.is_ascii_digit(text.byte(0)) { return .None }
+    let value = std.num.parse_u64(text) ?? return .None
+    if value <= most { .Some(value) } else { .None }
+}
+
+fn parse_fraction(digits: str) -> Option<u64> {
+    if digits.len() > 9 { return .None }
+    let value = parse_number(digits, NANOS - 1)?
+    for _ in digits.len()..9 { value *= 10 }
+    .Some(value)
+}
+
+pub fn Position.parse(text: str) -> Option<Position> {
+    if text == "end" { return .Some(.End) }
+    if !text.contains(":") { return .Some(.Sample(parse_number(text, MAX_SAMPLES)?)) }
+    let fields = text.split(":")
+    if fields.len() > 3 { return .None }
+    let last = fields[fields.len() - 1].split(".")
+    if last.len() > 2 { return .None }
+    let minutes = parse_number(fields[0], MAX_MINUTES)?
+    if fields.len() == 3 { minutes = minutes * 60 + parse_number(fields[1], 59)? }
+    let seconds = minutes * 60 + parse_number(last[0], 59)?
+    let nanos = if last.len() == 2 { parse_fraction(last[1])? } else { 0 }
+    .Some(.Clock { seconds, nanos })
+}
+
+pub fn Position.at(position: Position, rate: u64, total: u64) -> u64 fails { Fault } {
+    let sample = match position {
+        .Sample(sample) => sample,
+        .Clock { seconds, nanos } => seconds * rate + (nanos * rate + NANOS / 2) / NANOS,
+        .End => total,
+    }
+    if sample > MAX_SAMPLES { fail .Refused("a position lies beyond sample $MAX_SAMPLES") }
+    sample
+}
+
+pub fn span_between(from: Position, to: Position, rate: u64, total: u64) -> Span fails { Fault } {
+    let span = Span { start: from.at(rate, total)?, end: to.at(rate, total)? }
+    if span.start >= span.end { fail .Refused("the range from sample ${span.start} to ${span.end} is empty") }
+    if span.end > total { fail .Refused("the range ends at sample ${span.end}, the recording at $total") }
+    span
+}
+
+impl cli.Value for Position {
+    fn kind() -> cli.Kind { .One }
+    fn choices() -> Vec<str> { [] }
+    fn read(move texts: Vec<str>) -> Position fails { cli.ValueError } {
+        let text = texts[texts.len() - 1].clone()
+        Position.parse(text) ?? fail cli.ValueError { text, expected: "a sample number, a time such as 1:02.5 or end" }
+    }
+}

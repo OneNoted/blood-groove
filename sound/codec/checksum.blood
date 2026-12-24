@@ -1,0 +1,103 @@
+namespace codec
+
+const CRC8: [u8; 256] = crc8_table()
+const CRC16: [u16; 256] = crc16_table()
+const MD5_SHIFTS: [u32; 16] = [7, 12, 17, 22, 5, 9, 14, 20, 4, 11, 16, 23, 6, 10, 15, 21]
+const MD5_SINES: [u32; 64] = md5_sines()
+
+fn crc8_table() -> [u8; 256] {
+    let table: [u8; 256] = [0; 256]
+    for i in 0..256u64 {
+        let value = i
+        for _ in 0..8 { value = if value >= 128 { (value << 1) ^ 0x107 } else { value << 1 } }
+        table[i] = value.to_u8()
+    }
+    table
+}
+
+fn crc16_table() -> [u16; 256] {
+    let table: [u16; 256] = [0; 256]
+    for i in 0..256u64 {
+        let value = i << 8
+        for _ in 0..8 { value = if value >= 32768 { (value << 1) ^ 0x18005 } else { value << 1 } }
+        table[i] = value.to_u16()
+    }
+    table
+}
+
+pub fn crc8(data: [u8]) -> u8 {
+    let value: u8 = 0
+    for byte in data { value = CRC8[value ^ byte] }
+    value
+}
+
+pub fn crc16(data: [u8]) -> u16 {
+    let value: u16 = 0
+    for byte in data { value = (value << 8) ^ CRC16[(value >> 8) ^ byte.to_u16()] }
+    value
+}
+
+fn md5_sines() -> [u32; 64] {
+    let table: [u32; 64] = [0; 64]
+    for i in 0..64u64 { table[i] = ((i + 1).to_f64().sin().abs() * 4294967296.0).to_u32() }
+    table
+}
+
+pub struct Md5 {
+    state: [u32; 4] = [0x67452301, 0xefcdab89, 0x98badcfe, 0x10325476]
+    held: std.bytes.Bytes = std.bytes.Bytes.new()
+    length: u64 = 0
+}
+
+@overflow(wrap)
+fn md5_round(mut state: [u32; 4], data: [u8], at: u64) {
+    let a = state[0]
+    let b = state[1]
+    let c = state[2]
+    let d = state[3]
+    for i in 0..64u64 {
+        let (mix, word) = match i >> 4 {
+            0 => (d ^ (b & (c ^ d)), i),
+            1 => (c ^ (d & (b ^ c)), 5 * i + 1),
+            2 => (b ^ c ^ d, 3 * i + 5),
+            _ => (c ^ (b | ~d), 7 * i),
+        }
+        let sum = a + mix + MD5_SINES[i] + std.bytes.load_u32_le(data, at + (word & 15) * 4)
+        a = d
+        d = c
+        c = b
+        b += sum.rotate_left(MD5_SHIFTS[(i >> 4) * 4 + (i & 3)])
+    }
+    state[0] += a
+    state[1] += b
+    state[2] += c
+    state[3] += d
+}
+
+pub fn Md5.add(mut md5: Md5, data: [u8]) {
+    md5.length += data.len()
+    let at: u64 = 0
+    if !md5.held.is_empty() {
+        at = std.num.min(64 - md5.held.len(), data.len())
+        md5.held.push_bytes(data[..at])
+        if md5.held.len() < 64 { return }
+        md5_round(mut md5.state, md5.held, 0)
+        md5.held.clear()
+    }
+    while at + 64 <= data.len() {
+        md5_round(mut md5.state, data, at)
+        at += 64
+    }
+    md5.held.push_bytes(data[at..])
+}
+
+pub fn Md5.digest(md5: Md5) -> [u8; 16] {
+    let last = md5.clone()
+    last.held.push_byte(0x80)
+    while last.held.len() % 64 != 56 { last.held.push_byte(0) }
+    last.held.push_u64_le(md5.length * 8)
+    for at in 0..last.held.len() / 64 { md5_round(mut last.state, last.held, at * 64) }
+    let digest: [u8; 16] = [0; 16]
+    for i in 0..4u64 { std.bytes.store_u32_le_slice(mut digest, i * 4, last.state[i]) }
+    digest
+}

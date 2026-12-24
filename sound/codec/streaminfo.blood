@@ -1,0 +1,61 @@
+namespace codec
+
+pub const STREAMINFO_BYTES: u64 = 34
+pub const MIN_BLOCK: u64 = 16
+pub const MAX_BLOCK: u64 = 65535
+pub const MAX_FRAME: u64 = 16_777_215
+const NO_DIGEST: [u8; 16] = [0; 16]
+
+@derive(Copy)
+pub struct StreamInfo {
+    pub format: sound.Format
+    pub min_block: u64
+    pub max_block: u64
+    pub min_frame: u64 = 0
+    pub max_frame: u64 = 0
+    pub total: Option<u64> = .None
+    pub digest: Option<[u8; 16]> = .None
+}
+
+pub fn StreamInfo.read(data: [u8]) -> StreamInfo fails { sound.Fault } {
+    if data.len() != STREAMINFO_BYTES { fail .Refused("STREAMINFO has ${data.len()} bytes instead of $STREAMINFO_BYTES") }
+    let bits = Bits {}
+    let min_block = field(data, mut bits, 16)
+    let max_block = field(data, mut bits, 16)
+    let min_frame = field(data, mut bits, 24)
+    let max_frame = field(data, mut bits, 24)
+    let rate = field(data, mut bits, 20)
+    let channels = field(data, mut bits, 3) + 1
+    let depth = field(data, mut bits, 5) + 1
+    let total = field(data, mut bits, 36)
+    if min_block < MIN_BLOCK || min_block > max_block { fail .Refused("STREAMINFO allows blocks of $min_block to $max_block samples") }
+    if max_frame > 0 && min_frame > max_frame { fail .Refused("STREAMINFO allows frames of $min_frame to $max_frame bytes") }
+    let digest: [u8; 16] = [0; 16]
+    for i in 0..16u64 { digest[i] = data[18 + i] }
+    StreamInfo {
+        format: sound.Format.new(rate, channels, depth, .None)?,
+        min_block,
+        max_block,
+        min_frame,
+        max_frame,
+        total: if total > 0 { .Some(total) } else { .None },
+        digest: if std.bytes.eq(digest, NO_DIGEST) { .None } else { .Some(digest) },
+    }
+}
+
+fn field(data: [u8], mut bits: Bits, count: u64) -> u64 { bits.take(data, count) ?? 0 }
+
+pub fn StreamInfo.write(info: StreamInfo) -> std.bytes.Bytes {
+    let out = BitWriter {}
+    out.put(info.min_block, 16)
+    out.put(info.max_block, 16)
+    out.put(info.min_frame, 24)
+    out.put(info.max_frame, 24)
+    out.put(info.format.rate, 20)
+    out.put(info.format.channels - 1, 3)
+    out.put(info.format.bits - 1, 5)
+    out.put(info.total ?? 0, 36)
+    let bytes = out.finish()
+    bytes.push_bytes(info.digest ?? NO_DIGEST)
+    bytes
+}

@@ -1,0 +1,364 @@
+namespace codec
+
+fn format(channels: u64, bits: u64) -> sound.Format fails { sound.Fault } { sound.Format.new(44100, channels, bits, .None)? }
+
+fn info(format: sound.Format, max_block: u64) -> StreamInfo { StreamInfo { format, min_block: MIN_BLOCK, max_block } }
+
+fn tone(count: u64, step: f64) -> Vec<i64> { [((i.to_f64() * step).sin() * 28000.0).round().to_i64() for i in 0..count] }
+
+fn check_plane(samples: Vec<i64>, depth: u64, settings: Settings) -> Coding fails { sound.Fault, Flaw } {
+    let plan = Plan.new(samples.clone(), depth, settings)?
+    let out = BitWriter {}
+    out.put(5, 3)
+    plan.write(mut out)
+    assert out.len() == plan.cost + 3
+    let data = out.finish()
+    let bits = Bits { at: 3 }
+    let restored = Vec.filled(samples.len(), 0i64)
+    let coding = read_plane(data, mut bits, depth, mut restored)?
+    assert restored == samples && coding.bits == plan.cost && coding.model == plan.model()
+    coding
+}
+
+fn check_frame(block: sound.Block, format: sound.Format, settings: Settings) -> Frame fails { sound.Fault, Flaw } {
+    let data = encode(block, format, .Samples, 7, settings)?
+    let frame = Frame.read(data, 0, info(format, MAX_BLOCK))?
+    assert frame.block.planes == block.planes && frame.size == data.len() && frame.start == 7
+    frame
+}
+
+test "fields cross bytes and words" {
+    let data: Vec<u8> = [171, 205, 239, 1, 35, 69, 103, 137, 255, 1]
+    let bits = Bits { at: 4 }
+    assert bits.take(data, 12)? == 3021 && bits.take(data, 4)? == 14 && bits.take(data, 12)? == 3841
+    assert bits.take(data, 16)? == 9029 && bits.take(data, 32)? == 1737096961
+    assert bits.at == 80 && bits.take(data, 0)? == 0
+    assert (try bits.take(data, 1)) is .Err(.Truncated)
+}
+
+test "signed fields hold a 33-bit side channel" {
+    let data: Vec<u8> = [255, 255, 255, 255, 128, 0, 0, 0, 64, 0]
+    let bits = Bits {}
+    assert bits.signed(data, 33)? == -1 && bits.signed(data, 0)? == 0
+    bits.at = 33
+    assert bits.signed(data, 33)? == 1
+}
+
+test "runs of zeros respect short tails and a limit" {
+    let data: Vec<u8> = [193, 0, 0, 0, 0, 0, 0, 0, 0, 0, 8]
+    let bits = Bits {}
+    assert bits.zeros(data, 14)? == 0 && bits.zeros(data, 14)? == 0 && bits.zeros(data, 14)? == 5
+    let again = bits
+    assert (try again.zeros(data, 75)) is .Err(.BadResidual)
+    assert bits.zeros(data, 76)? == 76 && bits.at == 85
+    bits.align(data)?
+    assert bits.at == 88 && (try bits.zeros(data, 9)) is .Err(.Truncated)
+    let dirty = Bits { at: 1 }
+    assert (try dirty.align(data)) is .Err(.BadPadding)
+}
+
+test "written fields and runs read back from every bit offset" {
+    for skip in 0..8u64 {
+        for run in [0u64, 1, 7, 8, 9, 31, 32, 33, 55, 64, 800] {
+            let out = BitWriter {}
+            out.put(0, skip)
+            out.put_zeros(run)
+            out.put_signed(-1, 33)
+            out.put_signed(-4, 3)
+            assert out.len() == skip + run + 37
+            let data = out.finish()
+            let bits = Bits { at: skip }
+            assert bits.zeros(data, run)? == run && bits.signed(data, 33)? == -1 && bits.signed(data, 3)? == -4
+        }
+    }
+}
+
+test "checksums match their published check values" {
+    assert crc8(b"123456789") == 0xf4 && crc16(b"123456789") == 0xfee8
+}
+
+test "the digest of split data equals the digest of the whole" (seed: u64) {
+    let data = [((i * 7919 + seed) % 251).to_u8() for i in 0..600u64]
+    for end in [0u64, 1, 55, 56, 63, 64, 65, 119, 128, 600] {
+        let md5 = Md5 {}
+        let cut = (seed * 37 + end / 3) % (end + 1)
+        md5.add(data[..cut])
+        md5.add(data[cut..end])
+        assert std.bytes.eq(md5.digest(), std.crypto.md5(data[..end]))
+    }
+}
+
+test "coded numbers use the shortest form at each threshold" {
+    let limits: Vec<u64> = [128, 2048, 65536, 2097152, 67108864, 2147483648, 68719476736]
+    for i in 0..limits.len() {
+        let out = std.bytes.Bytes.new()
+        write_number(mut out, limits[i] - 1)
+        let bits = Bits {}
+        assert out.len() == i + 1 && read_number(out, mut bits, .Samples)? == limits[i] - 1
+    }
+    let broken: Vec<Vec<u8>> = [[128], [192, 128], [193, 191], [224, 159, 191], [194, 193], [255], [254, 128, 128, 128, 128, 128, 128]]
+    for data in broken {
+        let bits = Bits {}
+        assert (try read_number(data, mut bits, .Samples)) is .Err(_)
+    }
+    let large = std.bytes.Bytes.new()
+    write_number(mut large, 2147483648)
+    let bits = Bits {}
+    assert (try read_number(large, mut bits, .Frames)) is .Err(.BadHeader)
+}
+
+test "headers survive every block size family and unusual rates" {
+    for count in [1u64, 191, 192, 255, 256, 257, 576, 1024, 1152, 2304, 4608, 8192, 32768, 65535] {
+        for rate in [8000u64, 44100, 96000, 16300, 9571, 655350, 1048575] {
+            let form = sound.Format.new(rate, 1, 16, .None)?
+            let data = Header.write(form, .Independent, .Samples, 133, count)
+            let header = Header.read(data, 0, info(form, MAX_BLOCK))?
+            assert header.count == count && header.number == 133 && header.size == data.len() && header.numbering == .Samples
+        }
+    }
+}
+
+test "a header with sample number 51 billion and a rate in tens of hertz" {
+    let form = sound.Format.new(44100, 2, 16, .None)?
+    let data: Vec<u8> = [255, 249, 110, 160, 254, 175, 159, 181, 163, 184, 128, 63, 17, 58]
+    data.push(crc8(data))
+    let header = Header.read(data, 0, info(form, 4096))?
+    assert header.count == 64 && header.layout == .MidSide && header.number == 51000000000
+}
+
+test "every single-bit error and every shortened header is caught" {
+    let form = format(2, 16)?
+    let data: Vec<u8> = [255, 248, 121, 24, 0, 3, 231, 130]
+    let header = Header.read(data, 0, info(form, 1000))?
+    assert header.count == 1000 && header.layout == .Independent && header.start(info(form, 1000)) == 0
+    for i in 0..64u64 {
+        let hurt = data.clone()
+        hurt[i / 8] ^= 1u8 << (i % 8).to_u8()
+        assert (try Header.read(hurt, 0, info(form, 1000))) is .Err(_)
+        assert (try Header.read(data[..i / 8], 0, info(form, 1000))) is .Err(_)
+    }
+    assert (try Header.read(data, 0, info(format(1, 16)?, 1000))) is .Err(.OtherFormat)
+}
+
+test "constant and verbatim planes drop their low zeros" {
+    let settings = Settings { predict: false }
+    assert check_plane([-16, -16, -16], 20, settings)?.model == .Constant
+    let coding = check_plane([64, -524288, 524272], 20, settings)?
+    assert coding.model == .Verbatim && coding.wasted == 4 && coding.width == 16
+    assert check_plane([-2147483648], 32, settings)?.model == .Constant
+}
+
+test "a ramp becomes two warm-ups and one empty partition" {
+    let ramp = [i.to_i64() * 7 - 500 for i in 0..256u64]
+    let plan = Plan.new(ramp.clone(), 16, Settings { order: 0, level: 0 })?
+    assert plan.model() == .Fixed && plan.order == 2 && plan.cost == 8 + 32 + 6 + 9
+    assert check_plane(ramp, 16, Settings {})?.order == 2
+}
+
+test "polynomials pick the fixed order that cancels them" {
+    for power in 1..4u64 {
+        let samples: Vec<i64> = []
+        for i in 0..64u64 {
+            let value: i64 = 1
+            for _ in 0..power { value *= i.to_i64() }
+            samples.push((value - 7) * 16)
+        }
+        let coding = check_plane(samples, 24, Settings { order: 0 })?
+        assert coding.wasted == 4 && coding.order == power + 1
+    }
+}
+
+test "residuals beyond 32 bits fall back to plain samples" {
+    assert check_plane([-2147483648, 2147483647, -2147483648, 2147483647], 32, Settings { order: 0 })?.model == .Verbatim
+    assert check_plane([4294967295, -4294967295, 0], 33, Settings { order: 0 })?.model == .Verbatim
+    assert check_plane([-2147483648, 984321000, -1786513857], 32, Settings { order: 12, level: 8 })?.model == .Verbatim
+}
+
+test "linear prediction saves bits on a tone" {
+    let samples = tone(256, 0.93)
+    let fixed = check_plane(samples, 16, Settings { order: 0, level: 0 })?
+    let linear = check_plane(samples, 16, Settings { order: 6, level: 2 })?
+    assert linear.model == .Linear && linear.bits < fixed.bits && linear.order <= 6
+}
+
+test "partitions follow a change from silence to noise" {
+    let samples = [(if i < 256 { 0i64 } else { ((i * 3571 + i * i * 109) % 65535).to_i64() - 32767 }) for i in 0..512u64]
+    let whole = check_plane(samples, 16, Settings { level: 0 })?
+    let split = check_plane(samples, 16, Settings { level: 6 })?
+    assert split.partitions > 1 && split.bits < whole.bits && split.escapes > 0
+    samples.push(0)
+    assert check_plane(samples, 16, Settings { level: 6 })?.partitions == 1
+}
+
+fn brute_cost(folded: [u32], width: u64) -> u64 {
+    let raw: u64 = 0
+    let best = std.u64.MAX
+    for value in folded { raw = std.num.max(raw, 32 - value.leading_zeros().to_u64()) }
+    if raw < 32 { best = width + 5 + raw * folded.len() }
+    for parameter in 0..std.u64.mask_below(width) {
+        let cost = width + folded.len() * (parameter + 1)
+        for value in folded { cost += value.to_u64() >> parameter }
+        best = std.num.min(best, cost)
+    }
+    best
+}
+
+test "the parameter search finds what an exhaustive search finds" {
+    let folded: Vec<u32> = []
+    for i in 0..32u32 {
+        folded.push(((1u64 << i) - 1).to_u32())
+        folded.push(0)
+        let best = std.num.min(brute_cost(folded, 4), brute_cost(folded, 5))
+        assert Rice.plan(folded, 0, 0).cost == best + 6
+    }
+}
+
+test "merging partitions gives the same costs as counting them again" (seed: u64) {
+    let folded = [((i * 2654435761 + seed * 977) % (1u64 << (i / 64 * 3 % 23 + 1))).to_u32() for i in 0..512u64]
+    let tallies = tally_parts(folded, 0, 3)
+    let direct = tally_parts(folded, 0, 1)
+    tallies.merge()
+    tallies.merge()
+    for i in 0..2u64 {
+        assert tallies.parts[i].total == direct.parts[i].total && tallies.parts[i].count == 256
+        for width in [4u64, 5] { assert tallies.part(i, width).1 == brute_cost(folded[i * 256..(i + 1) * 256], width) }
+    }
+}
+
+test "Burg's method finds the recurrence of a cosine" {
+    let candidates = burg(tone(512, 0.83), 8)
+    let pair = candidates[1].weights
+    assert (pair[0] - 2.0 * 0.83f64.cos()).abs() < 0.01 && (pair[1] + 1.0).abs() < 0.01
+    assert burg([0, 0, 0, 0, 0], 12).is_empty() && burg([13], 12).is_empty()
+    let alternating = burg([-3, 3, -3, 3, -3, 3], 12)
+    assert alternating.len() == 1 && alternating[0].weights == [-1.0]
+}
+
+test "quantized weights fit their precision and lose common factors" {
+    let small = quantize([1.5, -1.0], 12).get()?
+    assert small.shift == 1 && small.precision == 3 && small.coefficients == [3, -2]
+    for width in 9..16u64 {
+        let found = quantize([127.9999, -64.7, 7.125], width).get()?
+        assert found.precision <= width && found.coefficients.all { value => sound.fits(value, found.precision) }
+    }
+    assert quantize([70000.0], 12).is_none()
+}
+
+test "hand-made planes restore as RFC 9639 describes them" {
+    let fixed: Vec<u8> = [20, 10, 8, 0, 57]
+    let bits = Bits {}
+    let samples = Vec.filled(6, 0i64)
+    let coding = read_plane(fixed, mut bits, 8, mut samples)?
+    assert coding.model == .Fixed && coding.order == 2 && samples[2] == 6 && samples[5] == 1
+    let linear: Vec<u8> = [64, 251, 16, 160, 7]
+    let lower = Vec.filled(4, 0i64)
+    bits = Bits {}
+    assert read_plane(linear, mut bits, 8, mut lower)?.model == .Linear && lower == [-5, -3, -2, -1]
+}
+
+test "damaged planes are refused, never trusted" {
+    let broken: Vec<Vec<u8>> = [[1, 1], [128], [4], [26], [64, 0, 240], [64, 0, 8, 0], [18, 127, 0, 14], [67, 195, 255, 255, 255, 248]]
+    for data in broken {
+        let bits = Bits {}
+        let samples = Vec.filled(4, 0i64)
+        assert (try read_plane(data, mut bits, 8, mut samples)) is .Err(_)
+    }
+}
+
+test "random bytes never trap the frame reader" (seed: u64) {
+    let form = format(2, 16)?
+    let state = seed + 1
+    for round in 0..400u64 {
+        let data = Header.write(form, .MidSide, .Samples, round, 16)
+        for _ in 0..40 {
+            state = state * 16807 % 2147483647
+            data.push_byte((state >> 9).to_u8())
+        }
+        assert (try Frame.read(data, 0, info(form, 4096))) is .Err(_)
+    }
+}
+
+test "all layouts keep the signed extremes of 32-bit stereo" {
+    let block = sound.Block { planes: [
+        [-2147483648, 2147483647, 0, 0, 1, -1, 0, 1],
+        [2147483647, -2147483648, -1, 1, 1, -1, 1, -1],
+    ] }
+    let form = format(2, 32)?
+    let cases: Vec<(Stereo, Layout)> = [(.LeftSide, .LeftSide), (.SideRight, .SideRight), (.MidSide, .MidSide), (.Independent, .Independent)]
+    for (stereo, layout) in cases {
+        assert check_frame(block, form, Settings { stereo })?.header.layout == layout
+    }
+}
+
+test "the encoder picks the layout that needs the fewest bits" {
+    let form = format(2, 16)?
+    let noise = [((i * 7919) % 5003).to_i64() for i in 0..256u64]
+    let same = check_frame(sound.Block { planes: [noise.clone(), noise.clone()] }, form, Settings {})?
+    let apart = check_frame(sound.Block { planes: [noise.clone(), noise.clone()] }, form, Settings { stereo: .Independent })?
+    assert same.header.layout == .LeftSide && same.size * 3 < apart.size * 2
+    let mirrored = [- value for value in noise]
+    assert check_frame(sound.Block { planes: [noise, mirrored] }, form, Settings {})?.header.layout == .MidSide
+}
+
+test "stereo layouts need two channels" {
+    let mono = sound.Block { planes: [[0, 1, 2]] }
+    assert (try encode(mono, format(1, 16)?, .Frames, 0, Settings { stereo: .LeftSide })) is .Err(.Refused(_))
+    assert (try encode(mono, format(2, 16)?, .Frames, 0, Settings {})) is .Err(.Refused(_))
+}
+
+test "samples round-trip at every depth and channel count" (seed: u64) {
+    for bits in 4..33u64 {
+        let form = format(1 + (bits + seed) % 8, bits)?
+        let loud = 1i64 << (bits - 1).to_i64()
+        let state = seed * 131 + bits
+        let planes: Vec<Vec<i64>> = []
+        for channel in 0..form.channels {
+            let plane: Vec<i64> = [-loud, loud - 1, 0]
+            for i in 0..61u64 {
+                state = state * 16807 % 2147483647 + channel + 1
+                plane.push((state.to_i64() - 1073741824) % loud >> (i % 4).to_i64())
+            }
+            planes.push(plane)
+        }
+        assert check_frame(sound.Block { planes }, form, Settings {})?.coding.len() == form.channels
+    }
+}
+
+test "a plain frame may contain a complete frame without ending there" {
+    let form = format(1, 16)?
+    let inner = encode(sound.Block { planes: [[7, 7, 7, 7]] }, form, .Samples, 0, Settings {})?
+    if inner.len() % 2 == 1 { inner.push_byte(0) }
+    let samples: Vec<i64> = [std.bytes.load_i16_be(inner, i * 2).to_i64() for i in 0..inner.len() / 2]
+    let frame = check_frame(sound.Block { planes: [samples] }, form, Settings { predict: false })?
+    assert frame.coding[0].model == .Verbatim
+}
+
+test "a renumbered frame keeps its coded samples" {
+    let form = format(2, 16)?
+    let block = sound.Block { planes: [tone(64, 0.31), tone(64, 0.31)] }
+    let data = encode(block, form, .Frames, 0, Settings { stereo: .MidSide, order: 2 })?
+    let frame = Frame.read(data, 0, info(form, 64))?
+    let moved = renumber(data, frame, form, 1000000)
+    let again = Frame.read(moved, 0, info(form, 64))?
+    assert again.start == 1000000 && again.header.numbering == .Samples && again.block.planes == block.planes
+    moved.set(moved.len() - 1, moved.byte(moved.len() - 1) ^ 1)
+    assert (try Frame.read(moved, 0, info(form, 64))) is .Err(.Checksum { .. })
+}
+
+test "stream information survives a round trip and refuses nonsense" {
+    let digest = std.crypto.md5(b"pcm")
+    let full = StreamInfo { format: format(2, 24)?, min_block: 16, max_block: 4096, min_frame: 14, max_frame: 9000, total: .Some(68719476735), digest: .Some(digest) }
+    let data = full.write()
+    let again = StreamInfo.read(data)?
+    assert data.len() == 34 && again.total == full.total && again.format == full.format && again.max_frame == 9000
+    assert again.digest is .Some(kept) && std.bytes.eq(kept, digest)
+    let blank = StreamInfo.read(StreamInfo { format: format(1, 8)?, min_block: 16, max_block: 16 }.write())?
+    assert blank.total.is_none() && blank.digest.is_none()
+    for (at, value) in [(1u64, 15u8), (0, 255), (4, 255), (10, 0)] {
+        let hurt = data.clone()
+        hurt.set(at, value)
+        if at == 10 { for i in 10..13u64 { hurt.set(i, 0) } }
+        assert (try StreamInfo.read(hurt)) is .Err(_)
+    }
+    assert (try StreamInfo.read(data.view_of()[..33])) is .Err(_)
+}

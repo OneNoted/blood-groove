@@ -1,0 +1,35 @@
+namespace codec
+
+@derive(Copy, Eq, std.Json)
+@std.Json(rename_all: "kebab-case")
+pub enum Flaw {
+    Truncated
+    NoSync
+    BadHeader
+    HeaderChecksum
+    OtherFormat
+    BadModel
+    BadResidual
+    TooLoud
+    BadPadding
+    Checksum { end: u64 }
+    WrongPosition
+    WrongSize
+}
+
+pub fn Flaw.message(flaw: Flaw) -> str {
+    match flaw {
+        .Truncated => "the data ends early",
+        .NoSync => "missing sync code",
+        .BadHeader => "invalid header field",
+        .HeaderChecksum => "wrong header checksum",
+        .OtherFormat => "a format other than the one STREAMINFO declares",
+        .BadModel => "invalid predictor",
+        .BadResidual => "invalid residual",
+        .TooLoud => "a sample beyond the bit depth",
+        .BadPadding => "nonzero padding bits",
+        .Checksum { .. } => "wrong checksum",
+        .WrongPosition => "a position out of sequence",
+        .WrongSize => "a size other than the one STREAMINFO declares",
+    }
+}

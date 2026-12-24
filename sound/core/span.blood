@@ -1,0 +1,27 @@
+namespace sound
+
+@derive(Copy, Eq, std.Json)
+pub struct Span {
+    pub start: u64
+    pub end: u64
+}
+
+pub fn Span.len(span: Span) -> u64 { span.end - span.start }
+
+pub fn Span.meet(a: Span, b: Span) -> Option<Span> {
+    let start = std.num.max(a.start, b.start)
+    let end = std.num.min(a.end, b.end)
+    if start < end { .Some(Span { start, end }) } else { .None }
+}
+
+pub fn Span.from(span: Span, origin: u64) -> Span { Span { start: span.start - origin, end: span.end - origin } }
+
+pub fn Span.steps(span: Span, at: u64, size: u64) -> Span {
+    let left = span.end - at
+    Span { start: at, end: if left < size + 16 { span.end } else { at + size } }
+}
+
+pub fn push_span(mut spans: Vec<Span>, next: Span) {
+    let last = spans.len()
+    if last > 0 && spans[last - 1].end == next.start { spans[last - 1].end = next.end } else { spans.push(next) }
+}

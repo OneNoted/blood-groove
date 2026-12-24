@@ -1,0 +1,160 @@
+namespace codec
+
+const RATES: [u64; 12] = [0, 88200, 176400, 192000, 8000, 16000, 22050, 24000, 32000, 44100, 48000, 96000]
+const DEPTHS: [u64; 8] = [0, 8, 12, 0, 16, 20, 24, 32]
+
+@derive(Copy, Eq, std.Json, std.Enum)
+@std.Json(rename_all: "kebab-case")
+pub enum Layout { Independent, LeftSide, SideRight, MidSide }
+
+pub fn Layout.label(layout: Layout) -> str {
+    match layout {
+        .Independent => "independent",
+        .LeftSide => "left/side",
+        .SideRight => "side/right",
+        .MidSide => "mid/side",
+    }
+}
+
+fn Layout.widens(layout: Layout, channel: u64) -> bool {
+    match layout {
+        .Independent => false,
+        .LeftSide | .MidSide => channel == 1,
+        .SideRight => channel == 0,
+    }
+}
+
+@derive(Copy, Eq)
+pub enum Numbering { Frames, Samples }
+
+@derive(Copy)
+pub struct Header {
+    pub numbering: Numbering
+    pub number: u64
+    pub layout: Layout
+    pub count: u64
+    pub size: u64
+}
+
+pub fn Header.start(header: Header, info: StreamInfo) -> u64 {
+    match header.numbering {
+        .Frames => header.number * info.max_block,
+        .Samples => header.number,
+    }
+}
+
+fn read_number(data: [u8], mut bits: Bits, numbering: Numbering) -> u64 fails { Flaw } {
+    let first = bits.take(data, 8)?
+    let width = ((255 - first) << 56).leading_zeros()
+    if width == 0 { return first }
+    if width == 1 || width > 7 || (width == 7 && numbering == .Frames) { fail .BadHeader }
+    let number = first & std.u64.mask_below(7 - width)
+    for _ in 1..width {
+        if bits.take(data, 2)? != 2 { fail .BadHeader }
+        number = (number << 6) | bits.take(data, 6)?
+    }
+    let least = if width == 2 { 128 } else { 1u64 << (width * 5 - 4) }
+    if number < least { fail .BadHeader }
+    number
+}
+
+fn write_number(mut out: std.bytes.Bytes, number: u64) {
+    if number < 128 {
+        out.push_byte(number.to_u8())
+        return
+    }
+    let width: u64 = 2
+    while number >= 1u64 << (5 * width + 1) { width += 1 }
+    out.push_byte(((256 - (1u64 << (8 - width))) | (number >> (6 * (width - 1)))).to_u8())
+    for i in 1..width { out.push_byte((128 | ((number >> (6 * (width - 1 - i))) & 63)).to_u8()) }
+}
+
+fn read_count(data: [u8], mut bits: Bits, code: u64) -> u64 fails { Flaw } {
+    match code {
+        0 => fail .BadHeader,
+        1 => 192,
+        2 | 3 | 4 | 5 => 144u64 << code,
+        6 => bits.take(data, 8)? + 1,
+        7 => bits.take(data, 16)? + 1,
+        _ => 1u64 << code,
+    }
+}
+
+fn read_rate(data: [u8], mut bits: Bits, code: u64, declared: u64) -> u64 fails { Flaw } {
+    match code {
+        0 => declared,
+        12 => bits.take(data, 8)? * 1000,
+        13 => bits.take(data, 16)?,
+        14 => bits.take(data, 16)? * 10,
+        15 => fail .BadHeader,
+        _ => RATES[code],
+    }
+}
+
+pub fn Header.read(data: [u8], at: u64, info: StreamInfo) -> Header fails { Flaw } {
+    let bits = Bits { at: at * 8 }
+    if bits.take(data, 15)? != 0x7ffc { fail .NoSync }
+    let numbering: Numbering = if bits.take(data, 1)? == 1 { .Samples } else { .Frames }
+    let count_code = bits.take(data, 4)?
+    let rate_code = bits.take(data, 4)?
+    let assignment = bits.take(data, 4)?
+    let depth_code = bits.take(data, 3)?
+    if bits.take(data, 1)? != 0 || depth_code == 3 { fail .BadHeader }
+    let (layout, channels): (Layout, u64) = match assignment {
+        8 => (.LeftSide, 2),
+        9 => (.SideRight, 2),
+        10 => (.MidSide, 2),
+        code if code < 8 => (.Independent, code + 1),
+        _ => fail .BadHeader,
+    }
+    let number = read_number(data, mut bits, numbering)?
+    let count = read_count(data, mut bits, count_code)?
+    let rate = read_rate(data, mut bits, rate_code, info.format.rate)?
+    let end = bits.at / 8
+    if bits.take(data, 8)? != crc8(data[at..end]) { fail .HeaderChecksum }
+    let depth = if depth_code == 0 { info.format.bits } else { DEPTHS[depth_code] }
+    if rate != info.format.rate || depth != info.format.bits || channels != info.format.channels || count > info.max_block {
+        fail .OtherFormat
+    }
+    Header { numbering, number, layout, count, size: end + 1 - at }
+}
+
+fn count_code(count: u64) -> u64 {
+    for code in 2..6u64 { if count == 144u64 << code { return code } }
+    for code in 8..16u64 { if count == 1u64 << code { return code } }
+    if count == 192 { 1 } else if count <= 256 { 6 } else { 7 }
+}
+
+fn rate_code(rate: u64) -> u64 {
+    for code in 1..RATES.len() { if rate == RATES[code] { return code } }
+    if rate % 1000 == 0 && rate <= 255000 { 12 } else if rate <= 65535 { 13 } else if rate % 10 == 0 && rate <= 655350 { 14 } else { 0 }
+}
+
+fn depth_code(bits: u64) -> u64 {
+    for code in 1..DEPTHS.len() { if bits == DEPTHS[code] { return code } }
+    0
+}
+
+pub fn Header.write(format: sound.Format, layout: Layout, numbering: Numbering, number: u64, count: u64) -> std.bytes.Bytes {
+    let counted = count_code(count)
+    let rated = rate_code(format.rate)
+    let assignment = match layout {
+        .Independent => format.channels - 1,
+        .LeftSide => 8,
+        .SideRight => 9,
+        .MidSide => 10,
+    }
+    let out = std.bytes.Bytes.new()
+    out.push_byte(255)
+    out.push_byte(if numbering == .Samples { 249 } else { 248 })
+    out.push_byte(((counted << 4) | rated).to_u8())
+    out.push_byte(((assignment << 4) | (depth_code(format.bits) << 1)).to_u8())
+    write_number(mut out, number)
+    if counted == 6 { out.push_byte((count - 1).to_u8()) }
+    if counted == 7 { out.push_u16_be((count - 1).to_u16()) }
+    if rated == 12 { out.push_byte((format.rate / 1000).to_u8()) }
+    if rated == 13 { out.push_u16_be(format.rate.to_u16()) }
+    if rated == 14 { out.push_u16_be((format.rate / 10).to_u16()) }
+    out.push_byte(crc8(out))
+    out
+}

@@ -1,0 +1,90 @@
+namespace codec
+
+@derive(Copy)
+pub struct Bits { pub at: u64 = 0 }
+
+pub fn Bits.take(mut bits: Bits, data: [u8], count: u64) -> u64 fails { Flaw } requires count <= 56 {
+    let end = data.len() * 8
+    if bits.at > end || count > end - bits.at { fail .Truncated }
+    if count == 0 { return 0 }
+    let byte = bits.at >> 3
+    let skip = bits.at & 7
+    bits.at += count
+    if byte + 8 <= data.len() { return (std.bytes.load_u64_be(data, byte) << skip) >> (64 - count) }
+    let value: u64 = 0
+    let stop = (bits.at + 7) >> 3
+    for i in byte..stop { value = (value << 8) | data[i].to_u64() }
+    (value >> (stop * 8 - bits.at)) & std.u64.mask_below(count)
+}
+
+pub fn Bits.signed(mut bits: Bits, data: [u8], count: u64) -> i64 fails { Flaw } {
+    if count == 0 { return 0 }
+    let unused = 64 - count
+    (bits.take(data, count)? << unused).to_i64() >> unused.to_i64()
+}
+
+pub fn Bits.zeros(mut bits: Bits, data: [u8], most: u64) -> u64 fails { Flaw } {
+    let start = bits.at
+    let end = data.len() * 8
+    while bits.at < end {
+        let byte = bits.at >> 3
+        let skip = bits.at & 7
+        let whole = byte + 8 <= data.len()
+        let window = if whole { std.bytes.load_u64_be(data, byte) } else { data[byte].to_u64() << 56 }
+        let visible = (if whole { 64u64 } else { 8 }) - skip
+        let run = (window << skip).leading_zeros()
+        bits.at += std.num.min(run, visible)
+        if bits.at - start > most { fail .BadResidual }
+        if run < visible {
+            bits.at += 1
+            return bits.at - 1 - start
+        }
+    }
+    fail .Truncated
+}
+
+pub fn Bits.align(mut bits: Bits, data: [u8]) fails { Flaw } {
+    if bits.take(data, (8 - bits.at % 8) % 8)? != 0 { fail .BadPadding }
+}
+
+pub struct BitWriter {
+    bytes: std.bytes.Bytes = std.bytes.Bytes.new()
+    held: u64 = 0
+    count: u64 = 0
+}
+
+pub fn BitWriter.put(mut out: BitWriter, value: u64, count: u64) requires count <= 64 {
+    if count > 32 {
+        out.put(value >> 32, count - 32)
+        out.put(value, 32)
+        return
+    }
+    out.held = (out.held << count) | (value & std.u64.mask_below(count))
+    out.count += count
+    if out.count >= 32 {
+        out.count -= 32
+        out.bytes.push_u32_be((out.held >> out.count).to_u32())
+    }
+}
+
+pub fn BitWriter.put_signed(mut out: BitWriter, value: i64, count: u64) { out.put(value.to_u64(), count) }
+
+pub fn BitWriter.put_zeros(mut out: BitWriter, count: u64) {
+    let left = count
+    while left >= 32 {
+        out.put(0, 32)
+        left -= 32
+    }
+    out.put(1, left + 1)
+}
+
+pub fn BitWriter.len(out: BitWriter) -> u64 { out.bytes.len() * 8 + out.count }
+
+pub fn BitWriter.finish(move out: BitWriter) -> std.bytes.Bytes {
+    out.put(0, (8 - out.count % 8) % 8)
+    while out.count > 0 {
+        out.count -= 8
+        out.bytes.push_byte((out.held >> out.count).to_u8())
+    }
+    out.bytes
+}

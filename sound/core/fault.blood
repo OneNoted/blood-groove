@@ -1,0 +1,15 @@
+namespace sound
+
+pub enum Fault {
+    Refused(str)
+    Broken { what: str, at: u64 }
+    Damaged { flaw: codec.Flaw, at: u64 }
+}
+
+pub fn Fault.message(fault: Fault) -> str {
+    match fault {
+        .Refused(why) => why.clone(),
+        .Broken { what, at } => "$what at byte $at",
+        .Damaged { flaw, at } => "${flaw.message()} in the frame at byte $at",
+    }
+}

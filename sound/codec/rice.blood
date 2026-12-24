@@ -1,0 +1,183 @@
+namespace codec
+
+const LOUDEST: i64 = 2_147_483_647
+const MOST_PARAMETER: u64 = 30
+
+@derive(Copy, Eq)
+pub enum Part {
+    Rice(u64)
+    Raw(u64)
+}
+
+pub struct Rice {
+    pub parts: Vec<Part>
+    pub wide: bool
+    pub cost: u64
+}
+
+pub fn fold(value: i64) -> u32 { ((value << 1) ^ (value >> 63)).to_u32() }
+
+pub fn fold_all(residual: [i64]) -> Option<Vec<u32>> {
+    let folded = Vec.with_capacity<u32>(residual.len())
+    for value in residual {
+        if value < -LOUDEST || value > LOUDEST { return .None }
+        folded.push(fold(value))
+    }
+    .Some(folded)
+}
+
+fn deepest_level(count: u64, order: u64, most: u64) -> u64 {
+    let level = std.num.min(most, count.trailing_zeros())
+    while level > 0 && count >> level <= order { level -= 1 }
+    level
+}
+
+struct Tally {
+    count: u64
+    largest: u32 = 0
+    total: u64 = 0
+}
+
+struct Tallies {
+    low: u64
+    high: u64
+    parts: Vec<Tally>
+    lengths: Vec<u64>
+}
+
+fn likely_parameter(tally: Tally) -> u64 { 64 - (tally.total / tally.count).leading_zeros() }
+
+@overflow(wrap)
+fn tally(folded: [u32]) -> Tally {
+    let found = Tally { count: folded.len() }
+    for value in folded {
+        found.total += value.to_u64()
+        found.largest |= value
+    }
+    found
+}
+
+@overflow(wrap)
+fn shifted_sum(folded: [u32], parameter: u32) -> u64 {
+    let sum: u64 = 0
+    for value in folded { sum += (value >> parameter).to_u64() }
+    sum
+}
+
+fn tally_parts(folded: [u32], order: u64, level: u64) -> Tallies {
+    let size = (folded.len() + order) >> level
+    let parts = [tally(folded[(if i == 0 { 0 } else { i * size - order })..(i + 1) * size - order]) for i in 0..1u64 << level]
+    let low = MOST_PARAMETER
+    let high: u64 = 0
+    for part in parts {
+        let likely = std.num.min(likely_parameter(part), MOST_PARAMETER)
+        low = std.num.min(low, std.u64.saturating_sub(likely, 2))
+        high = std.num.max(high, likely)
+    }
+    let lengths = Vec.with_capacity<u64>(parts.len() * (high + 1 - low))
+    let start: u64 = 0
+    for part in parts {
+        let window = folded[start..start + part.count]
+        for parameter in low..=high { lengths.push(shifted_sum(window, parameter.to_u32())) }
+        start += part.count
+    }
+    Tallies { low, high, parts, lengths }
+}
+
+fn Tallies.merge(mut tallies: Tallies) {
+    let width = tallies.high + 1 - tallies.low
+    let half = tallies.parts.len() / 2
+    for i in 0..half {
+        let right = tallies.parts[2 * i + 1].clone()
+        let joined = tallies.parts[2 * i].clone()
+        joined.count += right.count
+        joined.total += right.total
+        joined.largest |= right.largest
+        tallies.parts[i] = joined
+        for k in 0..width { tallies.lengths[i * width + k] = tallies.lengths[2 * i * width + k] + tallies.lengths[(2 * i + 1) * width + k] }
+    }
+    tallies.parts.truncate(half)
+    tallies.lengths.truncate(half * width)
+}
+
+fn Tallies.part(tallies: Tallies, index: u64, width: u64) -> (Part, u64) {
+    let found = tallies.parts[index]
+    let raw = 32 - found.largest.leading_zeros().to_u64()
+    let best = Part.Raw(raw)
+    let cost = if raw < 32 { width + 5 + found.count * raw } else { std.u64.MAX }
+    let step = tallies.high + 1 - tallies.low
+    let most = std.num.min(tallies.high, std.u64.mask_below(width) - 1)
+    for parameter in std.num.min(tallies.low, most)..=most {
+        let length = if parameter >= tallies.low {
+            tallies.lengths[index * step + parameter - tallies.low]
+        } else {
+            std.u64.MAX >> 1
+        }
+        let total = width + found.count * (parameter + 1) + length
+        if total < cost {
+            cost = total
+            best = .Rice(parameter)
+        }
+    }
+    (best, cost)
+}
+
+fn Tallies.choose(tallies: Tallies, wide: bool) -> Rice {
+    let rice = Rice { parts: [], wide, cost: 6 }
+    for i in 0..tallies.parts.len() {
+        let (part, cost) = tallies.part(i, if wide { 5 } else { 4 })
+        rice.parts.push(part)
+        rice.cost = std.u64.saturating_add(rice.cost, cost)
+    }
+    rice
+}
+
+pub fn Rice.plan(folded: [u32], order: u64, most_level: u64) -> Rice {
+    let level = deepest_level(folded.len() + order, order, most_level)
+    let tallies = tally_parts(folded, order, level)
+    let best = tallies.choose(false)
+    loop {
+        for wide in [false, true] {
+            if wide && tallies.high <= 14 { continue }
+            let rice = tallies.choose(wide)
+            if rice.cost < best.cost { best = rice }
+        }
+        if tallies.parts.len() == 1 { return best }
+        tallies.merge()
+    }
+}
+
+pub fn Rice.write(rice: Rice, folded: [u32], order: u64, mut out: BitWriter) {
+    let width: u64 = if rice.wide { 5 } else { 4 }
+    out.put(width - 4, 2)
+    out.put(rice.parts.len().trailing_zeros(), 4)
+    let size = (folded.len() + order) / rice.parts.len()
+    let start: u64 = 0
+    for i in 0..rice.parts.len() {
+        let end = (i + 1) * size - order
+        write_part(rice.parts[i], folded[start..end], width, mut out)
+        start = end
+    }
+}
+
+fn write_part(part: Part, folded: [u32], width: u64, mut out: BitWriter) {
+    match part {
+        .Raw(bits) => {
+            out.put(std.u64.mask_below(width), width)
+            out.put(bits, 5)
+            for value in folded { out.put_signed((value >> 1).to_i64() ^ - (value & 1).to_i64(), bits) }
+        },
+        .Rice(parameter) => {
+            out.put(parameter, width)
+            for value in folded {
+                let zeros = value.to_u64() >> parameter
+                if zeros + parameter < 32 {
+                    out.put((1u64 << parameter) | (value.to_u64() & std.u64.mask_below(parameter)), zeros + 1 + parameter)
+                } else {
+                    out.put_zeros(zeros)
+                    out.put(value.to_u64(), parameter)
+                }
+            }
+        },
+    }
+}

@@ -1,0 +1,35 @@
+namespace sound
+
+pub const MAX_RATE: u64 = 1_048_575
+pub const MAX_SAMPLES: u64 = 68_719_476_735
+pub const MAX_CHANNELS: u64 = 8
+
+const USUAL_SPEAKERS: [u64; 9] = [0, 0x4, 0x3, 0x7, 0x33, 0x37, 0x3f, 0x70f, 0x63f]
+
+@derive(Copy, Eq)
+pub struct Format {
+    pub rate: u64
+    pub channels: u64
+    pub bits: u64
+    pub speakers: u64
+}
+
+pub fn Format.new(rate: u64, channels: u64, bits: u64, speakers: Option<u64>) -> Format fails { Fault } {
+    if rate == 0 || rate > MAX_RATE { fail .Refused("a sample rate of $rate Hz is outside 1 to $MAX_RATE") }
+    if channels == 0 || channels > MAX_CHANNELS { fail .Refused("$channels channels, but 1 to $MAX_CHANNELS are possible") }
+    if bits < 4 || bits > 32 { fail .Refused("$bits bits per sample, but 4 to 32 are possible") }
+    let layout = speakers ?? USUAL_SPEAKERS[channels]
+    if layout > std.u32.MAX || layout.popcount() != channels {
+        fail .Refused("the speaker layout does not name $channels speakers")
+    }
+    Format { rate, channels, bits, speakers: layout }
+}
+
+pub fn Format.has_usual_speakers(format: Format) -> bool { format.speakers == USUAL_SPEAKERS[format.channels] }
+
+pub fn Format.sample_bytes(format: Format) -> u64 { (format.bits + 7) / 8 }
+
+pub fn fits(value: i64, bits: u64) -> bool requires bits > 0 && bits < 64 {
+    let limit = 1i64 << (bits - 1).to_i64()
+    value >= -limit && value < limit
+}

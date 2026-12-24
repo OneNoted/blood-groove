@@ -1,0 +1,21 @@
+namespace sound
+
+pub struct Block { pub planes: Vec<Vec<i64>> }
+
+pub fn Block.silence(channels: u64, count: u64) -> Block {
+    Block { planes: [Vec.filled(count, 0) for _ in 0..channels] }
+}
+
+pub fn Block.len(block: Block) -> u64 { if block.planes.is_empty() { 0 } else { block.planes[0].len() } }
+
+pub fn Block.part(block: Block, span: Span) -> Block {
+    Block { planes: [plane.slice(span.start, span.end) for plane in block.planes] }
+}
+
+pub fn Block.append(mut block: Block, move more: Block) {
+    if block.planes.is_empty() {
+        block = more
+        return
+    }
+    for channel in 0..block.planes.len() { block.planes[channel].append_copy(more.planes[channel]) }
+}

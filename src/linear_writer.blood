@@ -8,23 +8,23 @@ fn linear_candidate(mut plan: PlanePlan, model: LinearModel, partitions: u64) {
     let folded: Vec<u64> = []
     let samples = plan.samples
     for i in order..samples.len() {
-        let prediction = lpc_prediction(samples[i-order..i],model.coefficients.view_of(),model.shift)
+        let prediction = lpc_prediction(samples[i-order..i],model.coefficients,model.shift)
         let error = samples[i]-prediction
         if error < -2147483647i64 || error > 2147483647i64 { return }
         folded.push(fold(error))
     }
     let before = plan.cost
     best_partitions(mut plan,folded,order,partitions,overhead,31+order)
-    if plan.cost < before { plan.linear = model }
+    if plan.cost < before { plan.linear = model.clone() }
 }
 
 fn consider_linear(mut plan: PlanePlan, options: EncodeOptions) {
-    let choices = burg(plan.samples.view_of(),options.lpc)
+    let choices = burg(plan.samples,options.lpc)
     for choice in choices {
-        let fine = quantize(choice.weights.view_of(),15)
+        let fine = quantize(choice.weights,15)
         linear_candidate(mut plan,fine,options.partitions)
         if fine.precision > 10 {
-            let compact = quantize(choice.weights.view_of(),10)
+            let compact = quantize(choice.weights,10)
             linear_candidate(mut plan,compact,options.partitions)
         }
     }

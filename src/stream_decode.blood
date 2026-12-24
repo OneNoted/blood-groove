@@ -29,7 +29,7 @@ fn decode_stream(path: str, dest: str, requested: Window) needs { std.sys.Fs } f
     let size = regular_size(path)?
     let source = std.sys.Fs.open(path,std.sys.OpenHow.Read)?
     defer { let _ = try std.sys.Fs.close(move source) }
-    let meta = metadata(read_prefix(source,size)?.view_of())?
+    let meta = metadata(read_prefix(source,size)?)?
     let info = meta.info
     let entire = requested.end == 0
     let window = requested
@@ -44,7 +44,7 @@ fn decode_stream(path: str, dest: str, requested: Window) needs { std.sys.Fs } f
     let output = std.sys.Fs.open(stage,std.sys.OpenHow.CreateNew)?
     defer { let _ = try std.sys.Fs.remove(stage) }
     defer { let _ = try std.sys.Fs.close(move output) }
-    std.sys.Fs.write_all(output,wave_header(w).view_of())?
+    std.sys.Fs.write_all(output,wave_header(w))?
     let seek = 0u64
     let produced = 0u64
     while scan.base+scan.consumed < size && (entire || scan.sample < window.end) {
@@ -52,16 +52,16 @@ fn decode_stream(path: str, dest: str, requested: Window) needs { std.sys.Fs } f
         if entire { seek = check_seek_entry(meta,row,scan.base+row.offset,seek)? }
         let local = local_window(row,window)
         if local.start == local.end { continue }
-        let audio = decode_packet(scan.bytes.view_of(),info,row)?
+        let audio = decode_packet(scan.bytes,info,row)?
         let pcm: Vec<u8> = []
         append_pcm(mut pcm,w,audio,local.start,local.end)?
-        std.sys.Fs.write_all(output,pcm.view_of())?
+        std.sys.Fs.write_all(output,pcm)?
         produced += local.end-local.start
     }
     if produced != w.total || (entire && seek != meta.seek.points.len()) { fail Invalid { why: "incomplete audio or seek table" } }
     if (w.total*w.stride)%2 == 1 {
         let zero: Vec<u8> = [0]
-        std.sys.Fs.write_all(output,zero.view_of())?
+        std.sys.Fs.write_all(output,zero)?
     }
     publish(stage,dest)?
 }

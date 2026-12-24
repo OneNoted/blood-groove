@@ -4,25 +4,25 @@ test "incremental metadata scan stops before audio" {
     let source = test_track(false)
     assert metadata_target(source[0..4],4)? == 8
     assert metadata_target(source[0..8],4)? == 42
-    assert metadata_target(source.view_of(),4)? == 42
+    assert metadata_target(source,4)? == 42
     source[4] = 0u8
     source[42] = 129u8
     source[43] = 0u8
     source[44] = 0u8
     source[45] = 3u8
     assert metadata_target(source[0..44],42)? == 46
-    assert metadata_target(source.view_of(),42)? == 49
+    assert metadata_target(source,42)? == 49
 }
 
 test "incremental metadata rejects missing streaminfo and forbidden blocks" {
     let source = test_header()
     for code in [1u8,127u8,255u8] {
         source[4] = code
-        let bad = try { metadata_target(source.view_of(),4)?; false } catch { Invalid { .. } => true }
+        let bad = try { metadata_target(source,4)?; false } catch { Invalid { .. } => true }
         assert bad
     }
     source[4] = 0u8
     source[7] = 33u8
-    let bad = try { metadata_target(source.view_of(),4)?; false } catch { Invalid { .. } => true }
+    let bad = try { metadata_target(source,4)?; false } catch { Invalid { .. } => true }
     assert bad
 }

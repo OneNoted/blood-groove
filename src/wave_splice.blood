@@ -7,9 +7,9 @@ fn wave_step(start: u64, end: u64) -> u64 {
 fn emit_audio(output: std.os.Fd, mut session: Assembly, audio: Audio, local: Window, final: bool) needs { std.sys.Fs } fails { Invalid, std.sys.IoError } {
     let blocks = collect_edge(mut session.pending,audio,local,final)?
     for block in blocks {
-        let frame = encode_frame(session.track.format,block,session.track.info.total,true,session.track.table.view_of(),EncodeOptions {})?
+        let frame = encode_frame(session.track.format,block,session.track.info.total,true,session.track.table,EncodeOptions {})?
         accept_block(mut session.track,block.channels[0].len(),frame.len(),false)?
-        std.sys.Fs.write_all(output,frame.view_of())?
+        std.sys.Fs.write_all(output,frame)?
     }
 }
 

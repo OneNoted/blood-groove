@@ -11,7 +11,7 @@ fn test_header() -> Vec<u8> {
 
 test "streaminfo fields across byte boundaries" {
     let raw = test_header()
-    let record = metadata(raw.view_of())?
+    let record = metadata(raw)?
     assert record.audio == 42 && record.blocks.len() == 1
     let info = record.info
     assert info.rate == 44100 && info.channels == 2 && info.bits == 16 && info.total == 1000
@@ -23,13 +23,13 @@ test "metadata offsets stop exactly at the audio payload" {
     let raw = test_header()
     raw[4] = 0u8
     for b in [1u8,0u8,0u8,1u8,0u8,254u8,0u8,0u8,0u8,255u8,248u8] { raw.push(b) }
-    let report = metadata(raw.view_of())?
+    let report = metadata(raw)?
     assert report.blocks.len() == 3 && report.blocks[1].offset == 42
     assert report.blocks[2].kind == 126 && report.audio == 51
 }
 
 fn rejects_metadata(raw: Vec<u8>) -> bool {
-    try { metadata(raw.view_of())?; false } catch { Invalid { .. } => true }
+    try { metadata(raw)?; false } catch { Invalid { .. } => true }
 }
 
 test "every prefix of a one-block header is truncated" {
@@ -78,7 +78,7 @@ fn comment_example() -> Vec<u8> {
 
 test "comment fields preserve duplicate spellings and embedded separators" {
     let v = comment_example()
-    let tags = comments(v.view_of())?
+    let tags = comments(v)?
     assert tags.vendor == "AB" && tags.fields.len() == 2
     assert tags.fields[0].value == "Å" && tags.fields[1].value == "a=b"
     assert tags.fields[0].name == "ARTIST" && tags.fields[1].name == "artist"
@@ -89,7 +89,7 @@ test "invalid lengths and invalid field names are rejected" {
     for index in [0u64,6u64,10u64,15u64,21u64] {
         let v = comment_example()
         v[index] = 255u8
-        let bad = try { comments(v.view_of())?; false } catch { Invalid { .. } => true }
+        let bad = try { comments(v)?; false } catch { Invalid { .. } => true }
         assert bad
     }
     let missing = try { tag_field("no separator")?; false } catch { Invalid { .. } => true }
@@ -103,11 +103,11 @@ test "seek table placeholder slots must follow increasing sample numbers" {
     bytes[25] = 16u8
     bytes[33] = 45u8
     bytes[35] = 14u8
-    let table = seek_table(bytes.view_of())?
+    let table = seek_table(bytes)?
     assert table.points.len() == 2 && table.placeholders == 2
     assert table.points[1].sample == 16 && table.points[1].offset == 45 && table.points[1].count == 14
     bytes[25] = 0u8
-    let bad = try { seek_table(bytes.view_of())?; false } catch { Invalid { .. } => true }
+    let bad = try { seek_table(bytes)?; false } catch { Invalid { .. } => true }
     assert bad
 }
 

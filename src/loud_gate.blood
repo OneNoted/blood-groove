@@ -1,5 +1,6 @@
 namespace groove
 
+@derive(std.Json)
 struct Integrated {
     blocks: u64,
     audible: u64 = 0,
@@ -8,6 +9,7 @@ struct Integrated {
     lufs: Option<f64> = .None,
 }
 
+@derive(std.Json)
 struct LoudRange {
     blocks: u64,
     retained: u64,

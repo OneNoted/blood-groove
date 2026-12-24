@@ -1,11 +1,13 @@
 namespace groove
 
-copy struct SeekPoint {
+@derive(Copy, std.Json)
+struct SeekPoint {
     sample: u64,
     offset: u64,
     count: u64,
 }
 
+@derive(std.Json)
 struct SeekTable {
     points: Vec<SeekPoint> = [],
     placeholders: u64 = 0,

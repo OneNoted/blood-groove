@@ -1,5 +1,6 @@
 namespace groove
 
+@derive(std.Json)
 struct FourierPlan {
     size: u64,
     order: Vec<u64> = [],
@@ -8,6 +9,7 @@ struct FourierPlan {
     hann: Vec<f64> = [],
 }
 
+@derive(std.Json)
 struct ComplexBuffer {
     real: Vec<f64>,
     imag: Vec<f64>,
@@ -21,11 +23,11 @@ fn zeros(length: u64) -> Vec<f64> {
 
 fn empty_spectrum(size: u64) -> ComplexBuffer {
     let blank = zeros(size)
-    ComplexBuffer { real: blank, imag: blank }
+    ComplexBuffer { real: blank.clone(), imag: blank }
 }
 
 fn fft_plan(size: u64) -> FourierPlan fails { Invalid } {
-    if size < 2 || size > 65536 || !size.is_power_of_two() { fail Invalid { why: "FFT needs a power of two from 2 to 65536" } }
+    if size < 2 || size > 65536 || (size.popcount() != 1) { fail Invalid { why: "FFT needs a power of two from 2 to 65536" } }
     let plan = FourierPlan { size: size }
     let bits = size.trailing_zeros()
     for i in 0..size {

@@ -1,6 +1,7 @@
 namespace groove
 
-copy struct Partition {
+@derive(Copy, std.Json)
+struct Partition {
     value: u64,
     cost: u64,
     escape: bool = false,

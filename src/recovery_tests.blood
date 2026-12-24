@@ -1,11 +1,11 @@
 namespace groove
 
 fn test_recovery(bytes: Vec<u8>) -> RecoveryReport fails { Invalid } {
-    let meta = metadata(bytes.view_of())?
+    let meta = metadata(bytes)?
     let scan = recovery_start(meta,bytes.len())?
     scan.cursor.base = 0
     scan.cursor.consumed = meta.audio
-    scan.cursor.bytes = bytes
+    scan.cursor.bytes = bytes.clone()
     while recovery_buffer(mut scan,meta,true)? is .Some {}
     recovery_end(scan,meta)?
 }
@@ -42,7 +42,7 @@ test "extra bytes or duplicate packets cause no loss of decoded samples" {
 
 test "scanning leaves a partial sync for the next positioned read" {
     let v = test_track(true)
-    let meta = metadata(v.view_of())?
+    let meta = metadata(v)?
     meta.seek.points.push(SeekPoint { offset: 0, count: 16, sample: 0 })
     meta.seek.points.push(SeekPoint { offset: 10, count: 7, sample: 16 })
     let scan = recovery_start(meta,v.len())?
@@ -57,7 +57,7 @@ test "scanning leaves a partial sync for the next positioned read" {
 
 test "declared timeline and exact ledger lengths are mandatory" {
     let v = test_track(false)
-    let meta = metadata(v.view_of())?
+    let meta = metadata(v)?
     let scan = recovery_start(meta,v.len())?
     let rejected = try { recovery_end(scan,meta)?; false } catch { Invalid { .. } => true }
     assert rejected

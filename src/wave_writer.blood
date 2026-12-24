@@ -19,7 +19,7 @@ fn stream_format(rate: u64, channels: u64, bits: u64, layout: u64, total: u64) -
     let stride = channels*width
     if total > 4294967234/stride { fail Invalid { why: "output exceeds RIFF size limits" } }
     let mask = if layout == 0 { default_mask(channels) } else { layout }
-    if mask > 4294967295 || mask.count_ones() != channels { fail Invalid { why: "speaker count disagrees with channel mask" } }
+    if mask > 4294967295 || mask.popcount() != channels { fail Invalid { why: "speaker count disagrees with channel mask" } }
     let extended = channels > 2 || bits%8 != 0 || mask != default_mask(channels)
     Wave {
         rate: rate, channels: channels, bits: bits, mask: mask, container: width*8,
@@ -37,7 +37,7 @@ fn wave_header(info: Wave) -> Vec<u8> {
     let extended = info.channels > 2 || info.bits != info.container || (info.mask != 0 && info.mask != default_mask(info.channels))
     let body = info.stride*info.total
     let size = if extended { 40u64 } else { 16u64 }
-    let dest = std.text.to_bytes("RIFF")
+    let dest = std.bytes.of_str("RIFF")
     put_le(mut dest,20+size+body+body%2,4)
     dest.push_str("WAVEfmt ")
     put_le(mut dest,size,4)

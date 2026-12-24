@@ -27,14 +27,14 @@ fn sync_command(first: str, second: str, dest: str, args: Vec<str>) -> str needs
     for span in sync_windows(opts) {
         let left = sync_probe(a,reference,a_size,opts.left,span)?
         let right = sync_probe(b,take,b_size,opts.right,span)?
-        let estimate = estimate_lag(left.view_of(),right.view_of(),opts.search)?
+        let estimate = estimate_lag(left,right,opts.search)?
         rows.push(SyncReading { window: span, timing: estimate })
     }
-    if rows.len() > 0 { timing = .Some(rows[0].timing) }
+    if rows.len() > 0 { timing = .Some(rows[0].timing.clone()) }
     let plan = sync_plan(reference.format,take.format,opts,timing)?
     if rows.len() > 1 {
         let survey = sync_survey(rows)
-        plan.status = survey.status
+        plan.status = survey.status.clone()
         plan.window = rows[0].window
         plan.survey = .Some(survey)
     }

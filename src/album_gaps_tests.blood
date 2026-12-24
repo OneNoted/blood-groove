@@ -25,9 +25,9 @@ test "zero planes pack exactly at arbitrary precision and speaker count" {
         info.total = 99
         info.min_block = 16
         info.max_block = 99
-        let header = frame_header(raw.view_of(),0,info)?
+        let header = frame_header(raw,0,info)?
         let row = Packet { start: 0, offset: 0, count: 99, length: raw.len(), assignment: 6, variable: true }
-        let audio = decode_packet(raw.view_of(),info,row)?
+        let audio = decode_packet(raw,info,row)?
         assert header.count == 99 && audio.channels.len() == 7
         for c in 0..7 {
             assert audio.coding[c].kind == "constant" && audio.channels[c].len() == 99

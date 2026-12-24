@@ -1,5 +1,6 @@
 namespace groove
 
+@derive(std.Json)
 struct Wave {
     rate: u64,
     channels: u64,
@@ -40,7 +41,7 @@ fn wave_format(data: [u8]) -> Wave fails { Invalid } {
         if data.len() < 40 || le16(data,16) < 22 || le16(data,16)+18 > data.len() {
             fail Invalid { why: "truncated extensible WAVE format" }
         }
-        if !std.bytes.eq(data[24..40],pcm_guid().view_of()) { fail Invalid { why: "expected a PCM subformat" } }
+        if !std.bytes.eq(data[24..40],pcm_guid()) { fail Invalid { why: "expected a PCM subformat" } }
         bits = le16(data,18)
         mask = le32(data,20)
     } else if code != 1 { fail Invalid { why: "expected integer PCM" } }
@@ -62,9 +63,9 @@ fn wave(data: [u8]) -> Wave fails { Invalid } {
 }
 
 fn wave_text(info: Wave) -> str {
-    let text = std.text.to_bytes("WAVE · ${info.rate} Hz · ${info.bits} bits · ${info.channels} channels\n")
+    let text = std.bytes.of_str("WAVE · ${info.rate} Hz · ${info.bits} bits · ${info.channels} channels\n")
     text.push_str("Samples per channel  ${info.total}\n")
     text.push_str("Container bits       ${info.container}\n")
     text.push_str("First audio byte     ${info.offset}\n")
-    std.text.from_utf8_slice(text.view_of()) ?? ""
+    std.text.from_utf8_slice(text) ?? ""
 }

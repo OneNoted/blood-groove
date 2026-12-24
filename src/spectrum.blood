@@ -1,5 +1,6 @@
 namespace groove
 
+@derive(std.Json)
 struct SpectrumState {
     plan: FourierPlan,
     input: Vec<f64>,
@@ -57,7 +58,7 @@ fn accumulate_spectrum(mut state: SpectrumState) fails { Invalid } {
     let n = state.plan.size
     let count = if state.seen < n { state.seen } else { n }
     let first = if state.seen < n { 0u64 } else { state.seen%n }
-    let power = window_power(state.plan,state.input.view_of(),first,count)?
+    let power = window_power(state.plan,state.input,first,count)?
     for i in 0..power.len() { state.power[i] += power[i] }
     state.windows += 1
     state.processed = state.seen

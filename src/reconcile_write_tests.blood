@@ -28,7 +28,7 @@ test "partial cover, conflict or absent overlap stops publication" {
 }
 
 test "a reconstructed clip must fit the current packet before any audio is written" {
-    let pair = test_pair()
+    let pair = test_pair()?
     let tape = pair.primary
     let choice = Choice { backup: false, local: 4, count: 6 }
     let raw = test_track(false)

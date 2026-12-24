@@ -1,5 +1,6 @@
 namespace groove
 
+@derive(std.Json)
 struct Selection {
     path: str,
     range: Window,
@@ -21,9 +22,9 @@ fn parse_selections(args: Vec<str>, rate: u64) -> Vec<Selection> fails { Invalid
         let left = args[i*3+1]
         let right = args[i*3+2]
         let range = selection_range(left,right,rate)?
-        selections.push(Selection { path: path, range: range })
+        selections.push(Selection { path: path.clone(), range: range })
     }
-    selections
+    selections.clone()
 }
 
 fn resolved_window(range: Window, total: u64) -> Window fails { Invalid } {
@@ -44,9 +45,9 @@ fn source_format(meta: Metadata) -> Wave fails { Invalid } {
 fn edit_tags(source: Comments) -> Comments {
     let tags = Comments { vendor: "Groove" }
     for field in source.fields {
-        let key = field.name.to_ascii_lowercase()
+        let key = std.text.ascii_lower_str(field.name)
         if key == "groove_montage" || key == "waveformatextensible_channel_mask" || key == "cuesheet" || key == "groove_tracks" || key == "groove_silence" || key == "groove_restored" || key.starts_with("replaygain_") || key.starts_with("r128_") { continue }
-        tags.fields.push(field)
+        tags.fields.push(field.clone())
     }
     tags
 }

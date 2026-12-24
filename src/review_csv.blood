@@ -13,7 +13,7 @@ fn review_bar(point: LoudPoint, rate: u64, origin: u64, threshold: f64) -> Revie
 }
 
 fn loud_csv(levels: LoudReport) -> str {
-    let text = std.text.to_bytes("rate,moment_start,end,moment_lufs,short_start,short_lufs,retained\r\n")
+    let text = std.bytes.of_str("rate,moment_start,end,moment_lufs,short_start,short_lufs,retained\r\n")
     let threshold = levels.integrated.gate ?? -70.0
     let rate = levels.rate
     for point in levels.timeline {
@@ -25,5 +25,5 @@ fn loud_csv(levels: LoudReport) -> str {
         let included = if bar.retained { "1" } else { "0" }
         text.push_str("$rate,${bar.moment.start},${bar.moment.end},$m,$short,$s,$included\r\n")
     }
-    std.text.from_utf8_slice(text.view_of()) ?? ""
+    std.text.from_utf8_slice(text) ?? ""
 }

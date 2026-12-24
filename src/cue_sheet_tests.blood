@@ -17,10 +17,10 @@ test "cue sheet layout has the prescribed offsets and a separate lead-out" {
     assert bytes.len() == 540 && bytes[136] == 128 && bytes[395] == 3
     assert bytes[404] == 1 && bytes[417] == 64 && bytes[431] == 1
     assert bytes[512] == 170 && bytes[539] == 0
-    let restored = read_cues(bytes.view_of())?
+    let restored = read_cues(bytes)?
     assert std.json.encode(restored) == std.json.encode(source)
     let twice = cue_body(restored)?
-    assert std.bytes.eq(bytes.view_of(),twice.view_of())
+    assert std.bytes.eq(bytes,twice)
 }
 
 test "general-purpose cue sheets support arbitrary sample offsets and data tracks" {
@@ -31,7 +31,7 @@ test "general-purpose cue sheets support arbitrary sample offsets and data track
     sheet.tracks[1].data = true
     sheet.tracks[2].number = 255
     let bytes = cue_body(sheet)?
-    let restored = read_cues(bytes.view_of())?
+    let restored = read_cues(bytes)?
     assert restored.tracks[1].data && restored.tracks[1].offset == 1037
 }
 
@@ -42,9 +42,9 @@ test "reserved bits, track count, catalog padding and truncated cue arrays are c
         assert bad
     }
     for i in [40u64,136,155,395,417,418,443,512,539] {
-        let changed = bytes
+        let changed = bytes.clone()
         changed[i] = changed[i]^8u8
-        let bad = try { read_cues(changed.view_of())?; false } catch { Invalid { .. } => true }
+        let bad = try { read_cues(changed)?; false } catch { Invalid { .. } => true }
         assert bad
     }
 }

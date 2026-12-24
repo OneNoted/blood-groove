@@ -1,5 +1,6 @@
 namespace groove
 
+@derive(std.Json)
 struct LoudMeter {
     rate: u64,
     bits: u64,
@@ -33,7 +34,7 @@ fn loud_audio(mut meter: LoudMeter, audio: Audio) fails { Invalid } {
         let until = loud_tick(meter.rate,meter.energy.len()+1)-meter.samples
         let stop = if count-at < until { count } else { at+until }
         for c in 0..audio.channels.len() {
-            meter.partial += accumulate_loud(mut meter.planes[c],audio.channels[c].view_of(),at,stop)
+            meter.partial += accumulate_loud(mut meter.planes[c],audio.channels[c],at,stop)
         }
         if stop-at == until {
             meter.energy.push(meter.partial)
@@ -51,7 +52,7 @@ fn loud_post_roll(mut meter: LoudMeter) {
     while meter.energy.len() < stop {
         let until = loud_tick(meter.rate,meter.energy.len()+1)-meter.samples
         for c in 0..meter.planes.len() {
-            meter.partial += accumulate_loud(mut meter.planes[c],silence.view_of(),0,until)
+            meter.partial += accumulate_loud(mut meter.planes[c],silence,0,until)
         }
         meter.energy.push(meter.partial)
         meter.samples += until

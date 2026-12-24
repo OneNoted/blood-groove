@@ -7,7 +7,7 @@ fn test_estimate(at: u64, cents: f64) -> PitchFrame {
 
 test "a short last hop receives only its effective duration" {
     let frames = [test_estimate(10,0.0),test_estimate(30,-10.0),test_estimate(35,10.0)]
-    let notes = note_spans(frames.view_of(),1)
+    let notes = note_spans(frames,1)
     assert notes.len() == 1
     let note = notes[0]
     assert note.start == 0 && note.end == 45 && note.frames == 3
@@ -17,7 +17,7 @@ test "a short last hop receives only its effective duration" {
 
 test "vibrato near a semitone boundary stays together but a sustained change steps" {
     let frames = [test_estimate(10,47.0),test_estimate(30,53.0),test_estimate(50,90.0),test_estimate(70,101.0)]
-    let notes = note_spans(frames.view_of(),2)
+    let notes = note_spans(frames,2)
     assert notes.len() == 2 && notes[0].name == "A4" && notes[1].name == "A#4"
     assert notes[1].start == 40 && notes[0].end == 40
     assert (notes[0].cents-50.0).abs() < 0.001 && (notes[1].cents+4.5).abs() < 0.001
@@ -26,8 +26,8 @@ test "vibrato near a semitone boundary stays together but a sustained change ste
 test "quiet frames break repeated notes and short estimates are filtered separately" {
     let rest = PitchFrame { start: 20, center: 30, end: 40, reason: "quiet", clarity: 0.0, ac_db: .None }
     let frames = [test_estimate(10,0.0),rest,test_estimate(50,-1.0),test_estimate(70,-2.0)]
-    let all = note_spans(frames.view_of(),1)
+    let all = note_spans(frames,1)
     assert all.len() == 2 && all[0].end == 20 && all[1].start == 40
-    let kept = note_spans(frames.view_of(),2)
+    let kept = note_spans(frames,2)
     assert kept.len() == 1 && kept[0].start == 40
 }

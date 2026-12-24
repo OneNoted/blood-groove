@@ -11,7 +11,7 @@ test "all block size families and unusual rates produce valid headers" {
         for rate in rates {
             let w = pcm_format(rate,1,16,0,count)?
             let v = make_header(w,count,133,true,0)?
-            let h = frame_header(v.view_of(),0,test_output_info(w,65535))?
+            let h = frame_header(v,0,test_output_info(w,65535))?
             assert h.count == count && h.number == 133 && h.variable
         }
     }
@@ -21,10 +21,10 @@ test "constant and verbatim subframes share an unaligned boundary" {
     let w = pcm_format(48000,2,20,0,3)?
     let a = Audio { channels: [[-16,-16,-16],[64,-524288,524272]] }
     let table = crc_table()
-    let frame = encode_frame(w,a,0,false,table.view_of(),EncodeOptions { predict: false })?
-    assert crc16(frame.view_of(),table.view_of()) == 0
+    let frame = encode_frame(w,a,0,false,table,EncodeOptions { predict: false })?
+    assert crc16(frame,table) == 0
     let row = Packet { start: 0, count: 3, offset: 0, length: frame.len(), variable: false, assignment: 1 }
-    let decoded = decode_packet(frame.view_of(),test_output_info(w,1024),row)?
+    let decoded = decode_packet(frame,test_output_info(w,1024),row)?
     assert decoded.coding[0].kind == "constant" && decoded.coding[0].wasted == 0
     assert decoded.coding[1].kind == "verbatim" && decoded.coding[1].wasted == 4
     for i in 0..3 {
@@ -36,8 +36,8 @@ test "one sample and the signed 32-bit floor" {
     let w = pcm_format(44100,1,32,0,1)?
     let a = Audio { channels: [[-2147483648]] }
     let table = crc_table()
-    let frame = encode_frame(w,a,0,false,table.view_of(),EncodeOptions { predict: false })?
+    let frame = encode_frame(w,a,0,false,table,EncodeOptions { predict: false })?
     let row = Packet { start: 0, count: 1, offset: 0, length: frame.len(), variable: false, assignment: 0 }
-    let decoded = decode_packet(frame.view_of(),test_output_info(w,1024),row)?
+    let decoded = decode_packet(frame,test_output_info(w,1024),row)?
     assert decoded.channels[0][0] == -2147483648i64
 }

@@ -1,6 +1,7 @@
 namespace groove
 
-copy struct Period {
+@derive(Copy, std.Json)
+struct Period {
     period: f64 = 0.0,
     clarity: f64 = 0.0,
     ac_level: f64 = 0.0,
@@ -48,7 +49,7 @@ fn estimate_period(plan: FourierPlan, values: [f64], gate: f64, threshold: f64) 
     let level = (energy/values.len().to_f64()).sqrt()
     let best = Period { ac_level: level }
     if level <= gate { return best }
-    let curve = lag_curve(plan,centered.view_of())?
+    let curve = lag_curve(plan,centered)?
     let peaks: Vec<Period> = []
     let crossed = false
     for i in 1..curve.len()-1 {

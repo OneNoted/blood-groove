@@ -3,7 +3,7 @@ namespace groove
 fn restored_tags(mut saved: SavedMetadata, report: PairReport) {
     let fields: Vec<TagField> = []
     for field in saved.tags.fields {
-        if field.name.to_ascii_lowercase() != "groove_silence" { fields.push(field) }
+        if std.text.ascii_lower_str(field.name) != "groove_silence" { fields.push(field.clone()) }
     }
     if report.repairs.len() != 0 {
         fields.push(TagField { name: "GROOVE_RESTORED", value: std.json.encode(report.repairs) })
@@ -39,21 +39,22 @@ fn write_choice(fd: std.os.Fd, mut session: Assembly, tape: RecoveryTape, choice
     let local = check_choice(tape,choice,written_samples(session))?
     let row = tape.row ?? fail Invalid { why: "missing repair packet" }
     if reusable(session.pending,local,row.count,last) {
-        let frame = retime(tape.scan.cursor.bytes.view_of(),row,tape.meta.info,session.track.format,row.start,session.track.table.view_of())?
+        let frame = retime(tape.scan.cursor.bytes,row,tape.meta.info,session.track.format,row.start,session.track.table)?
         accept_block(mut session.track,row.count,frame.len(),true)?
-        std.sys.Fs.write_all(fd,frame.view_of())?
+        std.sys.Fs.write_all(fd,frame)?
     } else {
         emit_audio(fd,mut session,tape.scan.decoded,local,last)?
     }
 }
 
-fn write_pair(a: std.os.Fd, b: std.os.Fd, pair: Reconciliation, dest: str) -> PairReport needs { std.sys.Fs } fails { Invalid, std.sys.IoError } {
+fn write_pair(a: std.os.Fd, b: std.os.Fd, source_pair: Reconciliation, dest: str) -> PairReport needs { std.sys.Fs } fails { Invalid, std.sys.IoError } {
+    let pair = source_pair.clone()
     let stage = stage_path(dest)?
     let body = "${stage}.frames"
     let source = native_recording(pair.primary.meta)?
     let saved = save_metadata(a,source)?
     let session = Assembly { track: new_track(source.format,source.format.rate*10) }
-    session.track.index.marks = saved.marks
+    session.track.index.marks = saved.marks.clone()
     let output = std.sys.Fs.open(body,std.sys.OpenHow.CreateNew)?
     defer { let _ = try std.sys.Fs.remove(body) }
     defer { let _ = try std.sys.Fs.close(move output) }

@@ -16,7 +16,7 @@ fn encode_file(path: str, dest: str, args: Vec<str>) needs { std.sys.Fs } fails 
         let range = next_window(encoder)
         let pcm = pcm_window(source,w,range.start,range.end)?
         let raw = encode_block(mut encoder,pcm)?
-        std.sys.Fs.write_all(output,raw.view_of())?
+        std.sys.Fs.write_all(output,raw)?
     }
     let prefix = encoded_prefix(encoder)?
     commit_track(stage,dest,body,encoder.track,prefix)?

@@ -1,5 +1,6 @@
 namespace groove
 
+@derive(std.Json)
 struct PlanePlan {
     code: u64,
     cost: u64,
@@ -33,18 +34,18 @@ fn plan_plane(values: Vec<i64>, depth: u64, options: EncodeOptions) -> PlanePlan
         if value != values[0] { same = false }
         used = used|value
     }
-    if same { return PlanePlan { code: 0, cost: 8+depth, width: depth, samples: values } }
-    let wasted = used.trailing_zeros().to_u64()
+    if same { return PlanePlan { code: 0, cost: 8+depth, width: depth, samples: values.clone() } }
+    let wasted = used.to_u64().trailing_zeros()
     let width = depth-wasted
-    let samples = values
+    let samples = values.clone()
     if wasted != 0 {
         for i in 0..samples.len() { samples[i] = samples[i] >> wasted.to_i64() }
     }
-    let plan = PlanePlan { code: 1, cost: 8+wasted+width*samples.len(), width: width, samples: samples, wasted: wasted }
+    let plan = PlanePlan { code: 1, cost: 8+wasted+width*samples.len(), width: width, samples: samples.clone(), wasted: wasted }
     if !options.predict { return plan }
-    let current = samples
+    let current = samples.clone()
     for order in 0..5 {
-        consider_fixed(mut plan,current.view_of(),order,options.partitions)
+        consider_fixed(mut plan,current,order,options.partitions)
         if current.len() == 1 || order == 4 || 8+wasted+(order+1)*width+10 >= plan.cost { break }
         let next: Vec<i64> = []
         for i in 1..current.len() { next.push(current[i]-current[i-1]) }

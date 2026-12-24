@@ -1,5 +1,6 @@
 namespace groove
 
+@derive(std.Json)
 struct CueParser {
     sheet: CueSheet = CueSheet {},
     file: bool = false,
@@ -10,7 +11,7 @@ struct CueParser {
 
 fn cue_remark(mut parser: CueParser, words: Vec<str>) fails { Invalid } {
     if words.len() < 2 { return }
-    let key = words[1].to_ascii_lowercase()
+    let key = std.text.ascii_lower_str(words[1])
     if key == "flac__lead-in" {
         if words.len() != 3 || parser.lead_in { fail Invalid { why: "invalid FLAC lead-in remark" } }
         parser.sheet.lead_in = time_field(words[2],68719476735)?
@@ -28,7 +29,7 @@ fn cue_index_row(mut parser: CueParser, pos: u64, number: str, stamp: str) fails
     parser.sheet.cd = cd
     let at = cue_stamp(stamp)?
     let point = time_field(number,255)?
-    let track = parser.sheet.tracks[pos]
+    let track = parser.sheet.tracks[pos].clone()
     if track.indices.len() >= 255 { fail Invalid { why: "too many cue indices" } }
     if track.indices.len() == 0 { track.offset = at }
     if at < track.offset { fail Invalid { why: "index precedes its track" } }
@@ -37,18 +38,18 @@ fn cue_index_row(mut parser: CueParser, pos: u64, number: str, stamp: str) fails
 }
 
 fn cue_line(mut parser: CueParser, words: Vec<str>) fails { Invalid } {
-    let key = words[0].to_ascii_lowercase()
+    let key = std.text.ascii_lower_str(words[0])
     let count = parser.sheet.tracks.len()
     if key == "rem" { cue_remark(mut parser,words)?; return }
     if key == "file" && words.len() >= 3 && !parser.file && count == 0 { parser.file = true; return }
     if key == "catalog" && words.len() == 2 && parser.sheet.catalog == "" {
         check_catalog(words[1],false)?
-        parser.sheet.catalog = words[1]
+        parser.sheet.catalog = words[1].clone()
         return
     }
     if key == "track" && words.len() == 3 {
         if count >= 254 { fail Invalid { why: "too many tracks" } }
-        let kind = words[2].to_ascii_lowercase()
+        let kind = std.text.ascii_lower_str(words[2])
         if kind != "audio" && kind != "data" && kind != "mode1/2352" { fail Invalid { why: "expected AUDIO or DATA" } }
         let number = time_field(words[1],254)?
         parser.sheet.tracks.push(CueTrack { number: number, offset: 0, data: kind != "audio" })
@@ -56,13 +57,13 @@ fn cue_line(mut parser: CueParser, words: Vec<str>) fails { Invalid } {
     }
     if count == 0 { fail Invalid { why: "expected a TRACK line" } }
     let pos = count-1
-    if key == "flags" && words.len() == 2 && words[1].to_ascii_lowercase() == "pre" {
+    if key == "flags" && words.len() == 2 && std.text.ascii_lower_str(words[1]) == "pre" {
         parser.sheet.tracks[pos].pre = true
     } else if key == "isrc" && words.len() == 2 && parser.sheet.tracks[pos].isrc == "" {
         check_isrc(words[1])?
-        parser.sheet.tracks[pos].isrc = words[1]
+        parser.sheet.tracks[pos].isrc = words[1].clone()
     } else if key == "index" && words.len() == 3 {
-        cue_index_row(mut parser,pos,words[1],words[2])?
+        cue_index_row(mut parser,pos,words[1].clone(),words[2].clone())?
     } else { fail Invalid { why: "unsupported single-image cue directive: $key" } }
 }
 
@@ -73,7 +74,7 @@ fn cue_parse(text: str, format: Wave) -> CueSheet fails { Invalid } {
     for i in 0..lines.len() {
         let words: Vec<str> = []
         for field in lines[i].split(" ") {
-            if field != "" { words.push(field) }
+            if field != "" { words.push(field.clone()) }
         }
         if words.len() == 0 { continue }
         try { cue_line(mut parser,words)? } catch {

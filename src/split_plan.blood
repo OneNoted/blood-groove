@@ -1,11 +1,13 @@
 namespace groove
 
+@derive(std.Json)
 struct SplitCredit {
     number: u64,
     title: str,
     artists: Vec<str> = [],
 }
 
+@derive(std.Json)
 struct SplitItem {
     number: u64,
     suffix: str,
@@ -33,28 +35,28 @@ fn split_tags(base: Comments, item: CueSpan, credit: SplitCredit, count: u64) ->
     let album = false
     let title = ""
     for field in base.fields {
-        let key = field.name.to_ascii_lowercase()
-        if key == "title" { if title == "" { title = field.value }; continue }
+        let key = std.text.ascii_lower_str(field.name)
+        if key == "title" { if title == "" { title = field.value.clone() }; continue }
         if key == "album" { album = true }
         if key == "tracknumber" || key == "tracktotal" || key == "totaltracks" || key == "isrc" || key == "pre_emphasis" { continue }
         if key == "artist" && credit.artists.len() != 0 { continue }
-        output.fields.push(field)
+        output.fields.push(field.clone())
     }
     if !album && title != "" { output.fields.push(TagField { name: "ALBUM", value: title }) }
-    output.fields.push(TagField { name: "TITLE", value: credit.title })
-    for name in credit.artists { output.fields.push(TagField { name: "ARTIST", value: name }) }
+    output.fields.push(TagField { name: "TITLE", value: credit.title.clone() })
+    for name in credit.artists { output.fields.push(TagField { name: "ARTIST", value: name.clone() }) }
     output.fields.push(TagField { name: "TRACKNUMBER", value: "${item.number}" })
     output.fields.push(TagField { name: "TRACKTOTAL", value: "$count" })
-    if item.isrc != "" { output.fields.push(TagField { name: "ISRC", value: item.isrc }) }
+    if item.isrc != "" { output.fields.push(TagField { name: "ISRC", value: item.isrc.clone() }) }
     if item.pre { output.fields.push(TagField { name: "PRE_EMPHASIS", value: "1" }) }
-    output
+    output.clone()
 }
 
 fn plan_split(spans: Vec<CueSpan>, source: Comments, credits: Vec<SplitCredit>) -> Vec<SplitItem> fails { Invalid } {
     let index: Map<u64,SplitCredit> = Map.new()
     for entry in credits {
         if index.contains(entry.number) { fail Invalid { why: "duplicate credit for track ${entry.number}" } }
-        index.insert(entry.number,entry)
+        index.insert(entry.number,entry.clone())
     }
     let base = edit_tags(source)
     let matched = 0u64

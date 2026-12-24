@@ -1,6 +1,7 @@
 namespace groove
 
-copy struct Packet {
+@derive(Copy, std.Json)
+struct Packet {
     start: u64,
     count: u64,
     offset: u64,
@@ -47,7 +48,7 @@ fn packets(data: [u8], report: Metadata) -> Vec<Packet> fails { Invalid } {
         if header.number != expected || (rows.len() > 0 && rows[0].variable != header.variable) {
             fail Invalid { why: "frame sequence discontinuity at byte $offset" }
         }
-        let end = packet_boundary(data,offset,header,info,table.view_of(),true)?
+        let end = packet_boundary(data,offset,header,info,table,true)?
         if end == 0 { fail Invalid { why: "frame CRC mismatch or missing boundary after byte $offset" } }
         if end < data.len() && (header.count < info.min_block || (!header.variable && header.count != info.max_block)) {
             fail Invalid { why: "inconsistent block size at byte $offset" }

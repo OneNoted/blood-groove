@@ -3,7 +3,8 @@ namespace groove
 test "time selection and optional history flags can appear in either order" {
     let opts = loud_options(["--json","--range","0:01.5","end","--timeline"],44100)?
     assert opts.range.start == 66150 && opts.range.end == 0 && opts.json && opts.timeline
-    for args in [["--json","--json"],["--timeline","--timeline"],["--range","4"],["--range","5","5"],["--bins","4"]] {
+    let cases: Vec<Vec<str>> = [["--json","--json"],["--timeline","--timeline"],["--range","4"],["--range","5","5"],["--bins","4"]]
+    for args in cases {
         let rejected = try { loud_options(args,48000)?; false } catch { Invalid { .. } => true }
         assert rejected
     }

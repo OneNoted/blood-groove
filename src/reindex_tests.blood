@@ -16,15 +16,15 @@ test "index replacement leaves the original digest and other block payloads" {
     let bytes = test_header()
     bytes[4] = 0u8
     let body: Vec<u8> = [0,1,2,3,4,255]
-    write_block(mut bytes,2,body.view_of(),true)?
-    let meta = metadata(bytes.view_of())?
-    let points = [SeekPoint { sample: 0, offset: 0, count: 1000 }]
-    let updated = reindexed_prefix(bytes.view_of(),meta,points)?
-    let reread = metadata(updated.view_of())?
+    write_block(mut bytes,2,body,true)?
+    let meta = metadata(bytes)?
+    let points: Vec<SeekPoint> = [SeekPoint { sample: 0, offset: 0, count: 1000 }]
+    let updated = reindexed_prefix(bytes,meta,points)?
+    let reread = metadata(updated)?
     assert reread.info.md5 == meta.info.md5 && reread.blocks.len() == 3
     assert reread.seek.points.len() == 1 && reread.seek.points[0].count == 1000
-    let restored = reindexed_prefix(updated.view_of(),reread,[])?
-    assert std.bytes.eq(bytes.view_of(),restored.view_of())
+    let restored = reindexed_prefix(updated,reread,[])?
+    assert std.bytes.eq(bytes,restored)
 }
 
 test "every current command appears in help" {

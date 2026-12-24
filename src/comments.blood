@@ -1,10 +1,12 @@
 namespace groove
 
+@derive(std.Json)
 struct TagField {
     name: str,
     value: str,
 }
 
+@derive(std.Json)
 struct Comments {
     vendor: str = "",
     fields: Vec<TagField> = [],
@@ -16,7 +18,7 @@ fn printable(text: str) -> str {
         let c = text.byte(i)
         out.push(if c < 32 || c == 127 { 32u8 } else { c })
     }
-    std.text.from_utf8_slice(out.view_of()) ?? ""
+    std.text.from_utf8_slice(out) ?? ""
 }
 
 fn tag_field(text: str) -> TagField fails { Invalid } {

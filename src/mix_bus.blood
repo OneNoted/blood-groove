@@ -1,5 +1,6 @@
 namespace groove
 
+@derive(std.Json)
 struct MixBus {
     left: Vec<f64> = [],
     right: Vec<f64> = [],
@@ -8,7 +9,7 @@ struct MixBus {
 fn empty_bus(length: u64) -> MixBus {
     let silent: Vec<f64> = []
     for i in 0..length { silent.push(0.0) }
-    MixBus { left: silent, right: silent }
+    MixBus { left: silent.clone(), right: silent }
 }
 
 fn add_hit(mut bus: MixBus, hit: Hit, raw: [f64]) {

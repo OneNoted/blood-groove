@@ -1,7 +1,7 @@
 namespace groove
 
 fn test_hit(sound: str, length: u64) -> Hit {
-    Hit { sound: sound, stem: "test", start: 0, note: 69, length: length, gain: 0.1, pan: 0.0 }
+    Hit { sound: sound.clone(), stem: "test", start: 0, note: 69, length: length, gain: 0.1, pan: 0.0 }
 }
 
 test "all six voices have a finite attack and fade to zero" {
@@ -31,7 +31,7 @@ test "stereo panning preserves total power and onset location" {
     hit.start = 57
     hit.pan = -0.5
     let raw: Vec<f64> = [1.0,0.5,-1.0]
-    add_hit(mut mix,hit,raw.view_of())
+    add_hit(mut mix,hit,raw)
     assert mix.left[56] == 0.0 && mix.left[57] > mix.right[57] && mix.right[60] == 0.0
     let energy = mix.left[57]*mix.left[57]+mix.right[57]*mix.right[57]
     assert (energy-0.01).abs() < 0.0000001

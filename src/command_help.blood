@@ -1,5 +1,6 @@
 namespace groove
 
+@derive(std.Json)
 struct CommandEntry {
     group: str,
     name: str,
@@ -68,9 +69,9 @@ fn command_catalog() -> Vec<CommandEntry> {
         "reconcile-plan PRIMARY BACKUP [--json]",
         "reconcile PRIMARY BACKUP OUTPUT.flac [--json]",
     ] {
-        if line.starts_with("#") { group = line.slice(1,line.len()); continue }
-        if line.split_once(" ") is .Some(pair) {
-            entries.push(CommandEntry { group: group, name: pair.before, syntax: pair.after })
+        if line.starts_with("#") { group = line[1..]; continue }
+        if (try line.split_once(" ")).ok() is .Some(pair) {
+            entries.push(CommandEntry { group: group.clone(), name: pair.before, syntax: pair.after })
         }
     }
     entries
@@ -91,16 +92,17 @@ fn write_syntax(mut text: Vec<u8>, entry: CommandEntry) {
 }
 
 fn usage() -> str {
-    let text = std.text.to_bytes("Groove · lossless audio tools\n\n  mise run run -- help COMMAND\n  mise run editor -- INPUT OUTPUT.html\n")
+    let text = std.bytes.of_str("Groove · lossless audio tools\n\n  mise run run -- help COMMAND\n  mise run editor -- INPUT OUTPUT.html\n")
     let group = ""
-    for entry in command_catalog() {
+    let entries = command_catalog()
+    for entry in entries {
         if group != entry.group {
-            group = entry.group
+            group = entry.group.clone()
             text.push_str("\n$group\n")
         }
         write_syntax(mut text,entry)
     }
-    std.text.from_utf8_slice(text.view_of()) ?? ""
+    std.text.from_utf8_slice(text) ?? ""
 }
 
 fn command_hint(name: str) -> str {
@@ -121,12 +123,12 @@ fn command_help(name: str) -> str fails { Invalid } {
     if name == "" { return usage() }
     for entry in command_catalog() {
         if entry.name != name { continue }
-        let text = std.text.to_bytes("${entry.group}\n\n")
+        let text = std.bytes.of_str("${entry.group}\n\n")
         write_syntax(mut text,entry)
         let hint = command_hint(name)
         if hint != "" { text.push_str("\n$hint\n") }
         text.push_str("\nChannels and sample positions start at zero. End positions are exclusive.\nChoose a fresh name for each output.\n")
-        return std.text.from_utf8_slice(text.view_of()) ?? ""
+        return std.text.from_utf8_slice(text) ?? ""
     }
     fail Invalid { why: "unknown help topic, try --help" }
 }

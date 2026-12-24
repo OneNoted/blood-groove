@@ -1,5 +1,6 @@
 namespace groove
 
+@derive(std.Json)
 struct SavedMetadata {
     tags: Comments = Comments { vendor: "Groove" },
     marks: Vec<u64> = [],
@@ -9,9 +10,9 @@ struct SavedMetadata {
 fn retained_comments(original: Comments) -> Comments {
     let tags = Comments { vendor: "Groove" }
     for field in original.fields {
-        let key = field.name.to_ascii_lowercase()
+        let key = std.text.ascii_lower_str(field.name)
         if key.starts_with("replaygain_") || key.starts_with("r128_") || key == "waveformatextensible_channel_mask" { continue }
-        tags.fields.push(field)
+        tags.fields.push(field.clone())
     }
     tags
 }
@@ -24,7 +25,7 @@ fn save_metadata(fd: std.os.Fd, source: Recording) -> SavedMetadata needs { std.
             if block.kind != 5 && block.kind != 6 { continue }
             let body = read_extent(fd,block.offset+4,block.length)?
             if block.kind == 5 {
-                let sheet = read_cues(body.view_of())?
+                let sheet = read_cues(body)?
                 let _ = cue_spans(sheet,source.format,"next")?
                 result.marks = cue_marks(sheet)
             }
@@ -37,6 +38,6 @@ fn save_metadata(fd: std.os.Fd, source: Recording) -> SavedMetadata needs { std.
 fn restore_metadata(track: Track, saved: SavedMetadata) -> Vec<u8> fails { Invalid } {
     let raw = track_prefix(track,saved.tags)?
     if saved.extra.len() == 0 { return raw }
-    let meta = metadata(raw.view_of())?
-    changed_prefix(raw.view_of(),meta,MetadataEdits { add: saved.extra, padding: "4096" })?
+    let meta = metadata(raw)?
+    changed_prefix(raw,meta,MetadataEdits { add: saved.extra.clone(), padding: "4096" })?
 }

@@ -12,11 +12,11 @@ fn sync_position(data: [u8], at: u64) -> u64 {
 fn recovery_buffer(mut state: Recovery, meta: Metadata, eof: bool) -> Option<Packet> fails { Invalid } {
     let data = state.cursor.bytes
     while state.cursor.consumed < data.len() {
-        let at = sync_position(data.view_of(),state.cursor.consumed)
+        let at = sync_position(data,state.cursor.consumed)
         if at != state.cursor.consumed && state.why == "" { state.why = "missing frame sync" }
         state.cursor.consumed = at
         if at == data.len() { break }
-        let probe = probe_frame(data.view_of(),at,meta.info,state.cursor.table.view_of(),eof)
+        let probe = probe_frame(data,at,meta.info,state.cursor.table,eof)
         if probe.more { break }
         if probe.next <= at { fail Invalid { why: "recovery stalled at byte ${state.cursor.base+at}" } }
         state.cursor.consumed = probe.next

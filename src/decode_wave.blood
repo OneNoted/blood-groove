@@ -1,6 +1,7 @@
 namespace groove
 
-copy struct Window {
+@derive(Copy, std.Json)
+struct Window {
     start: u64,
     end: u64,
 }
@@ -15,8 +16,8 @@ fn decode_range(left: str, right: str) -> Window fails { Invalid } {
 
 fn speaker_mask(tags: Comments) -> u64 fails { Invalid } {
     for field in tags.fields {
-        if field.name.to_ascii_lowercase() != "waveformatextensible_channel_mask" { continue }
-        let raw = field.value.to_ascii_lowercase()
+        if std.text.ascii_lower_str(field.name) != "waveformatextensible_channel_mask" { continue }
+        let raw = std.text.ascii_lower_str(field.value)
         if !raw.starts_with("0x") || raw.len() < 3 || raw.len() > 10 { fail Invalid { why: "expected a hexadecimal channel mask" } }
         let mask = 0u64
         for i in 2..raw.len() {

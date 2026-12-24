@@ -1,5 +1,6 @@
 namespace groove
 
+@derive(std.Json)
 struct StreamInfo {
     min_block: u64,
     max_block: u64,

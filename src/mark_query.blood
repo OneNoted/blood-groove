@@ -1,11 +1,13 @@
 namespace groove
 
+@derive(std.Json)
 struct MarkQuery {
     range: Window = Window { start: 0, end: 0 },
     options: MarkOptions,
     json: bool = false,
 }
 
+@derive(std.Json)
 struct MarkReport {
     range: Window,
     rate: u64,
@@ -31,7 +33,7 @@ fn mark_query(args: Vec<str>, rate: u64) -> MarkQuery fails { Invalid } {
     while i < args.len() {
         let key = args[i]
         if seen.contains(key) { fail Invalid { why: "repeated option: $key" } }
-        seen.insert(key,true)
+        seen.insert(key.clone(),true)
         i += 1
         if key == "--json" { query.json = true; continue }
         if i >= args.len() { fail Invalid { why: "missing value for $key" } }
@@ -56,7 +58,7 @@ fn mark_query(args: Vec<str>, rate: u64) -> MarkQuery fails { Invalid } {
 
 fn mark_text(report: MarkReport) -> str {
     let marks = report.marks
-    let text = std.text.to_bytes("Quiet threshold ±${marks.threshold} · ${report.rate} Hz\n")
+    let text = std.bytes.of_str("Quiet threshold ±${marks.threshold} · ${report.rate} Hz\n")
     text.push_str("Kind\tStart\tEnd\tLength\tDetail\n")
     for gap in marks.quiet {
         text.push_str("quiet\t${gap.start}\t${gap.end}\t${gap.end-gap.start}\t${gap.interruptions} bridged\n")
@@ -68,7 +70,7 @@ fn mark_text(report: MarkReport) -> str {
         let take = report.takes[i]
         text.push_str("take\t${take.start}\t${take.end}\t${take.end-take.start}\t${i+1}\n")
     }
-    std.text.from_utf8_slice(text.view_of()) ?? ""
+    std.text.from_utf8_slice(text) ?? ""
 }
 
 fn mark_file(path: str, args: Vec<str>) -> str needs { std.sys.Fs } fails { Invalid, std.sys.IoError } {

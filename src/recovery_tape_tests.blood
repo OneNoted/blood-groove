@@ -14,7 +14,8 @@ test "marked replacement intervals form a sorted union across recovery passes" {
 }
 
 test "out-of-range replacement metadata prevents ambiguous repairs" {
-    for values in [[Window { start: 2, end: 1 }],[Window { start: 0, end: 30 }],[Window { start: 1, end: 1 }]] {
+    let cases: Vec<Vec<Window>> = [[Window { start: 2, end: 1 }],[Window { start: 0, end: 30 }],[Window { start: 1, end: 1 }]]
+    for values in cases {
         let tags = Comments { fields: [test_mask_field(values)] }
         let rejected = try { replaced_windows(tags,20)?; false } catch { Invalid { .. } => true }
         assert rejected
@@ -23,7 +24,7 @@ test "out-of-range replacement metadata prevents ambiguous repairs" {
 
 test "recovered audio is held through exact sub-frame span boundaries" {
     let raw = test_track(false)
-    let meta = metadata(raw.view_of())?
+    let meta = metadata(raw)?
     meta.comments.fields.push(test_mask_field([Window { start: 5, end: 9 }]))
     let tape = open_tape(meta,raw.len())?
     tape.scan.cursor.bytes.push_bytes(raw[meta.audio..raw.len()])
@@ -41,7 +42,7 @@ test "recovered audio is held through exact sub-frame span boundaries" {
 test "a missing prefix is silent only by explicit policy and never called valid" {
     let raw = test_track(false)
     raw[55] = raw[55]^1u8
-    let meta = metadata(raw.view_of())?
+    let meta = metadata(raw)?
     let tape = open_tape(meta,raw.len())?
     tape.scan.cursor.bytes.push_bytes(raw[meta.audio..raw.len()])
     tape.row = recovery_buffer(mut tape.scan,meta,true)?

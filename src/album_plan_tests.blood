@@ -27,7 +27,8 @@ test "album plans reject a missing input, incompatible formats and unused source
     let w = test_album_w(100)?
     let other = w
     other.mask = 12
-    for inputs in [[w],[w,other],[w,w,w],[w,test_album_w(76)?]] {
+    let sources: Vec<Vec<Wave>> = [[w.clone()],[w.clone(),other],[w.clone(),w.clone(),w.clone()],[w.clone(),test_album_w(76)?]]
+    for inputs in sources {
         let rejected = try { plan_album(a,inputs)?; false } catch { Invalid { .. } => true }
         assert rejected
     }
@@ -36,15 +37,16 @@ test "album plans reject a missing input, incompatible formats and unused source
 test "program markers must land inside recorded material in ascending order" {
     let a = album_manifest(test_record())?
     let w = test_album_w(100)?
-    for indices in [["0"],["77"],["10","9"],["10","10"]] {
-        a.tracks[0].indices = indices
+    let cases: Vec<Vec<str>> = [["0"],["77"],["10","9"],["10","10"]]
+    for indices in cases {
+        a.tracks[0].indices = indices.clone()
         a.tracks[0].pickup = "23"
-        let rejected = try { plan_album(a,[w,w])?; false } catch { Invalid { .. } => true }
+        let rejected = try { plan_album(a,[w.clone(),w.clone()])?; false } catch { Invalid { .. } => true }
         assert rejected
     }
     a.tracks[0].indices = []
     a.tracks[0].pickup = "100"
-    let rejected = try { plan_album(a,[w,w])?; false } catch { Invalid { .. } => true }
+    let rejected = try { plan_album(a,[w.clone(),w])?; false } catch { Invalid { .. } => true }
     assert rejected
 }
 
@@ -53,13 +55,13 @@ test "CD plans bind to the sector grid without rounding any edit" {
     a.cd = true
     a.tracks[1].clips = [Clip { input: 2 }]
     let w = test_album_w(1176)?
-    let plan = plan_album(a,[w,w])?
+    let plan = plan_album(a,[w.clone(),w.clone()])?
     assert plan.sheet.lead_in == 88200 && plan.sheet.tracks[2].number == 170
     a.tracks[0].pickup = "587"
-    let bad = try { plan_album(a,[w,w])?; false } catch { Invalid { .. } => true }
+    let bad = try { plan_album(a,[w.clone(),w.clone()])?; false } catch { Invalid { .. } => true }
     assert bad
     a.tracks[0].pickup = "588"
-    plan = plan_album(a,[w,w])?
+    plan = plan_album(a,[w.clone(),w])?
     assert plan.sheet.tracks[0].indices[1].offset == 588
 }
 
@@ -67,6 +69,6 @@ test "album length guards include generated silence" {
     let a = album_manifest(test_record())?
     let w = test_album_w(100)?
     a.tracks[1].silence = "68719476735"
-    let bad = try { plan_album(a,[w,w])?; false } catch { Invalid { .. } => true }
+    let bad = try { plan_album(a,[w.clone(),w.clone()])?; false } catch { Invalid { .. } => true }
     assert bad
 }

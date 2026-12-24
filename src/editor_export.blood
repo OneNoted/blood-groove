@@ -1,5 +1,6 @@
 namespace groove
 
+@derive(std.Json)
 struct EditorRequest {
     path: str = "",
     options: Vec<str> = [],
@@ -10,10 +11,10 @@ fn editor_request(args: Vec<str>) -> EditorRequest fails { Invalid } {
     let start = 0u64
     if args.len() > 0 && args[0] == "--edit" {
         if args.len() < 2 || args[1] == "" { fail Invalid { why: "expected --edit FILE.json before the study options" } }
-        result.path = args[1]
+        result.path = args[1].clone()
         start = 2
     }
-    for i in start..args.len() { result.options.push(args[i]) }
+    for i in start..args.len() { result.options.push(args[i].clone()) }
     result
 }
 
@@ -26,7 +27,7 @@ fn editor_template(base: StudyTemplate, panel: str, tools: str, css: str, contro
         result.styles = "${base.styles}\n$css"
         result.script = "${base.script}\n$controls"
     }
-    result
+    result.clone()
 }
 
 fn with_editor(base: StudyTemplate) -> StudyTemplate needs { std.sys.Fs } fails { Invalid, std.sys.IoError } {

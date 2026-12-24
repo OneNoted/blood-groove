@@ -1,5 +1,6 @@
 namespace groove
 
+@derive(std.Json)
 struct NewBlock {
     kind: u64,
     body: Vec<u8>,
@@ -12,6 +13,7 @@ struct MetadataEdits {
     add: Vec<NewBlock> = [],
 }
 
+@derive(std.Json)
 struct PrefixWriter {
     bytes: Vec<u8>,
     last: u64 = 4,
@@ -30,13 +32,13 @@ fn prefix_block(mut writer: PrefixWriter, kind: u64, body: [u8]) fails { Invalid
 fn padding_block(mut writer: PrefixWriter, length: u64) fails { Invalid } {
     let zero: Vec<u8> = [0]
     while zero.len() < length && zero.len() < 4096 {
-        let chunk = zero
-        zero.push_bytes(chunk.view_of())
+        let chunk = zero.clone()
+        zero.push_bytes(chunk)
     }
     let body: Vec<u8> = []
-    while body.len()+zero.len() <= length { body.push_bytes(zero.view_of()) }
+    while body.len()+zero.len() <= length { body.push_bytes(zero) }
     body.push_bytes(zero[0..length-body.len()])
-    prefix_block(mut writer,1,body.view_of())?
+    prefix_block(mut writer,1,body)?
 }
 
 fn reserve_padding(mut writer: PrefixWriter, policy: str, original: u64) fails { Invalid } {
@@ -68,7 +70,7 @@ fn changed_prefix(source: [u8], meta: Metadata, edits: MetadataEdits) -> Vec<u8>
     for i in edits.replace.keys() {
         if i >= meta.blocks.len() { fail Invalid { why: "unknown block for replacement" } }
     }
-    let writer = PrefixWriter { bytes: std.text.to_bytes("fLaC") }
+    let writer = PrefixWriter { bytes: std.bytes.of_str("fLaC") }
     for i in 0..meta.blocks.len() {
         let block = meta.blocks[i]
         if edits.remove.contains(i) || edits.replace.contains(i) {
@@ -76,7 +78,7 @@ fn changed_prefix(source: [u8], meta: Metadata, edits: MetadataEdits) -> Vec<u8>
             if edits.remove.contains(i) { continue }
             let update = edits.replace.get(i) ?? fail Invalid { why: "missing block replacement" }
             if update.kind != block.kind { fail Invalid { why: "replacement has different block type" } }
-            prefix_block(mut writer,block.kind,update.body.view_of())?
+            prefix_block(mut writer,block.kind,update.body)?
         } else if block.kind != 1 || edits.padding == "keep" {
             let at = block.offset+4
             prefix_block(mut writer,block.kind,source[at..at+block.length])?
@@ -84,10 +86,10 @@ fn changed_prefix(source: [u8], meta: Metadata, edits: MetadataEdits) -> Vec<u8>
     }
     for addition in edits.add {
         if !editable_block(addition.kind) { fail Invalid { why: "unsupported block addition" } }
-        prefix_block(mut writer,addition.kind,addition.body.view_of())?
+        prefix_block(mut writer,addition.kind,addition.body)?
     }
     reserve_padding(mut writer,edits.padding,meta.audio)?
     writer.bytes[writer.last] = writer.bytes[writer.last]|128u8
-    let _ = metadata(writer.bytes.view_of())?
+    let _ = metadata(writer.bytes)?
     writer.bytes
 }

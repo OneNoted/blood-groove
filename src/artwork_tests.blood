@@ -4,7 +4,7 @@ fn test_chunk(mut data: Vec<u8>, kind: str, payload: Vec<u8>) {
     put_be(mut data,payload.len(),4)
     let start = data.len()
     data.push_str(kind)
-    data.push_bytes(payload.view_of())
+    data.push_bytes(payload)
     let crc = std.hash.crc32(data[start..data.len()])
     put_be(mut data,crc.to_u64(),4)
 }
@@ -19,11 +19,11 @@ fn test_png_header(depth: u8, color: u8, palette: bool) -> Vec<u8> {
 }
 
 test "PNG headers report true color width, depth and palette entries" {
-    let rgba = artwork_header(test_png_header(8,6,false).view_of())?
+    let rgba = artwork_header(test_png_header(8,6,false))?
     assert rgba.media == "image/png" && rgba.depth == 32 && rgba.width == 32 && rgba.colors == 0
-    let indexed = artwork_header(test_png_header(1,3,true).view_of())?
+    let indexed = artwork_header(test_png_header(1,3,true))?
     assert indexed.depth == 1 && indexed.colors == 2
-    let gray = artwork_header(test_png_header(16,4,false).view_of())?
+    let gray = artwork_header(test_png_header(16,4,false))?
     assert gray.depth == 32
 }
 
@@ -35,20 +35,20 @@ test "invalid PNG checksums, truncation and palette errors fail" {
     }
     bytes[21] = 106u8
     for data in [bytes,test_png_header(2,2,false),test_png_header(8,3,false),test_png_header(3,0,false)] {
-        let bad = try { artwork_header(data.view_of())?; false } catch { Invalid { .. } => true }
+        let bad = try { artwork_header(data)?; false } catch { Invalid { .. } => true }
         assert bad
     }
 }
 
 test "JPEG marker scans skip APP segments, handle fill and require a complete SOF" {
     let bytes: Vec<u8> = [255,216,255,225,0,5,9,8,7,255,255,194,0,11,8,1,44,2,88,1,1,17,0,255,218,0,8,1,1,0,0,63,0,5,255,217]
-    let p = artwork_header(bytes.view_of())?
+    let p = artwork_header(bytes)?
     assert p.width == 600 && p.height == 300 && p.depth == 8 && p.media == "image/jpeg"
     for i in 0..bytes.len() {
         let bad = try { artwork_header(bytes[0..i])?; false } catch { Invalid { .. } => true }
         assert bad
     }
     bytes[19] = 3u8
-    let bad = try { artwork_header(bytes.view_of())?; false } catch { Invalid { .. } => true }
+    let bad = try { artwork_header(bytes)?; false } catch { Invalid { .. } => true }
     assert bad
 }

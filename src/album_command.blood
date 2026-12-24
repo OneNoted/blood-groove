@@ -1,20 +1,20 @@
 namespace groove
 
 fn album_plan_text(plan: AlbumPlan) -> str {
-    let text = std.text.to_bytes("Track\tTitle\tInput\tStart\tEnd\tOutput\tSamples\n")
+    let text = std.bytes.of_str("Track\tTitle\tInput\tStart\tEnd\tOutput\tSamples\n")
     for item in plan.items {
         let source = if item.input == 0 { "Silence" } else { "${item.input}" }
         let title = plan.credits[item.track-1].title
         text.push_str("${item.track}\t$title\t$source\t${item.start}\t${item.end}\t${item.output}\t${item.end-item.start}\n")
     }
     text.push_str("\n${plan.samples} samples · ${plan.rate} Hz · ${plan.bits} bits · ${plan.channels} channels\n")
-    std.text.from_utf8_slice(text.view_of()) ?? ""
+    std.text.from_utf8_slice(text) ?? ""
 }
 
 fn read_album(path: str) -> Album needs { std.sys.Fs } fails { Invalid, std.sys.IoError } {
     if path == "" || regular_size(path)? > 1048576 { fail Invalid { why: "expected an album manifest up to 1 MiB" } }
     let raw = std.sys.Fs.read(path)?
-    album_manifest(std.text.from_utf8_slice(raw.view_of()) ?? fail Invalid { why: "expected UTF-8 album manifest" })?
+    album_manifest(std.text.from_utf8_slice(raw) ?? fail Invalid { why: "expected UTF-8 album manifest" })?
 }
 
 fn album_command(path: str, args: Vec<str>, dest: str) -> str needs { std.sys.Fs } fails { Invalid, std.sys.IoError } {
@@ -25,8 +25,9 @@ fn album_command(path: str, args: Vec<str>, dest: str) -> str needs { std.sys.Fs
     for arg in args {
         if arg == "--json" && !json { json = true; continue }
         if arg == "" || arg.starts_with("--") { fail Invalid { why: "expected input path or --json" } }
-        paths.push(arg)
-        formats.push(edit_source(arg)?.format)
+        paths.push(arg.clone())
+        let source = edit_source(arg)?
+        formats.push(source.format.clone())
     }
     let plan = plan_album(album,formats)?
     if dest != "" { write_album(album,mut plan,dest,paths,formats[0])? }

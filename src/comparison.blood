@@ -2,11 +2,13 @@ namespace groove
 
 struct Different {}
 
+@derive(std.Json)
 struct ChannelDifference {
     changed: u64 = 0,
     peak: u64 = 0,
 }
 
+@derive(std.Json)
 struct Comparison {
     equal: bool = true,
     left_samples: u64,
@@ -60,7 +62,7 @@ fn finish_comparison(mut r: Comparison) {
 
 fn comparison_text(r: Comparison) -> str {
     if r.equal { return "Equal · ${r.compared} samples per channel · ${r.channels.len()} channels\n" }
-    let text = std.text.to_bytes("Different · ${r.changed} changed positions · ${r.compared} compared\n")
+    let text = std.bytes.of_str("Different · ${r.changed} changed positions · ${r.compared} compared\n")
     if r.changed != 0 {
         text.push_str("First difference at sample ${r.first}, channel ${r.channel} · ${r.left_value} vs ${r.right_value}\n")
         for i in 0..r.channels.len() {
@@ -68,7 +70,7 @@ fn comparison_text(r: Comparison) -> str {
         }
     }
     if r.unpaired != 0 { text.push_str("Different length · ${r.left_samples} vs ${r.right_samples} samples\n") }
-    std.text.from_utf8_slice(text.view_of()) ?? ""
+    std.text.from_utf8_slice(text) ?? ""
 }
 
 fn compare_files(left: str, right: str) -> Comparison needs { std.sys.Fs } fails { Invalid, std.sys.IoError } {

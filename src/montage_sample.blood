@@ -4,7 +4,8 @@ fn outgoing_local(previous: Cut, cut: Cut, local: u64) -> u64 {
     previous.end-previous.start-cut.join+local
 }
 
-copy struct FadedValue {
+@derive(Copy, std.Json)
+struct FadedValue {
     numerator: u64,
     denominator: u64,
     sign: i64,
@@ -27,7 +28,8 @@ fn faded_value(cut: Cut, local: u64, sample: i64) -> FadedValue {
     }
 }
 
-copy struct WeightedValue {
+@derive(Copy, std.Json)
+struct WeightedValue {
     whole: i64,
     fraction: i64,
     scale: i64,

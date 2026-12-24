@@ -41,7 +41,7 @@ test "a bridge must be surrounded by accepted quiet positions" {
 
 test "candidate takes omit empty leading and trailing windows" {
     let source = Window { start: 10, end: 100 }
-    let gaps = [QuietInterval { start: 10, end: 17 },QuietInterval { start: 23, end: 81 },QuietInterval { start: 90, end: 100 }]
+    let gaps: Vec<QuietInterval> = [QuietInterval { start: 10, end: 17 },QuietInterval { start: 23, end: 81 },QuietInterval { start: 90, end: 100 }]
     let takes = take_windows(source,gaps)
     assert takes.len() == 2 && takes[0].start == 17 && takes[1].end == 90
     assert take_windows(source,[]).len() == 1

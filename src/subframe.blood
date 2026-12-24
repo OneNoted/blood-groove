@@ -1,5 +1,6 @@
 namespace groove
 
+@derive(std.Json)
 struct Coding {
     kind: str,
     width: u64,
@@ -14,6 +15,7 @@ struct Coding {
     length_bits: u64 = 0,
 }
 
+@derive(std.Json)
 struct Subframe {
     values: Vec<i64>,
     coding: Coding,
@@ -39,8 +41,8 @@ fn predict_samples(data: [u8], mut position: u64, count: u64, mut coding: Coding
     if !restore { return [] }
     for error in residual.values {
         let prediction = if linear {
-            lpc_prediction(samples.view_of(),coding.coefficients.view_of(),coding.shift)
-        } else { fixed_prediction(samples.view_of(),order) }
+            lpc_prediction(samples,coding.coefficients,coding.shift)
+        } else { fixed_prediction(samples,order) }
         let value = prediction+error
         if !fits_sample(value,width) { fail Invalid { why: "prediction exceeds sample depth" } }
         samples.push(value)

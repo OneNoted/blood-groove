@@ -9,9 +9,10 @@ fn package_study(layout: str, styles: str, script: str, data: str) -> str fails 
 
 fn asset(path: str) -> str needs { std.sys.Fs } fails { Invalid, std.sys.IoError } {
     let bytes = input_file(path)?
-    std.text.from_utf8_slice(bytes.view_of()) ?? fail Invalid { why: "invalid UTF-8 in listening room asset" }
+    std.text.from_utf8_slice(bytes) ?? fail Invalid { why: "invalid UTF-8 in listening room asset" }
 }
 
+@derive(std.Json)
 struct StudyTemplate {
     layout: str,
     styles: str,
@@ -19,7 +20,7 @@ struct StudyTemplate {
 }
 
 fn review_template(layout: str, styles: str, script: str, panel: str, css: str, controls: str) -> StudyTemplate {
-    let page = StudyTemplate { layout: layout.replace("@REVIEW@",panel), styles: styles, script: script }
+    let page = StudyTemplate { layout: layout.replace("@REVIEW@",panel), styles: styles.clone(), script: script.clone() }
     if panel != "" {
         page.styles = "$styles\n$css"
         page.script = "$script\n$controls"
@@ -39,5 +40,5 @@ fn export_study(path: str, dest: str, args: Vec<str>, mixing: bool) needs { std.
     assets = if data.rehearsal is .Some { with_rehearsal(assets)? } else { rehearsal_template(assets,"","","") }
     assets = if mixing { with_editor(assets)? } else { editor_template(assets,"","","","") }
     let page = package_study(assets.layout,assets.styles,assets.script,std.json.encode(data))?
-    write_output(dest,std.text.to_bytes(page).view_of())?
+    write_output(dest,std.bytes.of_str(page))?
 }

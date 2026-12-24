@@ -1,5 +1,6 @@
 namespace groove
 
+@derive(std.Json)
 struct TunerOptions {
     config: PitchConfig,
     range: Window,
@@ -8,6 +9,7 @@ struct TunerOptions {
     json: bool,
 }
 
+@derive(std.Json)
 struct PitchReport {
     config: PitchConfig,
     channel: str,
@@ -29,7 +31,7 @@ fn tuner_options(args: Vec<str>, rate: u64) -> TunerOptions fails { Invalid } {
 }
 
 fn pitch_text(r: PitchReport) -> str {
-    let text = std.text.to_bytes("${r.frames.len()} windows · ${r.notes.len()} notes · A4 ${r.config.reference} Hz · ${r.config.rate} samples/sec\n")
+    let text = std.bytes.of_str("${r.frames.len()} windows · ${r.notes.len()} notes · A4 ${r.config.reference} Hz · ${r.config.rate} samples/sec\n")
     if r.notes.len() == 0 {
         text.push_str("No sustained notes. Check --range, --size and --minimum or inspect --json for rejected windows.\n")
     } else {
@@ -38,7 +40,7 @@ fn pitch_text(r: PitchReport) -> str {
             text.push_str("${note.start}\t${note.end}\t${note.name}\t${hundredths(note.cents)}\t${hundredths(note.spread)}\t${hundredths(note.clarity*100.0)}%\n")
         }
     }
-    std.text.from_utf8_slice(text.view_of()) ?? ""
+    std.text.from_utf8_slice(text) ?? ""
 }
 
 fn pitch_file(path: str, args: Vec<str>) -> str needs { std.sys.Fs } fails { Invalid, std.sys.IoError } {
@@ -52,12 +54,12 @@ fn pitch_file(path: str, args: Vec<str>) -> str needs { std.sys.Fs } fails { Inv
     while reader.position < reader.window.end {
         let block = next_audio(fd,mut reader)?
         let samples = project(block,source.format.bits,opts.channel)?
-        feed_pitch(mut tracker,samples.view_of())?
+        feed_pitch(mut tracker,samples)?
     }
     let frames = finish_pitch(mut tracker)?
     let r = PitchReport {
         config: opts.config, range: reader.window, channel: opts.channel, minimum: opts.minimum,
-        frames: frames, notes: note_spans(frames.view_of(),opts.minimum),
+        frames: frames, notes: note_spans(frames,opts.minimum),
     }
     if opts.json { "${std.json.encode(r)}\n" } else { pitch_text(r) }
 }

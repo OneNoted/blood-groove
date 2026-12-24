@@ -3,16 +3,16 @@ namespace groove
 test "album metadata contains the planned cue timeline and artist fields" {
     let a = album_manifest(test_record())?
     let w = test_album_w(128)?
-    let plan = plan_album(a,[w,w])?
+    let plan = plan_album(a,[w.clone(),w.clone()])?
     let track = new_track(w,1000)
     track.index.marks = cue_marks(plan.sheet)
     accept_block(mut track,128,55,true)?
     accept_block(mut track,76,69,false)?
     let bytes = album_prefix(a,plan,track)?
-    let meta = metadata(bytes.view_of())?
+    let meta = metadata(bytes)?
     assert meta.info.total == 204 && meta.seek.points.len() == 2
     assert meta.seek.points[1].offset == 55 && meta.comments.fields[0].value == a.title
-    let cues = find_cues(bytes.view_of(),meta)?
+    let cues = find_cues(bytes,meta)?
     assert cues.tracks[1].offset == 128 && cues.tracks[2].offset == 204
     assert meta.blocks[meta.blocks.len()-1].kind == 1
     plan.samples += 1
@@ -31,7 +31,7 @@ test "an edit position counts the samples waiting for a full block" {
 test "album metadata rejects unconsumed seek targets" {
     let w = test_album_w(128)?
     let a = album_manifest(test_record())?
-    let plan = plan_album(a,[w,w])?
+    let plan = plan_album(a,[w.clone(),w.clone()])?
     let t = new_track(w,0)
     t.index.marks = [204]
     accept_block(mut t,204,63,false)?

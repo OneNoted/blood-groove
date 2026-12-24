@@ -34,23 +34,23 @@ fn encode_options(args: Vec<str>, rate: u64) -> EncodeOptions fails { Invalid } 
             if value != "auto" && value != "independent" && value != "left-side" && value != "side-right" && value != "mid-side" {
                 fail Invalid { why: "expected auto, independent, left-side, side-right or mid-side" }
             }
-            opts.stereo = value
+            opts.stereo = value.clone()
         } else if option == "--lpc" && !lpc_seen {
             lpc_seen = true
-            opts.lpc = std.text.parse_u64(value) ?? fail Invalid { why: "expected a maximum LPC order" }
+            opts.lpc = std.text.parse_u64(value.clone()) ?? fail Invalid { why: "expected a maximum LPC order" }
             if opts.lpc > 12 { fail Invalid { why: "maximum LPC order is 12" } }
         } else if option == "--block" && !block_seen {
             block_seen = true
-            opts.block = std.text.parse_u64(value) ?? fail Invalid { why: "expected a block length" }
+            opts.block = std.text.parse_u64(value.clone()) ?? fail Invalid { why: "expected a block length" }
             if opts.block < 16 || opts.block > 65535 { fail Invalid { why: "block length must be 16 to 65535" } }
         } else if option == "--seek" && !seek_seen {
             seek_seen = true
-            opts.interval = std.text.parse_u64(value) ?? fail Invalid { why: "expected a seek interval in samples" }
+            opts.interval = std.text.parse_u64(value.clone()) ?? fail Invalid { why: "expected a seek interval in samples" }
         } else { fail Invalid { why: "unknown or repeated encoding option: $option" } }
         i += 2
     }
     if !opts.predict && (opts.lpc > 0 || opts.partitions > 0) { fail Invalid { why: "direct mode disables prediction and residual partitioning" } }
-    opts
+    opts.clone()
 }
 
 fn arguments(start: u64) -> Vec<str> needs { std.sys.Env } {

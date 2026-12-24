@@ -1,15 +1,16 @@
 namespace groove
 
 fn recovery_text(r: RecoveryReport) -> str {
-    let text = std.text.to_bytes("${r.frames} intact frames · ${r.intact}/${r.total} samples · ${r.rate} Hz\n")
+    let text = std.bytes.of_str("${r.frames} intact frames · ${r.intact}/${r.total} samples · ${r.rate} Hz\n")
     text.push_str("${r.missing} missing samples · ${r.skipped} skipped bytes · ${r.stale_seek} stale seek points\n")
     if r.damage.len() > 0 { text.push_str("First byte\tEnd byte\tFirst sample\tEnd sample\tMissing\tReason\n") }
     for gap in r.damage {
         text.push_str("${gap.start_byte}\t${gap.end_byte}\t${gap.start}\t${gap.end}\t${gap.end-gap.start}\t${gap.reason}\n")
     }
-    std.text.from_utf8_slice(text.view_of()) ?? ""
+    std.text.from_utf8_slice(text) ?? ""
 }
 
+@derive(std.Json)
 struct SalvageOptions {
     maximum: u64 = 0,
     json: bool = false,
@@ -38,7 +39,7 @@ fn recovery_command(path: str, dest: str, args: Vec<str>) -> str needs { std.sys
     let size = regular_size(path)?
     let fd = std.sys.Fs.open(path,std.sys.OpenHow.Read)?
     defer { let _ = try std.sys.Fs.close(move fd) }
-    let meta = metadata(read_prefix(fd,size)?.view_of())?
+    let meta = metadata(read_prefix(fd,size)?)?
     let opts = salvage_options(args,meta.info.rate)?
     let report = if dest == "" {
         let state = recovery_start(meta,size)?

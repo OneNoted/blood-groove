@@ -27,10 +27,10 @@ test "a sparse scan tracks absolute columns while discarding samples between win
     let scope = spectrograph(grid,8000,false)?
     let low = unit_tone(1024,0.0625,0.5)
     let high = unit_tone(1024,0.125,0.25)
-    feed_map(mut scope,low.view_of())?
+    feed_map(mut scope,low)?
     let early = try { finish_map(scope)?; false } catch { Invalid { .. } => true }
     assert early
-    feed_map(mut scope,high.view_of())?
+    feed_map(mut scope,high)?
     let result = finish_map(scope)?
     assert result.columns[0].peaks[0].bin == 16 && result.columns[1].peaks[0].bin == 32
     assert result.columns[1].tone is .None && result.notes.len() == 0

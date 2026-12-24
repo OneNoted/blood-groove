@@ -1,15 +1,18 @@
 namespace groove
 
+@derive(std.Json)
 struct Programme {
     levels: LoudReport,
     peaks: Headroom,
 }
 
+@derive(std.Json)
 struct ProgrammeMeter {
     loud: LoudMeter,
     headroom: HeadroomMeter,
 }
 
+@derive(std.Json)
 struct GainPlan {
     before: Programme,
     target_lufs: f64,
@@ -45,7 +48,7 @@ fn gain_plan(source: Programme, target: f64) -> GainPlan fails { Invalid } {
     let wanted = target-level
     let applied = if wanted > safe { safe } else { wanted }
     GainPlan {
-        before: source, target_lufs: target, requested_db: wanted,
+        before: source.clone(), target_lufs: target, requested_db: wanted,
         applied_db: applied, multiplier: 10.0f64.pow(applied/20.0),
         estimated_lufs: level+applied, limited: applied < wanted,
     }

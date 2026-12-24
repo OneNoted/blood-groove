@@ -1,5 +1,6 @@
 namespace groove
 
+@derive(std.Json)
 struct SyncPlan {
     rate: u64,
     left: u64,
@@ -21,7 +22,7 @@ fn sync_plan(a: Wave, b: Wave, opts: SyncOptions, estimate: Option<LagEstimate>)
     let status = "manual"
     if estimate is .Some(result) {
         shift = result.best.shift
-        status = result.status
+        status = result.status.clone()
     } else if opts.shift is .None { fail Invalid { why: "missing alignment estimate" } }
     let left = if shift < 0 { (-shift).to_u64() } else { 0u64 }
     let right = if shift > 0 { shift.to_u64() } else { 0u64 }
@@ -32,12 +33,12 @@ fn sync_plan(a: Wave, b: Wave, opts: SyncOptions, estimate: Option<LagEstimate>)
         reference: Window { start: left, end: left+count },
         take: Window { start: right, end: right+count },
         shift: shift, milliseconds: shift.to_f64()*1000.0/a.rate.to_f64(), status: status,
-        timing: estimate, window: opts.window, search: opts.search,
+        timing: estimate.clone(), window: opts.window, search: opts.search,
     }
 }
 
 fn sync_text(plan: SyncPlan) -> str {
-    let text = std.text.to_bytes("Delay ${plan.shift} samples · ${hundredths(plan.milliseconds)} ms · ${plan.status}\n")
+    let text = std.bytes.of_str("Delay ${plan.shift} samples · ${hundredths(plan.milliseconds)} ms · ${plan.status}\n")
     if plan.timing is .Some(result) {
         let polarity = if result.best.correlation < 0.0 { "inverted" } else { "same polarity" }
         text.push_str("Window ${plan.window.start} to ${plan.window.end} · search ±${plan.search} · ${hundredths(result.best.correlation.abs()*100.0)}% · $polarity\n")
@@ -49,5 +50,5 @@ fn sync_text(plan: SyncPlan) -> str {
     text.push_str("Left · reference channel ${plan.left} [${plan.reference.start}, ${plan.reference.end})\n")
     text.push_str("Right · take channel ${plan.right} [${plan.take.start}, ${plan.take.end})\n")
     text.push_str("Common audio · ${plan.samples} samples · ${plan.rate} Hz\n")
-    std.text.from_utf8_slice(text.view_of()) ?? ""
+    std.text.from_utf8_slice(text) ?? ""
 }

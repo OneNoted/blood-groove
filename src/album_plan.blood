@@ -1,5 +1,6 @@
 namespace groove
 
+@derive(std.Json)
 struct Segment {
     track: u64,
     input: u64,
@@ -8,6 +9,7 @@ struct Segment {
     output: u64,
 }
 
+@derive(std.Json)
 struct AlbumPlan {
     rate: u64,
     channels: u64,
@@ -29,7 +31,7 @@ fn add_segment(mut plan: AlbumPlan, number: u64, input: u64, range: Window) fail
 }
 
 fn album_markers(item: AlbumTrack, number: u64, offset: u64, end: u64, silence: u64, rate: u64) -> CueTrack fails { Invalid } {
-    let track = CueTrack { number: number, offset: offset, isrc: item.isrc, pre: item.pre }
+    let track = CueTrack { number: number, offset: offset, isrc: item.isrc.clone(), pre: item.pre }
     let pickup = silence+edit_position(item.pickup,rate)?
     if pickup >= end-offset { fail Invalid { why: "pickup covers entire track $number" } }
     if pickup != 0 { track.indices.push(CueIndex { number: 0, offset: 0 }) }
@@ -49,7 +51,7 @@ fn plan_album(album: Album, formats: Vec<Wave>) -> AlbumPlan fails { Invalid } {
     let used: Map<u64,bool> = Map.new()
     let plan = AlbumPlan {
         rate: w.rate, channels: w.channels, bits: w.bits, mask: w.mask, credits: album_credits(album),
-        sheet: CueSheet { catalog: album.catalog, cd: album.cd, lead_in: if album.cd { 88200u64 } else { 0u64 } },
+        sheet: CueSheet { catalog: album.catalog.clone(), cd: album.cd, lead_in: if album.cd { 88200u64 } else { 0u64 } },
     }
     for i in 0..album.tracks.len() {
         let item = album.tracks[i]

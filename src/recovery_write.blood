@@ -25,9 +25,9 @@ fn recover_payload(fd: std.os.Fd, mut session: Assembly, data: [u8], info: Strea
     if row.start < before { fail Invalid { why: "overlap in recovered audio" } }
     if row.start > before { write_gap(fd,mut session,row.start-before)? }
     if session.pending.channels.len() == 0 {
-        let frame = retime(data,row,info,session.track.format,row.start,session.track.table.view_of())?
+        let frame = retime(data,row,info,session.track.format,row.start,session.track.table)?
         accept_block(mut session.track,row.count,frame.len(),true)?
-        std.sys.Fs.write_all(fd,frame.view_of())?
+        std.sys.Fs.write_all(fd,frame)?
     } else {
         let audio = decode_packet(data,info,row)?
         emit_audio(fd,mut session,audio,Window { start: 0, end: row.count },row.start+row.count == info.total)?
@@ -38,8 +38,7 @@ fn finish_recovery(fd: std.os.Fd, mut session: Assembly, total: u64) needs { std
     let samples = written_samples(session)
     if total > samples { write_gap(fd,mut session,total-samples)? }
     if session.pending.channels.len() != 0 {
-        let tail = session.pending
-        session.pending = Audio {}
+        let tail = std.mem.replace(mut session.pending,Audio {})
         emit_audio(fd,mut session,tail,Window { start: 0, end: tail.channels[0].len() },true)?
     }
 }
@@ -51,13 +50,13 @@ fn salvage_file(fd: std.os.Fd, meta: Metadata, size: u64, dest: str, maximum: u6
     let source = native_recording(meta)?
     let saved = save_metadata(fd,source)?
     let session = Assembly { track: new_track(source.format,meta.info.rate*10) }
-    session.track.index.marks = saved.marks
+    session.track.index.marks = saved.marks.clone()
     let output = std.sys.Fs.open(body,std.sys.OpenHow.CreateNew)?
     defer { let _ = try std.sys.Fs.remove(body) }
     defer { let _ = try std.sys.Fs.close(move output) }
     while recover_next(fd,mut state,meta)? is .Some(row) {
         check_loss(state.report,maximum)?
-        recover_payload(output,mut session,state.cursor.bytes.view_of(),meta.info,row)?
+        recover_payload(output,mut session,state.cursor.bytes,meta.info,row)?
     }
     let report = recovery_end(state,meta)?
     check_loss(report,maximum)?

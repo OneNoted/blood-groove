@@ -1,5 +1,6 @@
 namespace groove
 
+@derive(std.Json)
 struct LoudOptions {
     range: Window = Window { start: 0, end: 0 },
     json: bool = false,
@@ -30,7 +31,7 @@ fn loud_options(args: Vec<str>, rate: u64) -> LoudOptions fails { Invalid } {
 
 fn loud_reading(value: Option<f64>, unit: str, missing: str) -> str {
     if value is .Some(v) { return "${hundredths(v)}$unit" }
-    missing
+    missing.clone()
 }
 
 fn loud_text(r: LoudReport) -> str {
@@ -40,7 +41,7 @@ fn loud_text(r: LoudReport) -> str {
     let peak = loud_reading(r.sample_peak_db," dBFS","silent")
     let moment = loud_reading(r.momentary_max," LUFS","unavailable")
     let short = loud_reading(r.short_term_max," LUFS","unavailable")
-    let text = std.text.to_bytes("${r.range.start} to ${r.range.end} · ${r.rate} Hz · ${r.channels} channels\n")
+    let text = std.bytes.of_str("${r.range.start} to ${r.range.end} · ${r.rate} Hz · ${r.channels} channels\n")
     text.push_str("Integrated: $level · gate $threshold · ${integrated.retained}/${integrated.blocks} blocks\n")
     text.push_str("Momentary max: $moment · short-term max: $short\n")
     if r.range_lu is .Some(span) {
@@ -53,7 +54,7 @@ fn loud_text(r: LoudReport) -> str {
         let s = loud_reading(p.short_term,"","-")
         text.push_str("${p.end}\t$m\t$s\n")
     }
-    std.text.from_utf8_slice(text.view_of()) ?? ""
+    std.text.from_utf8_slice(text) ?? ""
 }
 
 fn scan_loudness(fd: std.os.Fd, source: Recording, size: u64, options: LoudOptions) -> LoudReport needs { std.sys.Fs } fails { Invalid, std.sys.IoError } {

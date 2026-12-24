@@ -2,7 +2,7 @@ namespace groove
 
 fn test_montage() -> Montage {
     Montage {
-        title: "Back to front", version: 1, rate: 44100, samples: 200, region: Window { start: 17, end: 100 },
+        title: "Back to front", version: 1, rate: 44100, samples: 200, r#region: Window { start: 17, end: 100 },
         cuts: [Cut { start: 17, end: 30 },Cut { start: 41, end: 50, reverse: true, join: 2 }],
     }
 }
@@ -27,7 +27,7 @@ test "rate, duration, region and version are checked separately from audio preci
         if i == 0 { changed.version = 2 }
         if i == 1 { changed.samples = 199 }
         if i == 2 { changed.rate = 48000 }
-        if i == 3 { changed.region.end = 201 }
+        if i == 3 { changed.r#region.end = 201 }
         if i == 4 { changed.cuts = [] }
         let bad = try { montage_plan(changed,w)?; false } catch { Invalid { .. } => true }
         assert bad
@@ -46,7 +46,7 @@ test "full source edits reject unbounded intermediate allocations" {
     let m = test_montage()
     m.samples = 4000000
     m.rate = 48000
-    m.region = Window { start: 0, end: 4000000 }
+    m.r#region = Window { start: 0, end: 4000000 }
     let bad = try { montage_plan(m,source)?; false } catch { Invalid { .. } => true }
     assert bad
 }

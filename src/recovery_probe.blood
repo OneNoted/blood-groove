@@ -1,5 +1,6 @@
 namespace groove
 
+@derive(std.Json)
 struct Probe {
     packet: Option<Packet> = .None,
     decoded: Audio = Audio {},
@@ -20,13 +21,13 @@ fn plausible_timing(h: FrameHeader, info: StreamInfo) -> bool {
 }
 
 fn damaged_extent(data: [u8], at: u64, end: u64, info: StreamInfo, eof: bool, why: str) -> Probe {
-    if end == data.len() && eof { return Probe { next: end, reason: why } }
+    if end == data.len() && eof { return Probe { next: end, reason: why.clone() } }
     if data.len()-end < 16 && !eof { return retry_candidate(at) }
     if end+6 <= data.len() {
         let confirmed = try { plausible_timing(frame_header(data,end,info)?,info) } catch { Invalid { .. } => false }
-        if confirmed { return Probe { next: end, reason: why } }
+        if confirmed { return Probe { next: end, reason: why.clone() } }
     }
-    Probe { next: at+1, reason: why }
+    Probe { next: at+1, reason: why.clone() }
 }
 
 fn probe_frame(data: [u8], at: u64, info: StreamInfo, table: [u64], eof: bool) -> Probe {

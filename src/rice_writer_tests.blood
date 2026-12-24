@@ -22,41 +22,41 @@ test "fast partition choice agrees with exhaustive search" {
         v.push((1u64 << i)-1)
         v.push(0)
         for width in 4..6 {
-            let plan = rice_plan(v.view_of(),width)
-            assert plan.cost == brute_cost(v.view_of(),width)
+            let plan = rice_plan(v,width)
+            assert plan.cost == brute_cost(v,width)
         }
     }
 }
 
 test "raw zero-width escape and near-full-scale Rice2" {
     let zeros: Vec<u64> = [0,0,0,0,0,0,0,0,0,0]
-    let zero = rice_plan(zeros.view_of(),4)
+    let zero = rice_plan(zeros,4)
     assert zero.escape && zero.value == 0 && zero.cost == 9
     let errors: Vec<i64> = [2147483647,-2147483647,0,8,-17]
     let v: Vec<u64> = []
     for value in errors { v.push(fold(value)) }
-    let plan = rice_plan(v.view_of(),5)
+    let plan = rice_plan(v,5)
     assert !plan.escape && plan.value > 14
     let sink = BitWriter {}
     put_bits(mut sink,1,2)
     put_bits(mut sink,0,4)
-    write_partition(mut sink,v.view_of(),5,plan)
+    write_partition(mut sink,v,5,plan)
     assert sink.bytes.len()*8+sink.used == plan.cost+6
     flush_bits(mut sink)
     let pos = 0u64
-    let decoded = residuals(sink.bytes.view_of(),mut pos,v.len(),0)?
+    let decoded = residuals(sink.bytes,mut pos,v.len(),0)?
     for i in 0..v.len() { assert decoded.values[i] == errors[i] }
 }
 
 test "short irregular full-range signals can be cheaper as raw residuals" {
     let v: Vec<u64> = [32766,32767,32766,32767,32766,32767,32766,32767]
-    let plan = rice_plan(v.view_of(),4)
+    let plan = rice_plan(v,4)
     assert plan.escape && plan.value == 15
     let sink = BitWriter {}
     put_bits(mut sink,0,6)
-    write_partition(mut sink,v.view_of(),4,plan)
+    write_partition(mut sink,v,4,plan)
     flush_bits(mut sink)
     let pos = 0u64
-    let decoded = residuals(sink.bytes.view_of(),mut pos,v.len(),0)?
+    let decoded = residuals(sink.bytes,mut pos,v.len(),0)?
     assert decoded.values[0] == 16383i64 && decoded.values[1] == -16384i64
 }

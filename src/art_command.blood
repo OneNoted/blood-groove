@@ -11,8 +11,8 @@ fn art_command(command: str, path: str, args: Vec<str>) -> str needs { std.sys.F
     let source = std.sys.Fs.open(path,std.sys.OpenHow.Read)?
     defer { let _ = try std.sys.Fs.close(move source) }
     let prefix = read_prefix(source,size)?
-    let meta = metadata(prefix.view_of())?
-    let items = pictures(prefix.view_of(),meta)?
+    let meta = metadata(prefix)?
+    let items = pictures(prefix,meta)?
     if command == "pictures" {
         if args.len() == 0 { return picture_text(items) }
         if args.len() == 1 && args[0] == "--json" { return "${std.json.encode(items)}\n" }
@@ -29,11 +29,11 @@ fn art_command(command: str, path: str, args: Vec<str>) -> str needs { std.sys.F
     let dest = args[0]
     let _ = stage_path(dest)?
     let tail: Vec<str> = []
-    for i in 1..args.len() { tail.push(args[i]) }
+    for i in 1..args.len() { tail.push(args[i].clone()) }
     let opts = art_options(tail)?
     let image: Vec<u8> = if opts.action == "--drop" { [] } else { artwork_file(opts.image)? }
-    let edits = edit_art(items,opts,image.view_of())?
-    let updated = changed_prefix(prefix.view_of(),meta,edits)?
-    publish_metadata(source,size,meta,updated.view_of(),dest)?
+    let edits = edit_art(items,opts,image)?
+    let updated = changed_prefix(prefix,meta,edits)?
+    publish_metadata(source,size,meta,updated,dest)?
     ""
 }

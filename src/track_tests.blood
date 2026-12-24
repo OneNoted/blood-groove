@@ -2,18 +2,18 @@ namespace groove
 
 test "retime a fixed packet as a variable packet past one million samples" {
     let v = test_track(false)
-    let meta = metadata(v.view_of())?
-    let row = packets(v.view_of(),meta)?[0]
+    let meta = metadata(v)?
+    let row = packets(v,meta)?[0]
     let w = stream_format(44100,2,16,0,0)?
     let table = crc_table()
-    let moved = retime(v.view_of(),row,meta.info,w,1000000,table.view_of())?
-    let before = frame_header(v.view_of(),row.offset,meta.info)?
-    let after = frame_header(moved.view_of(),0,meta.info)?
+    let moved = retime(v,row,meta.info,w,1000000,table)?
+    let before = frame_header(v,row.offset,meta.info)?
+    let after = frame_header(moved,0,meta.info)?
     assert after.number == 1000000 && after.variable && after.count == row.count
     assert std.bytes.eq(v[before.payload..row.offset+row.length-2],moved[after.payload..moved.len()-2])
-    assert crc16(moved.view_of(),table.view_of()) == 0
+    assert crc16(moved,table) == 0
     let wrong = stream_format(48000,2,16,0,0)?
-    let bad = try { retime(v.view_of(),row,meta.info,wrong,1,table.view_of())?; false } catch { Invalid { .. } => true }
+    let bad = try { retime(v,row,meta.info,wrong,1,table)?; false } catch { Invalid { .. } => true }
     assert bad
 }
 
@@ -35,7 +35,7 @@ test "one sample final block and variable metadata bounds" {
     let track = new_track(w,0)
     accept_block(mut track,1,14,false)?
     let prefix = track_prefix(track,Comments {})?
-    let info = metadata(prefix.view_of())?.info
+    let info = metadata(prefix)?.info
     assert info.min_block >= 16 && info.min_block < info.max_block && info.total == 1
 }
 
@@ -43,13 +43,13 @@ test "retimed payload includes mid-side coding with wasted bits" {
     let w = stream_format(48000,2,16,0,0)?
     let sine = test_sine(64,0.31)
     let pcm = test_stereo_source(sine,sine,16)?
-    let source = encode_wave(pcm.view_of(),EncodeOptions { stereo: "mid-side", lpc: 2 })?
-    let meta = metadata(source.view_of())?
-    let row = packets(source.view_of(),meta)?[0]
+    let source = encode_wave(pcm,EncodeOptions { stereo: "mid-side", lpc: 2 })?
+    let meta = metadata(source)?
+    let row = packets(source,meta)?[0]
     let track = new_track(w,1)
-    let raw = retime(source.view_of(),row,meta.info,w,0,track.table.view_of())?
+    let raw = retime(source,row,meta.info,w,0,track.table)?
     accept_block(mut track,row.count,raw.len(),true)?
     let merged = track_prefix(track,Comments {})?
-    merged.push_bytes(raw.view_of())
-    assert std.bytes.eq(decode_wave(merged.view_of(),0,0)?.view_of(),pcm.view_of())
+    merged.push_bytes(raw)
+    assert std.bytes.eq(decode_wave(merged,0,0)?,pcm)
 }

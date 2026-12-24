@@ -41,7 +41,8 @@ test "an absent level or a ceiling below the rounding budget cannot be fitted" {
 test "normalization needs an explicit target and accepts hundredths" {
     let opts = gain_options(["--json","--ceiling","-2.25","--target","-16.5"])?
     assert opts.target == -16.5 && opts.ceiling == -2.25 && opts.json
-    for args in [[],["--ceiling","-1"],["--target","-70"],["--target","-18","--target","-19"]] {
+    let cases: Vec<Vec<str>> = [[],["--ceiling","-1"],["--target","-70"],["--target","-18","--target","-19"]]
+    for args in cases {
         let bad = try { gain_options(args)?; false } catch { Invalid { .. } => true }
         assert bad
     }

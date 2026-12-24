@@ -1,5 +1,6 @@
 namespace groove
 
+@derive(std.Json)
 struct Study {
     options: StudyOptions,
     format: str,
@@ -17,12 +18,12 @@ struct Study {
 
 fn choose_audio(input: Audio, pair: Vec<u64>) -> Audio {
     let result = Audio {}
-    for c in pair { result.channels.push(input.channels[c]) }
+    for c in pair { result.channels.push(input.channels[c].clone()) }
     result
 }
 
 fn preview_samples(input: Audio, depth: u64) -> Audio {
-    if depth == 16 { return input }
+    if depth == 16 { return input.clone() }
     let result = Audio {}
     for plane in input.channels {
         let scaled: Vec<i64> = []
@@ -35,7 +36,8 @@ fn preview_samples(input: Audio, depth: u64) -> Audio {
     result
 }
 
-fn build_study(path: str, args: Vec<str>, mixing: bool) -> Study needs { std.sys.Fs } fails { Invalid, std.sys.IoError } {
+fn build_study(path: str, given: Vec<str>, mixing: bool) -> Study needs { std.sys.Fs } fails { Invalid, std.sys.IoError } {
+    let args = given.clone()
     let size = regular_size(path)?
     let fd = std.sys.Fs.open(path,std.sys.OpenHow.Read)?
     defer { let _ = try std.sys.Fs.close(move fd) }
@@ -45,12 +47,12 @@ fn build_study(path: str, args: Vec<str>, mixing: bool) -> Study needs { std.sys
     if mixing {
         let request = editor_request(args)?
         if request.path != "" { initial = .Some(read_montage(request.path)?) }
-        args = request.options
+        args = request.options.clone()
     }
     let options = editor_options(source,args,initial)?
     if mixing {
         let module = input_file("build/timeline.wasm")?
-        editor = .Some(editor_project(source.format,options,initial,editor_code(module.view_of())?)?)
+        editor = .Some(editor_project(source.format,options,initial,editor_code(module)?)?)
     }
     let rehearsal = start_rehearsal(options,source.format.rate)?
     tune_rehearsal_map(mut options,rehearsal)
@@ -88,6 +90,6 @@ fn build_study(path: str, args: Vec<str>, mixing: bool) -> Study needs { std.sys
         image: image, chapters: chapters,
         rehearsal: finish_rehearsal(rehearsal)?, editor: editor, review: end_review(review,source)?,
         spectrum: spectrum, options: public_study_options(options), format: codec, levels: measurement(state)?, marks: finish_marks(mut scan)?,
-        packets: frames, preview: std.enc.base64_encode(pcm.view_of()),
+        packets: frames, preview: std.enc.base64_str(pcm, .Standard),
     }
 }

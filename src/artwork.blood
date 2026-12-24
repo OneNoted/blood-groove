@@ -2,13 +2,13 @@ namespace groove
 
 fn artwork_header(data: [u8]) -> Picture fails { Invalid } {
     let png: Vec<u8> = [137,80,78,71,13,10,26,10]
-    if data.len() >= 8 && std.bytes.eq(data[0..8],png.view_of()) { return png_header(data)? }
+    if data.len() >= 8 && std.bytes.eq(data[0..8],png) { return png_header(data)? }
     if data.len() >= 4 && be16(data,0) == 65496 { return jpeg_header(data)? }
     fail Invalid { why: "expected a PNG or JPEG picture" }
 }
 
 fn png_channels(color: u64, bits: u64) -> u64 fails { Invalid } {
-    if bits > 16 || bits == 0 || !bits.is_power_of_two() { fail Invalid { why: "invalid PNG bit depth" } }
+    if bits > 16 || bits == 0 || (bits.popcount() != 1) { fail Invalid { why: "invalid PNG bit depth" } }
     if color == 0 || (color == 3 && bits <= 8) { return 1 }
     if bits >= 8 {
         if color == 2 { return 3 }

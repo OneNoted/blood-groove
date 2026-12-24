@@ -4,16 +4,16 @@ test "cue command round trips a JSON sheet into the native block and removes it"
     let source = test_header()
     let w = test_disc()?
     let sheet = cue_layout(std.json.encode(test_sheet()),w,true)?
-    let old = metadata(source.view_of())?
+    let old = metadata(source)?
     let edits = cue_revision(old,.Some(sheet),"keep")?
-    let raw = changed_prefix(source.view_of(),old,edits)?
-    let after = metadata(raw.view_of())?
-    let restored = find_cues(raw.view_of(),after)?
+    let raw = changed_prefix(source,old,edits)?
+    let after = metadata(raw)?
+    let restored = find_cues(raw,after)?
     assert restored.tracks[0].isrc == "SEABC2401234"
     let drop = cue_revision(after,.None,"keep")?
-    let final = changed_prefix(raw.view_of(),after,drop)?
-    assert std.bytes.eq(source.view_of(),final.view_of())
-    let missing = try { find_cues(source.view_of(),old)?; false } catch { Invalid { .. } => true }
+    let final = changed_prefix(raw,after,drop)?
+    assert std.bytes.eq(source,final)
+    let missing = try { find_cues(source,old)?; false } catch { Invalid { .. } => true }
     assert missing
 }
 
@@ -23,7 +23,8 @@ test "cue output options are exclusive and gap assignments remain visible" {
     assert cue_output(s,w,["--text"])?.contains("00:00:12")
     assert cue_output(s,w,["--gaps","previous"])?.contains("1\t0\t0\t7056")
     assert cue_output(s,w,["--json"])?.contains("lead_in")
-    for args in [["--json","--text"],["--gaps","sweep"],["--gaps"]] {
+    let cases: Vec<Vec<str>> = [["--json","--text"],["--gaps","sweep"],["--gaps"]]
+    for args in cases {
         let bad = try { cue_output(s,w,args)?; false } catch { Invalid { .. } => true }
         assert bad
     }

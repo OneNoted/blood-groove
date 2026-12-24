@@ -1,5 +1,6 @@
 namespace groove
 
+@derive(std.Json)
 struct AudioReader {
     source: Recording,
     window: Window,
@@ -14,7 +15,7 @@ fn audio_reader(source: Recording, size: u64, requested: Window) -> AudioReader 
     if source.native is .Some(meta) {
         scan = begin_cursor(meta,seek_origin(meta,window.start,size)?,size)
     }
-    AudioReader { source: source, window: window, position: window.start, scan: scan }
+    AudioReader { source: source.clone(), window: window, position: window.start, scan: scan }
 }
 
 fn next_audio(fd: std.os.Fd, mut reader: AudioReader) -> Audio needs { std.sys.Fs } fails { Invalid, std.sys.IoError } {
@@ -24,7 +25,7 @@ fn next_audio(fd: std.os.Fd, mut reader: AudioReader) -> Audio needs { std.sys.F
             let row = next_packet(fd,mut reader.scan,meta.info)?
             let local = local_window(row,reader.window)
             if local.start == local.end { continue }
-            let audio = decode_packet(reader.scan.bytes.view_of(),meta.info,row)?
+            let audio = decode_packet(reader.scan.bytes,meta.info,row)?
             reader.position += local.end-local.start
             if reader.position == meta.info.total && reader.scan.base+reader.scan.consumed != reader.scan.size {
                 fail Invalid { why: "trailing audio after declared length" }

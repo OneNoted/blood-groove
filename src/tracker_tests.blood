@@ -9,8 +9,8 @@ fn test_pitch_sequence(samples: [f64], split: u64) -> Vec<PitchFrame> fails { In
 
 test "pitch timing is absolute and independent of packet splits" {
     let values = unit_tone(800,440.0/8000.0,0.5)
-    let frames = test_pitch_sequence(values.view_of(),316)?
-    let continuous = test_pitch_sequence(values.view_of(),800)?
+    let frames = test_pitch_sequence(values,316)?
+    let continuous = test_pitch_sequence(values,800)?
     assert frames.len() == 4 && frames.len() == continuous.len()
     assert frames[0].center == 356 && frames[1].center == 484
     assert frames[3].center == 644 && frames[3].end == 900
@@ -24,7 +24,7 @@ test "pitch timing is absolute and independent of packet splits" {
 
 test "short excerpts yield one centered estimate and extremely short ones fail" {
     let samples = unit_tone(215,220.0/8000.0,0.3)
-    let points = test_pitch_sequence(samples.view_of(),0)?
+    let points = test_pitch_sequence(samples,0)?
     assert points.len() == 1 && points[0].center == 207
     assert (points[0].hz-220.0).abs() < 0.2
     let bad = try { test_pitch_sequence(samples[0..20],0)?; false } catch { Invalid { .. } => true }
@@ -34,10 +34,10 @@ test "short excerpts yield one centered estimate and extremely short ones fail" 
 test "register limits exclude a high note without selecting a lower octave" {
     let values = unit_tone(512,880.0/8000.0,0.5)
     let tracker = pitch_tracker(PitchConfig { rate: 8000, size: 512, hop: 128, high: 550 },0)?
-    feed_pitch(mut tracker,values.view_of())?
+    feed_pitch(mut tracker,values)?
     let result = finish_pitch(mut tracker)?
     assert result.len() == 1 && result[0].hz == 0.0 && result[0].reason == "range"
-    let silent = test_pitch_sequence(zeros(512).view_of(),255)?
+    let silent = test_pitch_sequence(zeros(512),255)?
     assert silent[0].reason == "quiet" && silent[0].note is .None
 }
 

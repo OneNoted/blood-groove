@@ -9,10 +9,10 @@ fn montage_credit(source: Comments, edit: Montage) -> Comments {
 fn recovered_montage(tags: Comments, mix: Wave) -> Montage fails { Invalid } {
     let instructions: Option<str> = .None
     for field in tags.fields {
-        if field.name.to_ascii_lowercase() != "groove_montage" { continue }
+        if std.text.ascii_lower_str(field.name) != "groove_montage" { continue }
         if instructions is .Some { fail Invalid { why: "ambiguous montage instructions" } }
         if field.value.len() > 1048576 { fail Invalid { why: "montage instructions exceed 1 MiB" } }
-        instructions = .Some(field.value)
+        instructions = .Some(field.value.clone())
     }
     let text = instructions ?? fail Invalid { why: "missing GROOVE_MONTAGE field" }
     let edit = parse_montage(text)?

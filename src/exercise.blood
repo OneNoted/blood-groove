@@ -1,5 +1,6 @@
 namespace groove
 
+@derive(std.Json)
 struct PracticeNote {
     line: u64,
     name: str,
@@ -10,6 +11,7 @@ struct PracticeNote {
     vibrato: u64,
 }
 
+@derive(std.Json)
 struct Exercise {
     bpm: u64,
     reference: u64,
@@ -26,7 +28,7 @@ fn exercise(lesson: Lesson, rate: u64, start: u64) -> Exercise {
     }
     for event in lesson.events {
         chart.notes.push(PracticeNote {
-            line: event.line, name: event.name,
+            line: event.line, name: event.name.clone(),
             start: start+lesson_sample(lesson,rate,event.start),
             end: start+lesson_sample(lesson,rate,event.end),
             hz: event_frequency(lesson,event), cents: event.cents, vibrato: event.vibrato,
@@ -36,12 +38,12 @@ fn exercise(lesson: Lesson, rate: u64, start: u64) -> Exercise {
 }
 
 fn chart_text(chart: Exercise) -> str {
-    let text = std.text.to_bytes("${chart.bpm} BPM · A4 ${chart.reference} Hz · ${chart.end-chart.start} samples at ${chart.rate} Hz\n")
+    let text = std.bytes.of_str("${chart.bpm} BPM · A4 ${chart.reference} Hz · ${chart.end-chart.start} samples at ${chart.rate} Hz\n")
     text.push_str("Line\tNote\tStart\tEnd\tGuide Hz\tOffset ¢\tVibrato ¢\n")
     for n in chart.notes {
         text.push_str("${n.line}\t${n.name}\t${n.start}\t${n.end}\t${hundredths(n.hz)}\t${n.cents}\t${n.vibrato}\n")
     }
-    std.text.from_utf8_slice(text.view_of()) ?? ""
+    std.text.from_utf8_slice(text) ?? ""
 }
 
 fn lesson_file(path: str) -> Lesson needs { std.sys.Fs } fails { Invalid, std.sys.IoError } {
@@ -49,7 +51,7 @@ fn lesson_file(path: str) -> Lesson needs { std.sys.Fs } fails { Invalid, std.sy
     let size = regular_size(path)?
     if size > 65536 { fail Invalid { why: "practice score exceeds 64 KiB" } }
     let data = std.sys.Fs.read(path)?
-    let text = std.text.from_utf8_slice(data.view_of()) ?? fail Invalid { why: "expected a UTF-8 practice score" }
+    let text = std.text.from_utf8_slice(data) ?? fail Invalid { why: "expected a UTF-8 practice score" }
     read_lesson(text)?
 }
 
@@ -62,7 +64,7 @@ fn practice_command(command: str, path: str, args: Vec<str>) needs { std.sys.Fs,
         let voice = if args.len() == 3 { args[2] } else { "reed" }
         let _ = stage_path(args[0])?
         let data = voiced_duet(score,voice)?
-        write_output(args[0],data.view_of())?
+        write_output(args[0],data)?
         return
     }
     let chart = exercise(score,16000,0)

@@ -6,7 +6,9 @@ fn check_sync(status: str) fails { Invalid } {
     }
 }
 
-fn write_lanes(a: std.os.Fd, b: std.os.Fd, left: ChannelLane, right: Option<ChannelLane>, dest: str) needs { std.sys.Fs } fails { Invalid, std.sys.IoError } {
+fn write_lanes(a: std.os.Fd, b: std.os.Fd, first: ChannelLane, second: Option<ChannelLane>, dest: str) needs { std.sys.Fs } fails { Invalid, std.sys.IoError } {
+    let left = first.clone()
+    let right = second.clone()
     let w = lane_format(left,right)?
     let track = new_track(w,w.rate*10)
     let stage = stage_path(dest)?
@@ -19,13 +21,14 @@ fn write_lanes(a: std.os.Fd, b: std.os.Fd, left: ChannelLane, right: Option<Chan
         let count = wave_step(start,w.total)-start
         let audio = Audio {}
         audio.channels.push(take_lane(a,mut left,count,w.bits)?)
-        if right is .Some(lane) {
+        if std.mem.take(mut right) is .Some(running) {
+            let lane = running.clone()
             audio.channels.push(take_lane(b,mut lane,count,w.bits)?)
             right = .Some(lane)
         }
-        let frame = encode_frame(w,audio,start,true,track.table.view_of(),EncodeOptions {})?
+        let frame = encode_frame(w,audio,start,true,track.table,EncodeOptions {})?
         accept_block(mut track,count,frame.len(),false)?
-        std.sys.Fs.write_all(output,frame.view_of())?
+        std.sys.Fs.write_all(output,frame)?
     }
     let tags = Comments { vendor: "Groove" }
     commit_track(stage,dest,body,track,track_prefix(track,tags)?)?

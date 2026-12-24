@@ -1,5 +1,6 @@
 namespace groove
 
+@derive(std.Json)
 struct LinearModel {
     shift: u64 = 0,
     precision: u64 = 0,
@@ -23,7 +24,7 @@ fn quantize(weights: [f64], width: u64) -> LinearModel {
             used = used|coefficient
         }
         if coefficients.len() == weights.len() {
-            let common = used.trailing_zeros().to_u64()
+            let common = used.to_u64().trailing_zeros()
             let remove = if common < shift { common } else { shift }
             let precision = 1u64
             for i in 0..coefficients.len() {

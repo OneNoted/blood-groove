@@ -13,7 +13,8 @@ test "map source numbers refer to the original pair after reordering" {
 
 test "map flags must identify a monitored channel and sane resolution" {
     let source = wave_recording(stream_format(44100,4,16,0,10000)?)?
-    for args in [["--size","256"],["--tune"],["--map","2"],["--map","side","--columns","1"],["--map","1","--size","4095"],["--map","mid","--tune","--columns","2"]] {
+    let cases: Vec<Vec<str>> = [["--size","256"],["--tune"],["--map","2"],["--map","side","--columns","1"],["--map","1","--size","4095"],["--map","mid","--tune","--columns","2"]]
+    for args in cases {
         let bad = try { study_options(args,source)?; false } catch { Invalid { .. } => true }
         assert bad
     }

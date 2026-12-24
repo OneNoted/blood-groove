@@ -1,5 +1,6 @@
 namespace groove
 
+@derive(std.Json)
 struct FramePlan {
     assignment: u64,
     planes: Vec<PlanePlan> = [],
@@ -7,7 +8,7 @@ struct FramePlan {
 }
 
 fn pair_plan(assignment: u64, first: PlanePlan, second: PlanePlan) -> FramePlan {
-    FramePlan { assignment: assignment, planes: [first,second], cost: first.cost+second.cost }
+    FramePlan { assignment: assignment, planes: [first.clone(),second.clone()], cost: first.cost+second.cost }
 }
 
 fn plan_channels(w: Wave, audio: Audio, options: EncodeOptions) -> FramePlan fails { Invalid } {
@@ -21,7 +22,7 @@ fn plan_channels(w: Wave, audio: Audio, options: EncodeOptions) -> FramePlan fai
         if channel.len() != count { fail Invalid { why: "inconsistent plane lengths" } }
         if independent {
             let plan = plan_plane(channel,w.bits,options)?
-            best.planes.push(plan)
+            best.planes.push(plan.clone())
             best.cost += plan.cost
         }
     }

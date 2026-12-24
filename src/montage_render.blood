@@ -3,11 +3,11 @@ namespace groove
 fn montage_tags(tags: Comments, title: str) -> Comments {
     let next = Comments { vendor: "Groove" }
     for field in tags.fields {
-        let key = field.name.to_ascii_lowercase()
+        let key = std.text.ascii_lower_str(field.name)
         if key == "title" || key == "tracknumber" || key == "tracktotal" || key == "totaltracks" || key == "isrc" { continue }
-        next.fields.push(field)
+        next.fields.push(field.clone())
     }
-    next.fields.push(TagField { name: "TITLE", value: title })
+    next.fields.push(TagField { name: "TITLE", value: title.clone() })
     next
 }
 
@@ -19,14 +19,14 @@ fn render_montage(fd: std.os.Fd, source: Recording, size: u64, plan: MontagePlan
     defer { let _ = try std.sys.Fs.remove(body) }
     defer { let _ = try std.sys.Fs.close(move output) }
     let track = new_track(source.format,source.format.rate*10)
-    track.index.marks = plan.offsets
+    track.index.marks = plan.offsets.clone()
     while track.info.total < plan.total {
         let start = track.info.total
         let end = wave_step(start,plan.total)
         let block = montage_audio(plan,cache,start,end)?
-        let frame = encode_frame(source.format,block,start,true,track.table.view_of(),EncodeOptions {})?
+        let frame = encode_frame(source.format,block,start,true,track.table,EncodeOptions {})?
         accept_block(mut track,end-start,frame.len(),false)?
-        std.sys.Fs.write_all(output,frame.view_of())?
+        std.sys.Fs.write_all(output,frame)?
     }
     let tags = montage_credit(recording_tags(source),plan.edit)
     commit_track(stage,dest,body,track,track_prefix(track,tags)?)?

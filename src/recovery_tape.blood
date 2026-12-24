@@ -1,5 +1,6 @@
 namespace groove
 
+@derive(std.Json)
 struct RecoveryTape {
     meta: Metadata,
     scan: Recovery,
@@ -9,7 +10,8 @@ struct RecoveryTape {
     eof: bool = false,
 }
 
-copy struct TapeSegment {
+@derive(Copy, std.Json)
+struct TapeSegment {
     valid: bool,
     local: u64 = 0,
     stop: u64,
@@ -23,7 +25,7 @@ fn tagged_windows(tags: Comments, total: u64, key: str) -> Vec<Window> fails { I
     let ends: Map<u64,u64> = Map.new()
     let starts: Vec<u64> = []
     for field in tags.fields {
-        if field.name.to_ascii_lowercase() != key { continue }
+        if std.text.ascii_lower_str(field.name) != key { continue }
         let spans = std.json.decode<Vec<Window>>(field.value) ?? fail Invalid { why: "invalid $key replacement list" }
         for r in spans {
             if r.end <= r.start || r.end > total { fail Invalid { why: "replacement outside declared duration" } }
@@ -47,7 +49,7 @@ fn tagged_windows(tags: Comments, total: u64, key: str) -> Vec<Window> fails { I
 
 fn open_tape(meta: Metadata, size: u64) -> RecoveryTape fails { Invalid } {
     let masks = replaced_windows(meta.comments,meta.info.total)?
-    RecoveryTape { meta: meta, masks: masks, scan: recovery_start(meta,size)? }
+    RecoveryTape { meta: meta.clone(), masks: masks, scan: recovery_start(meta,size)? }
 }
 
 fn tape_segment(mut tape: RecoveryTape, at: u64) -> TapeSegment fails { Invalid } {

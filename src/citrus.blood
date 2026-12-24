@@ -1,5 +1,6 @@
 namespace groove
 
+@derive(std.Json)
 struct Hit {
     stem: str,
     sound: str,
@@ -15,7 +16,7 @@ fn demo_length(bars: u64) -> u64 {
 }
 
 fn play(mut list: Vec<Hit>, stem: str, sound: str, tick: u64, ticks: u64, note: u64, gain: f64, pan: f64) {
-    list.push(Hit { stem: stem, sound: sound, start: tick*125, length: ticks*125, note: note, gain: gain, pan: pan })
+    list.push(Hit { stem: stem.clone(), sound: sound.clone(), start: tick*125, length: ticks*125, note: note, gain: gain, pan: pan })
 }
 
 fn keyboard(mut list: Vec<Hit>, tick: u64, chord: Vec<u64>, duration: u64, volume: f64) {

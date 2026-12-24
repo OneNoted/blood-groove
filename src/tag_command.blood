@@ -1,10 +1,12 @@
 namespace groove
 
+@derive(std.Json)
 struct TagStep {
     key: str,
     value: str,
 }
 
+@derive(std.Json)
 struct TagSteps {
     actions: Vec<TagStep> = [],
     padding: str = "auto",
@@ -19,33 +21,33 @@ fn tag_steps(args: Vec<str>) -> TagSteps fails { Invalid } {
         let key = args[i]
         i += 1
         if key == "--json" && !opts.json { opts.json = true; continue }
-        if key == "--clear" { opts.actions.push(TagStep { key: key, value: "" }); continue }
+        if key == "--clear" { opts.actions.push(TagStep { key: key.clone(), value: "" }); continue }
         if i >= args.len() { fail Invalid { why: "missing value for $key" } }
         let value = args[i]
         i += 1
         if key == "--pad" && !padding {
             if value != "keep" && value != "auto" { let _ = time_field(value,16777215)? }
-            opts.padding = value
+            opts.padding = value.clone()
             padding = true
         } else if key == "--load" || key == "--set" || key == "--add" || key == "--drop" {
-            opts.actions.push(TagStep { key: key, value: value })
+            opts.actions.push(TagStep { key: key.clone(), value: value.clone() })
         } else { fail Invalid { why: "unknown or repeated tag option: $key" } }
     }
     if !padding && opts.actions.len() == 0 { fail Invalid { why: "specify a tag edit or --pad" } }
-    opts
+    opts.clone()
 }
 
 fn tag_edits(meta: Metadata, opts: TagSteps) -> MetadataEdits needs { std.sys.Fs } fails { Invalid, std.sys.IoError } {
-    let edits = MetadataEdits { padding: opts.padding }
+    let edits = MetadataEdits { padding: opts.padding.clone() }
     if opts.actions.len() == 0 { return edits }
-    let tags = meta.comments
+    let tags = meta.comments.clone()
     let present = false
     for block in meta.blocks { if block.kind == 4 { present = true } }
     if !present { tags.vendor = "Groove" }
     for step in opts.actions {
         if step.key == "--load" {
             let bytes = input_file(step.value)?
-            let text = std.text.from_utf8_slice(bytes.view_of()) ?? fail Invalid { why: "tag file must be UTF-8" }
+            let text = std.text.from_utf8_slice(bytes) ?? fail Invalid { why: "tag file must be UTF-8" }
             reload_tags(mut tags,text)?
         } else { tag_operation(mut tags,step.key,step.value)? }
     }
@@ -60,7 +62,7 @@ fn tag_command(command: str, path: str, dest: str, args: Vec<str>) -> str needs 
     let source = std.sys.Fs.open(path,std.sys.OpenHow.Read)?
     defer { let _ = try std.sys.Fs.close(move source) }
     let prefix = read_prefix(source,size)?
-    let meta = metadata(prefix.view_of())?
+    let meta = metadata(prefix)?
     if command == "tags" {
         if args.len() == 0 { return tag_text(meta.comments) }
         if args.len() == 1 && args[0] == "--json" { return "${std.json.encode(meta.comments.fields)}\n" }
@@ -68,9 +70,9 @@ fn tag_command(command: str, path: str, dest: str, args: Vec<str>) -> str needs 
     }
     let opts = tag_steps(args)?
     let edits = tag_edits(meta,opts)?
-    let updated = changed_prefix(prefix.view_of(),meta,edits)?
-    let plan = tag_plan(meta,metadata(updated.view_of())?,size)
-    if command == "tag" { publish_metadata(source,size,meta,updated.view_of(),dest)? }
+    let updated = changed_prefix(prefix,meta,edits)?
+    let plan = tag_plan(meta,metadata(updated)?,size)
+    if command == "tag" { publish_metadata(source,size,meta,updated,dest)? }
     if opts.json { return "${std.json.encode(plan)}\n" }
     if command == "tag-plan" { plan_text(plan) } else { "" }
 }

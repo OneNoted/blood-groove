@@ -19,7 +19,7 @@ fn silence_frame(track: Track, count: u64) -> Vec<u8> fails { Invalid } {
     let header = make_header(w,count,track.info.total,true,w.channels-1)?
     let sink = BitWriter { bytes: header }
     for channel in 0..w.channels { put_bits(mut sink,0,w.bits+8) }
-    close_frame(mut sink,track.table.view_of())
+    close_frame(mut sink,track.table)
     sink.bytes
 }
 
@@ -30,7 +30,7 @@ fn write_gap(output: std.os.Fd, mut session: Assembly, length: u64) needs { std.
         let samples: Vec<i64> = []
         for i in 0..count { samples.push(0i64) }
         let audio = Audio {}
-        for c in 0..session.track.format.channels { audio.channels.push(samples) }
+        for c in 0..session.track.format.channels { audio.channels.push(samples.clone()) }
         emit_audio(output,mut session,audio,Window { start: 0, end: count },false)?
         remaining -= count
     }
@@ -38,7 +38,7 @@ fn write_gap(output: std.os.Fd, mut session: Assembly, length: u64) needs { std.
         let count = silent_count(remaining)
         let frame = silence_frame(session.track,count)?
         accept_block(mut session.track,count,frame.len(),false)?
-        std.sys.Fs.write_all(output,frame.view_of())?
+        std.sys.Fs.write_all(output,frame)?
         remaining -= count
     }
 }

@@ -11,7 +11,7 @@ test "tuned LPC saves bits on an oscillating signal" {
     assert sink.bytes.len()*8+sink.used == p.cost
     flush_bits(mut sink)
     let pos = 0u64
-    let s = subframe(sink.bytes.view_of(),mut pos,v.len(),16)?
+    let s = subframe(sink.bytes,mut pos,v.len(),16)?
     assert s.coding.kind == "lpc" && s.coding.precision == p.linear.precision
     for i in 0..v.len() { assert s.values[i] == v[i] }
 }

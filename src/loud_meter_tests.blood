@@ -24,7 +24,7 @@ test "unfilled final blocks count toward peak only" {
 
 test "block boundaries do not change gated energy or filter state" {
     let meter = test_loud_meter(11025,5513)?
-    let cut = meter
+    let cut = meter.clone()
     let audio = Audio { channels: [test_sine(5513,0.56)] }
     loud_audio(mut meter,audio)?
     loud_audio(mut cut,audio_slice(audio,0,1102)?)?

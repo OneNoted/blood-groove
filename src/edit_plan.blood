@@ -1,11 +1,13 @@
 namespace groove
 
+@derive(std.Json)
 struct EditPosition {
     start: u64,
     end: u64,
     output: u64,
 }
 
+@derive(std.Json)
 struct EditPlan {
     rate: u64,
     channels: u64,
@@ -39,17 +41,17 @@ fn prepare(args: Vec<str>, mut jobs: Vec<Selection>) -> EditPlan needs { std.sys
         if !compatible(w,meta.format) { fail Invalid { why: "all selections need the same rate, precision and speaker layout" } }
         let range = resolved_window(choice.range,meta.format.total)?
         queue_edit(mut plan,range)?
-        jobs.push(Selection { path: choice.path, range: range })
+        jobs.push(Selection { path: choice.path.clone(), range: range })
     }
     plan
 }
 
 fn edit_plan_text(plan: EditPlan) -> str {
-    let text = std.text.to_bytes("Part\tStart\tEnd\tOutput\tSamples\n")
+    let text = std.bytes.of_str("Part\tStart\tEnd\tOutput\tSamples\n")
     for i in 0..plan.items.len() {
         let part = plan.items[i]
         text.push_str("${i+1}\t${part.start}\t${part.end}\t${part.output}\t${part.end-part.start}\n")
     }
     text.push_str("\n${plan.samples} samples · ${plan.rate} Hz · ${plan.bits} bits · ${plan.channels} channels\n")
-    std.text.from_utf8_slice(text.view_of()) ?? ""
+    std.text.from_utf8_slice(text) ?? ""
 }

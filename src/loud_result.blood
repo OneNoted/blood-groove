@@ -1,11 +1,13 @@
 namespace groove
 
+@derive(std.Json)
 struct LoudPoint {
     end: u64,
     momentary: Option<f64> = .None,
     short_term: Option<f64> = .None,
 }
 
+@derive(std.Json)
 struct LoudReport {
     rate: u64,
     bits: u64,
@@ -25,7 +27,8 @@ fn finite_loud(power: f64) -> Option<f64> {
     .None
 }
 
-fn loud_result(meter: LoudMeter, timeline: bool) -> LoudReport fails { Invalid } {
+fn loud_result(source: LoudMeter, timeline: bool) -> LoudReport fails { Invalid } {
+    let meter = source.clone()
     if meter.samples != meter.range.end-meter.range.start { fail Invalid { why: "incomplete loudness measurement" } }
     let peak = 0u64
     for plane in meter.planes { if plane.peak > peak { peak = plane.peak } }
@@ -41,11 +44,11 @@ fn loud_result(meter: LoudMeter, timeline: bool) -> LoudReport fails { Invalid }
         if tick < 4 { continue }
         let s = 0.0
         if tick >= 30 {
-            s = loud_window_power(meter.energy.view_of(),meter.rate,tick,30)
+            s = loud_window_power(meter.energy,meter.rate,tick,30)
             short.push(s)
         }
         if tick > steps { continue }
-        let m = loud_window_power(meter.energy.view_of(),meter.rate,tick,4)
+        let m = loud_window_power(meter.energy,meter.rate,tick,4)
         momentary.push(m)
         if m > max_m { max_m = m }
         if s > max_s { max_s = s }

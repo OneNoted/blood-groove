@@ -12,7 +12,7 @@ test "study preview maps full signed precision and selected channels" {
 
 test "a study only exposes the title field and keeps script closers inert" {
     let raw = test_track(false)
-    let meta = metadata(raw.view_of())?
+    let meta = metadata(raw)?
     meta.comments.fields = [tag_field("ARTIST=Hidden")?,tag_field("title=</script>&")?]
     let source = native_recording(meta)?
     let opts = study_options([],source)?
@@ -20,7 +20,7 @@ test "a study only exposes the title field and keeps script closers inert" {
     let escaped = inline_json(std.json.encode(opts))
     assert !escaped.contains("<") && !escaped.contains("&") && !escaped.contains("Hidden")
     assert escaped.contains("u003c")
-    assert std.enc.base64_encode(std.text.to_bytes("abc").view_of()) == "YWJj"
+    assert std.enc.base64_str(std.bytes.of_str("abc"), .Standard) == "YWJj"
 }
 
 test "study window, channel and duration controls" {

@@ -15,7 +15,8 @@ test "tuner shares spectral selection options and retains independent controls" 
     let cfg = opts.config
     assert cfg.size == 1024 && cfg.hop == 96 && cfg.reference == 432 && cfg.low == 90 && cfg.high == 500
     assert cfg.gate == 50 && cfg.clarity == 92 && opts.minimum == 4
-    for args in [["--top","10"],["--gate","0"],["--hop","0"],["--minimum","0"],["--clarity","49"],["--low","100","--low","110"]] {
+    let cases: Vec<Vec<str>> = [["--top","10"],["--gate","0"],["--hop","0"],["--minimum","0"],["--clarity","49"],["--low","100","--low","110"]]
+    for args in cases {
         let bad = try { pitch_tracker(tuner_options(args,8000)?.config,0)?; false } catch { Invalid { .. } => true }
         assert bad
     }

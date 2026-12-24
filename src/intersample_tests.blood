@@ -3,7 +3,7 @@ namespace groove
 test "single impulses reveal the half-phase filter delay and tail" {
     let meter = peak_plane(0,16,0.0)?
     let samples = [-32768i64]
-    peak_feed(mut meter,samples.view_of())
+    peak_feed(mut meter,samples)
     assert meter.maximum == 239*32768
     peak_tail(mut meter)
     assert meter.maximum == 7964*32768
@@ -17,8 +17,8 @@ test "a quarter-rate tone can exceed full scale entirely between samples" {
         samples.push(if i%4 < 2 { 28000i64 } else { -28000i64 })
     }
     let one = peak_plane(10,16,0.0)?
-    let parts = one
-    peak_feed(mut one,samples.view_of())
+    let parts = one.clone()
+    peak_feed(mut one,samples)
     peak_tail(mut one)
     for i in 0..128 { peak_feed(mut parts,samples[i..i+1]) }
     peak_tail(mut parts)
@@ -32,7 +32,7 @@ test "a quarter-rate tone can exceed full scale entirely between samples" {
 test "a full negative 32-bit impulse keeps all coefficient bits" {
     let plane = peak_plane(100,32,-1.0)?
     let input = [-2147483648i64]
-    peak_feed(mut plane,input.view_of())
+    peak_feed(mut plane,input)
     peak_tail(mut plane)
     assert plane.maximum == 7964*2147483648 && plane.at == 799i64
     assert plane.above == 2 && plane.longest == 2
@@ -42,7 +42,7 @@ test "a full negative 32-bit impulse keeps all coefficient bits" {
 test "constant zero planes have no threshold crossings" {
     let meter = peak_plane(0,16,-24.0)?
     let zeros = [0i64,0i64]
-    peak_feed(mut meter,zeros.view_of())
+    peak_feed(mut meter,zeros)
     peak_tail(mut meter)
     assert meter.maximum == 0 && meter.first is .None && meter.longest == 0
 }

@@ -1,5 +1,6 @@
 namespace groove
 
+@derive(std.Json)
 struct Cursor {
     base: u64,
     consumed: u64 = 0,
@@ -50,7 +51,7 @@ fn refill(fd: std.os.Fd, mut cursor: Cursor) needs { std.sys.Fs } fails { Invali
     if cursor.bytes.len() >= 16777217 { fail Invalid { why: "missing frame boundary within 16 MiB" } }
     let amount = if cursor.bytes.len() < 65536 { 65536u64 } else { cursor.bytes.len() }
     let count = if amount > cursor.size-offset { cursor.size-offset } else { amount }
-    let got = std.sys.Fs.read_at(fd,offset,count,mut cursor.bytes)?
+    let got = read_into(fd,offset,count,mut cursor.bytes)?
     if got != count { fail Invalid { why: "short audio read at byte $offset" } }
     cursor.read_bytes += got
 }
@@ -78,9 +79,9 @@ fn next_packet(fd: std.os.Fd, mut cursor: Cursor, info: StreamInfo) -> Packet ne
         let eof = cursor.base+cursor.bytes.len() == cursor.size
         let at = cursor.consumed
         if !eof && cursor.bytes.len()-at < 16 { refill(fd,mut cursor)?; continue }
-        let h = frame_header(cursor.bytes.view_of(),at,info)?
+        let h = frame_header(cursor.bytes,at,info)?
         let end = try {
-            packet_boundary(cursor.bytes.view_of(),at,h,info,cursor.table.view_of(),eof)?
+            packet_boundary(cursor.bytes,at,h,info,cursor.table,eof)?
         } catch {
             Invalid { why, .. } => fail Invalid { why: "frame at byte ${cursor.base+at}: $why" },
         }

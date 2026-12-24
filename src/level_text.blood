@@ -14,7 +14,7 @@ fn level_text(level: Option<f64>) -> str {
 }
 
 fn measurement_text(report: Measurement) -> str {
-    let text = std.text.to_bytes("${report.range.end-report.range.start} samples · ${report.rate} Hz · ${report.bits} bits\n")
+    let text = std.bytes.of_str("${report.range.end-report.range.start} samples · ${report.rate} Hz · ${report.bits} bits\n")
     text.push_str("Channel\tPeak dBFS\tAt\tRMS dBFS\tDC\tEndpoints\tZeros\n")
     for c in 0..report.channels.len() {
         let r = report.channels[c]
@@ -32,5 +32,5 @@ fn measurement_text(report: Measurement) -> str {
             }
         }
     }
-    std.text.from_utf8_slice(text.view_of()) ?? ""
+    std.text.from_utf8_slice(text) ?? ""
 }

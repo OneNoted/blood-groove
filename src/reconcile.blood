@@ -1,5 +1,6 @@
 namespace groove
 
+@derive(std.Json)
 struct Conflict {
     at: u64,
     channel: u64,
@@ -7,6 +8,7 @@ struct Conflict {
     backup: i64,
 }
 
+@derive(std.Json)
 struct PairReport {
     total: u64,
     rate: u64,
@@ -21,6 +23,7 @@ struct PairReport {
     ready: bool = false,
 }
 
+@derive(std.Json)
 struct Reconciliation {
     primary: RecoveryTape,
     backup: RecoveryTape,
@@ -28,7 +31,8 @@ struct Reconciliation {
     report: PairReport,
 }
 
-copy struct Choice {
+@derive(Copy, std.Json)
+struct Choice {
     backup: bool,
     local: u64,
     count: u64,
@@ -41,7 +45,7 @@ fn start_pair(a: RecoveryTape, b: RecoveryTape) -> Reconciliation fails { Invali
         fail Invalid { why: "copies need identical rate, depth, speaker layout and declared duration" }
     }
     let report = PairReport { total: left.total, rate: left.rate }
-    Reconciliation { primary: a, backup: b, report: report }
+    Reconciliation { primary: a.clone(), backup: b.clone(), report: report }
 }
 
 fn append_span(mut spans: Vec<Window>, start: u64, end: u64) fails { Invalid } {
@@ -86,7 +90,7 @@ fn finish_pair(pair: Reconciliation) -> PairReport fails { Invalid } {
         fail Invalid { why: "incomplete reconciliation" }
     }
     report.ready = report.shared > 0 && report.missing == 0 && report.conflicting == 0
-    report
+    report.clone()
 }
 
 fn next_choice(a: std.os.Fd, b: std.os.Fd, mut pair: Reconciliation) -> Choice needs { std.sys.Fs } fails { Invalid, std.sys.IoError } {

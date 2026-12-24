@@ -1,5 +1,6 @@
 namespace groove
 
+@derive(std.Json)
 struct Location {
     sample: u64,
     anchor: SeekPoint,
@@ -13,7 +14,7 @@ fn locate(path: str, sample: u64) -> Location needs { std.sys.Fs } fails { Inval
     let size = regular_size(path)?
     let fd = std.sys.Fs.open(path,std.sys.OpenHow.Read)?
     defer { let _ = try std.sys.Fs.close(move fd) }
-    let meta = metadata(read_prefix(fd,size)?.view_of())?
+    let meta = metadata(read_prefix(fd,size)?)?
     let anchor = seek_origin(meta,sample,size)?
     let scan = begin_cursor(meta,anchor,size)
     while scan.base+scan.consumed < size {

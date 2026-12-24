@@ -3,8 +3,8 @@ namespace groove
 fn verify_extent(bytes: Vec<u8>, count: u64, bits_per_sample: u64, initial: u64) fails { Invalid } {
     let a = initial
     let b = initial
-    let decoded = subframe(bytes.view_of(),mut a,count,bits_per_sample)?
-    let scanned = walk_subframe(bytes.view_of(),mut b,count,bits_per_sample,false)?
+    let decoded = subframe(bytes,mut a,count,bits_per_sample)?
+    let scanned = walk_subframe(bytes,mut b,count,bits_per_sample,false)?
     assert a == b && scanned.values.len() == 0
     assert std.json.encode(decoded.coding) == std.json.encode(scanned.coding)
     let short = try {
@@ -60,6 +60,6 @@ test "scanner accounts for escaped partitions and LPC warm-ups" {
 test "structural scans reject truncated Rice remainders" {
     let data: Vec<u8> = [0xff,0xff]
     let at = 0u64
-    let bad = try { skip_rice(data.view_of(),mut at,6,3)?; false } catch { Invalid { .. } => true }
+    let bad = try { skip_rice(data,mut at,6,3)?; false } catch { Invalid { .. } => true }
     assert bad
 }

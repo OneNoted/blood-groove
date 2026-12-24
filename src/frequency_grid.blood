@@ -1,6 +1,7 @@
 namespace groove
 
-copy struct FrequencyGrid {
+@derive(Copy, std.Json)
+struct FrequencyGrid {
     first: u64,
     length: u64,
     size: u64,
@@ -9,7 +10,7 @@ copy struct FrequencyGrid {
 }
 
 fn frequency_grid(range: Window, size: u64, limit: u64) -> FrequencyGrid fails { Invalid } {
-    if !size.is_power_of_two() || size < 256 || size > 4096 {
+    if (size.popcount() != 1) || size < 256 || size > 4096 {
         fail Invalid { why: "map size must be a power of two from 256 through 4096" }
     }
     if range.end <= range.start || range.end-range.start < 64 {

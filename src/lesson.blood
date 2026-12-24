@@ -1,5 +1,6 @@
 namespace groove
 
+@derive(std.Json)
 struct LessonEvent {
     line: u64,
     name: str,
@@ -10,6 +11,7 @@ struct LessonEvent {
     vibrato: u64,
 }
 
+@derive(std.Json)
 struct Lesson {
     bpm: u64 = 0,
     reference: u64 = 0,
@@ -42,7 +44,7 @@ fn lesson_number(value: str, limit: u64) -> u64 fails { Invalid } {
 
 fn lesson_cents(value: str) -> i64 fails { Invalid } {
     if value.len() > 0 && (value.byte(0) == 45 || value.byte(0) == 43) {
-        let amount = lesson_number(value.slice(1,value.len()),100)?.to_i64()
+        let amount = lesson_number(value[1..],100)?.to_i64()
         if value.byte(0) == 45 { return -amount }
         return amount
     }
@@ -71,7 +73,7 @@ fn lesson_row(mut score: Lesson, line: u64, fields: Vec<str>) fails { Invalid } 
     let cents = if fields.len() > 2 { lesson_cents(fields[2])? } else { 0i64 }
     let vibrato = if fields.len() > 3 { lesson_number(fields[3],60)? } else { 0u64 }
     score.events.push(LessonEvent {
-        line: line, name: fields[0], midi: lesson_pitch(fields[0])?, start: start,
+        line: line, name: fields[0].clone(), midi: lesson_pitch(fields[0].clone())?, start: start,
         end: score.ticks, cents: cents, vibrato: vibrato,
     })
 }
@@ -83,7 +85,7 @@ fn read_lesson(text: str) -> Lesson fails { Invalid } {
     for i in 0..rows.len() {
         let words: Vec<str> = []
         for field in rows[i].split(" ") {
-            if field.len() != 0 { words.push(field) }
+            if field.len() != 0 { words.push(field.clone()) }
         }
         if words.len() == 0 { continue }
         try { lesson_row(mut score,i+1,words)? } catch {

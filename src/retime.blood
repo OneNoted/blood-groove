@@ -11,7 +11,7 @@ fn retime(data: [u8], row: Packet, info: StreamInfo, target: Wave, start: u64, t
     }
     let fresh = make_header(target,row.count,start,true,old.assignment)?
     fresh.push_bytes(data[old.payload..end-2])
-    let check = crc16(fresh.view_of(),table)
+    let check = crc16(fresh,table)
     put_be(mut fresh,check,2)
     fresh
 }

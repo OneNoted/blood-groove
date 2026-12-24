@@ -37,7 +37,7 @@ fn sync_curve(reference: [f64], take: [f64], search: u64) -> Vec<f64> fails { In
     let available = sync_center(take,mut b.real)
     let floor = width.to_f64()*0.000000000001
     if energy < floor || available < floor { fail Invalid { why: "choose a more audible sync window" } }
-    let raw = b.real
+    let raw = b.real.clone()
     transform(plan,mut a,false)?
     transform(plan,mut b,false)?
     sync_products(mut a,b)

@@ -1,11 +1,13 @@
 namespace groove
 
+@derive(std.Json)
 struct ModelUsage {
     kind: str,
     planes: u64 = 0,
     bits: u64 = 0,
 }
 
+@derive(std.Json)
 struct Storage {
     file_bytes: u64,
     metadata_bytes: u64,
@@ -48,11 +50,11 @@ fn storage(data: [u8]) -> Storage fails { Invalid } {
 }
 
 fn storage_text(r: Storage) -> str {
-    let text = std.text.to_bytes("${r.samples} samples · ${r.frames} frames · ${r.file_bytes} bytes\n")
+    let text = std.bytes.of_str("${r.samples} samples · ${r.frames} frames · ${r.file_bytes} bytes\n")
     let percent = r.file_bytes*80000/r.pcm_bits
     let fraction = 100+percent%100
     let digits = "$fraction"
-    text.push_str("File / PCM   ${percent/100}.${digits.slice(1,3)}% of ${r.pcm_bits} bits\n")
+    text.push_str("File / PCM   ${percent/100}.${digits[1..3]}% of ${r.pcm_bits} bits\n")
     text.push_str("Metadata     ${r.metadata_bytes*8} bits\n")
     text.push_str("Framing      ${r.framing_bits} bits\n")
     text.push_str("Padding      ${r.padding_bits} bits\n\nModel\tPlanes\tBits\n")
@@ -62,5 +64,5 @@ fn storage_text(r: Storage) -> str {
         if r.modes[i] != 0 { text.push_str("${assignment_name(i)}\t${r.modes[i]}\n") }
     }
     text.push_str("\n${r.partitions} residual partitions · ${r.escapes} escaped · ${r.omitted_zeros} omitted low zeros\n")
-    std.text.from_utf8_slice(text.view_of()) ?? ""
+    std.text.from_utf8_slice(text) ?? ""
 }

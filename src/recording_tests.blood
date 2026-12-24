@@ -2,9 +2,9 @@ namespace groove
 
 test "native and container formats compare on valid precision and speakers" {
     let v = test_header()
-    let a = native_recording(metadata(v.view_of())?)?
+    let a = native_recording(metadata(v)?)?
     assert a.format.total == 1000 && a.format.mask == 3 && a.native is .Some
-    let w = wave(test_recording(32)?.view_of())?
+    let w = wave(test_recording(32)?)?
     w.rate = a.format.rate
     let b = wave_recording(w)?
     assert b.format.total == 32 && b.native is .None
@@ -16,7 +16,7 @@ test "native and container formats compare on valid precision and speakers" {
 }
 
 test "bad channel masks are rejected at source preparation" {
-    let w = wave(test_recording(32)?.view_of())?
+    let w = wave(test_recording(32)?)?
     w.mask = 7
     let bad = try { wave_recording(w)?; false } catch { Invalid { .. } => true }
     assert bad
@@ -27,7 +27,7 @@ test "wave windows avoid an isolated short trailing block when possible" {
     assert wave_step(20,4132) == 4116
     assert wave_step(9,12) == 12
     assert wave_step(4096,15000) == 8192
-    let w = wave(test_recording(0)?.view_of())?
+    let w = wave(test_recording(0)?)?
     let bad = try { wave_recording(w)?; false } catch { Invalid { .. } => true }
     assert bad
 }

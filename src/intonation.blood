@@ -1,5 +1,6 @@
 namespace groove
 
+@derive(std.Json)
 struct NoteSpan {
     start: u64,
     end: u64,
@@ -44,7 +45,7 @@ fn note_spans(frames: [PitchFrame], minimum: u64) -> Vec<NoteSpan> {
                 let end = point_start(frames,j)
                 let duration = (end-start).to_f64()
                 spans.push(NoteSpan {
-                    start: start, end: end, frames: j-i, name: target.name, midi: target.midi,
+                    start: start, end: end, frames: j-i, name: target.name.clone(), midi: target.midi,
                     cents: mean, spread: if m2 > 0.0 { (m2/duration).sqrt() } else { 0.0 },
                     clarity: quality/duration,
                 })

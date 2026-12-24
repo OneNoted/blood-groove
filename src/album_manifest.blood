@@ -1,11 +1,13 @@
 namespace groove
 
+@derive(std.Json)
 struct Clip {
     input: u64,
     start: str = "0",
     end: str = "end",
 }
 
+@derive(std.Json)
 struct AlbumTrack {
     title: str,
     artists: Vec<str> = [],
@@ -17,6 +19,7 @@ struct AlbumTrack {
     pre: bool = false,
 }
 
+@derive(std.Json)
 struct Album {
     title: str,
     artists: Vec<str> = [],
@@ -57,9 +60,9 @@ fn album_manifest(text: str) -> Album fails { Invalid } {
 
 fn album_comments(album: Album) -> Comments {
     let tags = Comments { vendor: "Groove" }
-    for name in ["TITLE","ALBUM"] { tags.fields.push(TagField { name: name, value: album.title }) }
-    for artist in album.artists { tags.fields.push(TagField { name: "ARTIST", value: artist }) }
-    tags
+    for name in ["TITLE","ALBUM"] { tags.fields.push(TagField { name: name.clone(), value: album.title.clone() }) }
+    for artist in album.artists { tags.fields.push(TagField { name: "ARTIST", value: artist.clone() }) }
+    tags.clone()
 }
 
 fn album_credits(album: Album) -> Vec<SplitCredit> {

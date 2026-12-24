@@ -9,8 +9,8 @@ fn input_file(path: str) -> Vec<u8> needs { std.sys.Fs } fails { Invalid, std.sy
 }
 
 fn out(text: str) needs { std.sys.Stdio } fails { std.sys.IoError } {
-    let bytes = std.text.to_bytes(text)
-    std.sys.Stdio.write_out(bytes.view_of())?
+    let bytes = std.bytes.of_str(text)
+    std.sys.Stdio.write_out(bytes)?
 }
 
 fn run() needs { std.sys.Fs, std.sys.Stdio, std.sys.Env } fails { Invalid, Different, std.sys.IoError } {
@@ -73,7 +73,7 @@ fn run() needs { std.sys.Fs, std.sys.Stdio, std.sys.Env } fails { Invalid, Diffe
         let _ = stage_path(path)?
         let options = demo_options(arguments(2))?
         let raw = demo(options)?
-        write_output(path,raw.view_of())?
+        write_output(path,raw)?
         return
     }
     if command == "marks" {
@@ -210,13 +210,13 @@ fn run() needs { std.sys.Fs, std.sys.Stdio, std.sys.Env } fails { Invalid, Diffe
         let size = regular_size(path)?
         let fd = std.sys.Fs.open(path,std.sys.OpenHow.Read)?
         defer { let _ = try std.sys.Fs.close(move fd) }
-        if riff(read_extent(fd,0,4)?.view_of()) {
+        if riff(read_extent(fd,0,4)?) {
             let info = wave_file(fd,size)?
             if mode == "--json" { out("${std.json.encode(info)}\n")? }
             else { out(wave_text(info))? }
             return
         }
-        let report = metadata(read_prefix(fd,size)?.view_of())?
+        let report = metadata(read_prefix(fd,size)?)?
         if mode == "--json" { out("${std.json.encode(report)}\n")? }
         else { out(metadata_text(report))? }
         return

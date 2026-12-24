@@ -9,33 +9,33 @@ fn test_nested_audio() -> Vec<u8> {
     first.push(2u8)
     first.push_u32_le(0)
     let table = crc_table()
-    put_be(mut first,crc16(first.view_of(),table.view_of()),2)
+    put_be(mut first,crc16(first,table),2)
     first.push_bytes(source[57..72])
     while first.len() < 40 { first.push(0u8) }
     first.push(0u8)
     first.push(0u8)
     first.push(0u8)
-    put_be(mut first,crc16(first.view_of(),table.view_of()),2)
-    track.push_bytes(first.view_of())
+    put_be(mut first,crc16(first,table),2)
+    track.push_bytes(first)
     track.push_bytes(source[57..72])
     track
 }
 
 test "verbatim PCM can contain sync and a complete FLAC packet without ending its frame" {
     let v = test_nested_audio()
-    let meta = metadata(v.view_of())?
-    let rows = packets(v.view_of(),meta)?
+    let meta = metadata(v)?
+    let rows = packets(v,meta)?
     assert rows.len() == 2 && rows[0].length == 45 && rows[1].offset == 87
-    let a = decode_packet(v.view_of(),meta.info,rows[0])?
+    let a = decode_packet(v,meta.info,rows[0])?
     assert a.channels[0].len() == 16 && a.channels[0][3] == -8
 }
 
 test "structural checks reject correctly framed but invalid subframe markers" {
     let v = test_track(false)
     v[49] = 128u8
-    let crc = crc16(v[42..55],crc_table().view_of())
+    let crc = crc16(v[42..55],crc_table())
     v[55] = (crc >> 8).to_u8()
     v[56] = (crc&255).to_u8()
-    let bad = try { packets(v.view_of(),metadata(v.view_of())?)?; false } catch { Invalid { .. } => true }
+    let bad = try { packets(v,metadata(v)?)?; false } catch { Invalid { .. } => true }
     assert bad
 }

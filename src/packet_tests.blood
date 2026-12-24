@@ -3,9 +3,9 @@ namespace groove
 fn test_packet(number: u8, count: u8, variable: bool) -> Vec<u8> {
     let v: Vec<u8> = [255,248,105,24,number,count-1]
     if variable { v[1] = 249u8 }
-    v.push(crc8(v.view_of()).to_u8())
+    v.push(crc8(v).to_u8())
     for byte in [0u8,255u8,248u8,0u8,0u8,0u8] { v.push(byte) }
-    let crc = crc16(v.view_of(),crc_table().view_of())
+    let crc = crc16(v,crc_table())
     v.push((crc >> 8).to_u8())
     v.push((crc&255).to_u8())
     v
@@ -28,7 +28,7 @@ fn test_track(variable: bool) -> Vec<u8> {
 test "index fixed and variable streams with sync-like data" {
     for strategy in [false,true] {
         let v = test_track(strategy)
-        let result = packets(v.view_of(),metadata(v.view_of())?)?
+        let result = packets(v,metadata(v)?)?
         assert result.len() == 2 && result[0].offset == 42 && result[0].length == 15
         assert result[1].offset == 57 && result[1].start == 16 && result[1].count == 7
         assert result[1].variable == strategy
@@ -39,14 +39,14 @@ test "reject damaged content, short streams and mismatched metadata" {
     for at in [25u64,49u64,56u64,59u64,70u64] {
         let v = test_track(false)
         v[at] = v[at]^1u8
-        let bad = try { packets(v.view_of(),metadata(v.view_of())?)?; false } catch { Invalid { .. } => true }
+        let bad = try { packets(v,metadata(v)?)?; false } catch { Invalid { .. } => true }
         assert bad
     }
     let v = test_track(false)
-    let report = metadata(v.view_of())?
+    let report = metadata(v)?
     report.seek.points.push(SeekPoint { sample: 16, offset: 15, count: 7 })
-    assert packets(v.view_of(),report)?.len() == 2
+    assert packets(v,report)?.len() == 2
     report.seek.points[0].offset = 14
-    let bad = try { packets(v.view_of(),report)?; false } catch { Invalid { .. } => true }
+    let bad = try { packets(v,report)?; false } catch { Invalid { .. } => true }
     assert bad
 }

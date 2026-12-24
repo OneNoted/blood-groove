@@ -15,7 +15,7 @@ test "mixed quiet and loud residuals benefit from adaptive partitions" {
     assert sink.bytes.len()*8+sink.used == p.cost
     flush_bits(mut sink)
     let pos = 0u64
-    let s = subframe(sink.bytes.view_of(),mut pos,512,16)?
+    let s = subframe(sink.bytes,mut pos,512,16)?
     assert s.coding.partition_order == p.partition_order
     for i in 0..512 { assert s.values[i] == v[i] }
 }
@@ -30,7 +30,7 @@ test "partitioned warmup count is removed once and odd blocks stay whole" {
     write_plan(mut sink,p)
     flush_bits(mut sink)
     let pos = 0u64
-    let s = subframe(sink.bytes.view_of(),mut pos,256,24)?
+    let s = subframe(sink.bytes,mut pos,256,24)?
     for i in 0..256 { assert s.values[i] == v[i] }
     v.push(0)
     assert plan_plane(v,24,options)?.partition_order == 0

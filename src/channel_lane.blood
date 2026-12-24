@@ -1,5 +1,6 @@
 namespace groove
 
+@derive(std.Json)
 struct ChannelLane {
     reader: AudioReader,
     channel: u64,
@@ -43,7 +44,7 @@ fn take_lane(fd: std.os.Fd, mut lane: ChannelLane, count: u64, bits: u64) -> Vec
     while out.len() < count {
         if lane.index == lane.samples.len() {
             let frame = next_audio(fd,mut lane.reader)?
-            lane.samples = frame.channels[lane.channel]
+            lane.samples = frame.channels[lane.channel].clone()
             lane.index = 0
         }
         drain_lane(mut lane,mut out,count,bits)

@@ -5,18 +5,18 @@ test "study cover art uses actual raster metadata and omits picture descriptions
     let p = test_picture()
     p.media = "image/jpeg"
     p.description = "Do not include this"
-    let cover = study_image(p,source.view_of())?
+    let cover = study_image(p,source)?
     assert cover.media == "image/png" && cover.width == 32 && cover.height == 32
-    assert cover.bytes == std.enc.base64_encode(source.view_of())
+    assert cover.bytes == std.enc.base64_str(source, .Standard)
     assert !std.json.encode(cover).contains("Do not include this")
     p.linked = true
-    let bad = try { study_image(p,source.view_of())?; false } catch { Invalid { .. } => true }
+    let bad = try { study_image(p,source)?; false } catch { Invalid { .. } => true }
     assert bad
 }
 
 test "only explicit in-file art indices are accepted" {
     let source = test_track(false)
-    let recording = native_recording(metadata(source.view_of())?)?
+    let recording = native_recording(metadata(source)?)?
     assert study_options([],recording)?.art is .None
     assert (study_options(["--art","3"],recording)?.art ?? 0) == 3
     let wave = wave_recording(recording.format)?
@@ -32,8 +32,8 @@ test "unsupported and excessive raster dimensions are rejected" {
     let suffix: Vec<u8> = []
     put_be(mut suffix,crc.to_u64(),4)
     for i in 0..4 { bytes[29+i] = suffix[i] }
-    for raw in [bytes,std.text.to_bytes("<svg/>")] {
-        let bad = try { study_image(p,raw.view_of())?; false } catch { Invalid { .. } => true }
+    for raw in [bytes,std.bytes.of_str("<svg/>")] {
+        let bad = try { study_image(p,raw)?; false } catch { Invalid { .. } => true }
         assert bad
     }
 }

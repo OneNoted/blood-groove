@@ -10,11 +10,11 @@ test "coaching compares the recorded take to concert pitch regardless of the sco
     let low = test_coach_point(440.0*2.0f64.pow(-23.0/1200.0))
     let correct = test_coach_point(440.0)
     let high = test_coach_point(445.0)
-    let r = assess_note(note,[low,correct,low],10)
+    let r = assess_note(note,[low.clone(),correct.clone(),low.clone()],10)
     assert r.verdict == "flat" && ((r.cents ?? 0.0)+23.0).abs() < 0.001
-    assert assess_note(note,[low,high,correct],10).verdict == "centered"
-    assert assess_note(note,[high,high],10).verdict == "sharp"
-    assert assess_note(note,[low,low],25).verdict == "centered"
+    assert assess_note(note,[low.clone(),high.clone(),correct],10).verdict == "centered"
+    assert assess_note(note,[high.clone(),high],10).verdict == "sharp"
+    assert assess_note(note,[low.clone(),low],25).verdict == "centered"
 }
 
 test "unreliable or insufficient estimates never count as accurate" {
@@ -23,9 +23,9 @@ test "unreliable or insufficient estimates never count as accurate" {
     let a = test_coach_point(440.0)
     let quiet = test_coach_point(0.0)
     assert assess_note(note,[],10).verdict == "short"
-    assert assess_note(note,[a,quiet,quiet],10).verdict == "unclear"
-    assert assess_note(note,[a,a,test_coach_point(880.0)],10).verdict == "unstable"
-    let r = assess_note(note,[a,quiet,a],10)
+    assert assess_note(note,[a.clone(),quiet.clone(),quiet.clone()],10).verdict == "unclear"
+    assert assess_note(note,[a.clone(),a.clone(),test_coach_point(880.0)],10).verdict == "unstable"
+    let r = assess_note(note,[a.clone(),quiet,a],10)
     assert r.verdict == "centered" && r.voiced == 2
 }
 
@@ -33,7 +33,8 @@ test "practice options use a stereo right-hand take by default and accept a cloc
     let c = coach_options(["--start","0:01.250","--tolerance","8","--json"],8000,2)?
     assert c.start == 10000 && c.channel == "1" && c.tolerance == 8 && c.json
     assert coach_options([],8000,1)?.channel == "0"
-    for args in [["--channel","2"],["--channel","side"],["--start","-1"],["--tolerance","0"],["--json","--json"]] {
+    let cases: Vec<Vec<str>> = [["--channel","2"],["--channel","side"],["--start","-1"],["--tolerance","0"],["--json","--json"]]
+    for args in cases {
         let bad = try { coach_options(args,8000,2)?; false } catch { Invalid { .. } => true }
         assert bad
     }
@@ -68,7 +69,7 @@ test "unvoiced passages keep missing beat and timbre values distinct from unison
     let options = coach_options(["--partials","--json"],8000,1)?
     let scan = practice_scan(chart)?
     scan.partials = options.partials
-    scan_practice(mut scan,zeros(4000).view_of())?
+    scan_practice(mut scan,zeros(4000))?
     let item = practice_report(chart,scan,options)?.results[0]
     assert item.profile is .None && item.beats is .None
     assert assess_note(chart.notes[0],[test_coach_point(440.0),test_coach_point(440.0)],12).beats is .Some

@@ -1,5 +1,6 @@
 namespace groove
 
+@derive(std.Json)
 struct PeakPlane {
     offset: u64,
     threshold: u64,
@@ -36,7 +37,7 @@ fn peak_observe(mut plane: PeakPlane, value: i64, pos: i64) {
 fn peak_feed(mut plane: PeakPlane, data: [i64]) {
     let a: Vec<i64> = [14,90,-161,272,-487,1125,7964,-838,390,-218,122,-68]
     let b: Vec<i64> = [-239,240,-424,730,-1364,3810,6388,-1641,832,-477,271,-155]
-    let source = plane.history
+    let source = plane.history.clone()
     for sample in data { source.push(sample) }
     for i in 0..data.len() {
         let v = data[i].abs().to_u64()
@@ -70,5 +71,5 @@ fn peak_feed(mut plane: PeakPlane, data: [i64]) {
 fn peak_tail(mut plane: PeakPlane) {
     let zeros: Vec<i64> = []
     for i in 0..11 { zeros.push(0i64) }
-    peak_feed(mut plane,zeros.view_of())
+    peak_feed(mut plane,zeros)
 }

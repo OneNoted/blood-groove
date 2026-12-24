@@ -1,5 +1,6 @@
 namespace groove
 
+@derive(std.Json)
 struct Audit {
     storage: Storage,
     seek: u64 = 0,
@@ -14,7 +15,7 @@ struct Audit {
 fn begin_audit(meta: Metadata, size: u64) -> Audit {
     let stats = Storage { file_bytes: size, metadata_bytes: meta.audio, frames: 0 }
     for kind in ["constant","verbatim","fixed","lpc"] {
-        stats.models.push(ModelUsage { kind: kind })
+        stats.models.push(ModelUsage { kind: kind.clone() })
     }
     Audit { storage: stats, next_byte: meta.audio }
 }
@@ -53,7 +54,7 @@ fn finish_audit(state: Audit, meta: Metadata) -> Audit fails { Invalid } {
     for m in r.models { bits += m.bits }
     if state.next_byte != r.file_bytes || bits != r.file_bytes*8 { fail Invalid { why: "inconsistent storage accounting" } }
     if meta.info.total != 0 && meta.info.total != r.samples { fail Invalid { why: "incorrect sample count" } }
-    state
+    state.clone()
 }
 
 fn audit_recording(fd: std.os.Fd, meta: Metadata, size: u64) -> Audit needs { std.sys.Fs } fails { Invalid, std.sys.IoError } {
@@ -61,7 +62,7 @@ fn audit_recording(fd: std.os.Fd, meta: Metadata, size: u64) -> Audit needs { st
     let state = begin_audit(meta,size)
     while scan.base+scan.consumed < size {
         let row = next_packet(fd,mut scan,meta.info)?
-        let audio = decode_packet(scan.bytes.view_of(),meta.info,row)?
+        let audio = decode_packet(scan.bytes,meta.info,row)?
         audit_row(mut state,meta,row,scan.base+row.offset,audio.coding)?
     }
     finish_audit(state,meta)?

@@ -26,9 +26,15 @@ fn edit_position(text: str, rate: u64) -> u64 fails { Invalid } {
         let digits = seconds[1]
         if digits.len() > 9 { fail Invalid { why: "use at most nine fractional digits" } }
         let fraction = time_field(digits,999999999)?
-        let scale = 10u64.pow(digits.len())
+        let scale = power_of_ten(digits.len())
         sample += (fraction*rate+scale/2)/scale
     }
     if sample > 68719476735 { fail Invalid { why: "time outside FLAC sample range" } }
     sample
+}
+
+fn power_of_ten(digits: u64) -> u64 {
+    let value = 1u64
+    for _ in 0..digits { value *= 10 }
+    value
 }

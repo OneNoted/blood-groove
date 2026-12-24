@@ -1,10 +1,12 @@
 namespace groove
 
-copy struct SyncPeak {
+@derive(Copy, std.Json)
+struct SyncPeak {
     shift: i64,
     correlation: f64,
 }
 
+@derive(std.Json)
 struct LagEstimate {
     best: SyncPeak,
     rival: Option<SyncPeak> = .None,

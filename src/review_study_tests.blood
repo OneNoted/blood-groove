@@ -5,7 +5,8 @@ test "review options are explicit and use the same ceiling syntax as headroom" {
     let opts = study_options(["--review","--ceiling","-1.25"],source)?
     assert opts.review && opts.ceiling == -1.25
     assert start_review(source,study_options([],source)?,[])? is .None
-    for args in [["--ceiling","-1"],["--review","--ceiling","0.1"],["--review","--review"]] {
+    let cases: Vec<Vec<str>> = [["--ceiling","-1"],["--review","--ceiling","0.1"],["--review","--review"]]
+    for args in cases {
         let bad = try { study_options(args,source)?; false } catch { Invalid { .. } => true }
         assert bad
     }
@@ -15,7 +16,7 @@ test "two adjacent cues are measured separately even in one decoded packet" {
     let w = stream_format(8000,1,16,0,8000)?
     let source = wave_recording(w)?
     let opts = study_options(["--review"],source)?
-    let chapters = [
+    let chapters: Vec<Chapter> = [
         Chapter { start: 0, end: 3961, number: 1, title: "Loud", partial: false },
         Chapter { start: 4000, end: 8000, number: 2, title: "Quiet", partial: false },
     ]
@@ -28,7 +29,7 @@ test "two adjacent cues are measured separately even in one decoded packet" {
 }
 
 test "review clips repair markers and never includes arbitrary comment text" {
-    let meta = metadata(test_track(false).view_of())?
+    let meta = metadata(test_track(false))?
     meta.comments.fields = [
         test_mask_field([Window { start: 0, end: 7 },Window { start: 18, end: 23 }]),
         tag_field("GROOVE_RESTORED=[{\"start\":9,\"end\":16}]")?,tag_field("ARTIST=Private")?,

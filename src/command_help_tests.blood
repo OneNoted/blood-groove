@@ -18,7 +18,7 @@ test "all command entries are unique, individually reachable and readable in a t
     let overview = usage()
     for entry in catalog {
         assert !names.contains(entry.name)
-        names.insert(entry.name,true)
+        names.insert(entry.name.clone(),true)
         let line = "groove ${entry.name} "
         assert overview.contains(line) && command_help(entry.name)?.contains(line)
     }

@@ -1,5 +1,6 @@
 namespace groove
 
+@derive(std.Json)
 struct Track {
     format: Wave,
     info: StreamInfo,
@@ -17,7 +18,7 @@ fn new_track(w: Wave, interval: u64) -> Track {
         min_frame: 16777215, max_frame: 0,
         rate: w.rate, channels: w.channels, bits: w.bits, total: 0, md5: "",
     }
-    Track { format: w, info: info, index: SeekBuilder { interval: interval }, table: crc_table() }
+    Track { format: w.clone(), info: info, index: SeekBuilder { interval: interval }, table: crc_table() }
 }
 
 fn accept_block(mut track: Track, count: u64, bytes: u64, reused: bool) fails { Invalid } {

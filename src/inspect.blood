@@ -1,10 +1,12 @@
 namespace groove
 
+@derive(std.Json)
 struct Detail {
     packet: Packet,
     coding: Vec<Coding>,
 }
 
+@derive(std.Json)
 struct Listing {
     bytes: Vec<u8>,
     count: u64 = 0,
@@ -14,13 +16,13 @@ struct Listing {
 
 fn start_listing(json: bool, inspect: bool) -> Listing {
     let header = if inspect { "Sample\tPlane\tCoding\tOrder\tDepth\tWasted\tParts\tBits\n" } else { "Sample\tCount\tOffset\tBytes\tCoding\n" }
-    Listing { bytes: std.text.to_bytes(if json { "[" } else { header }), json: json, inspect: inspect }
+    Listing { bytes: std.bytes.of_str(if json { "[" } else { header }), json: json, inspect: inspect }
 }
 
 fn listing_row(mut list: Listing, row: Packet, coding: Vec<Coding>) {
     if list.json {
         if list.count != 0 { list.bytes.push(44u8) }
-        if list.inspect { list.bytes.push_str(std.json.encode(Detail { packet: row, coding: coding })) }
+        if list.inspect { list.bytes.push_str(std.json.encode(Detail { packet: row, coding: coding.clone() })) }
         else { list.bytes.push_str(std.json.encode(row)) }
     } else if list.inspect {
         for channel in 0..coding.len() {

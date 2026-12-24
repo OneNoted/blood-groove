@@ -3,8 +3,8 @@ namespace groove
 test "storage report reconciles every bit of a stereo recording" {
     let v = test_sine(257,0.93)
     let w = test_stereo_source(v,v,16)?
-    let encoded = encode_wave(w.view_of(),EncodeOptions { block: 128, lpc: 4, partitions: 3 })?
-    let report = storage(encoded.view_of())?
+    let encoded = encode_wave(w,EncodeOptions { block: 128, lpc: 4, partitions: 3 })?
+    let report = storage(encoded)?
     assert report.frames == 3 && report.samples == 257
     assert report.pcm_bits == 257*32 && report.file_bytes == encoded.len()
     assert report.modes[8] == 2 && report.modes[1] == 1
@@ -18,8 +18,8 @@ test "stats counts escape partitions and wasted low bits" {
     let v: Vec<i64> = []
     for i in 0..128 { v.push(i.to_i64()*4i64) }
     let raw = test_stereo_source(v,v,16)?
-    let encoded = encode_wave(raw.view_of(),EncodeOptions { stereo: "independent" })?
-    let r = storage(encoded.view_of())?
+    let encoded = encode_wave(raw,EncodeOptions { stereo: "independent" })?
+    let r = storage(encoded)?
     assert r.partitions == 2 && r.escapes == 2 && r.omitted_zeros == 512
     assert r.models[2].planes == 2 && r.models[2].bits == 2*(8+2+28+6+9)
 }
@@ -27,7 +27,7 @@ test "stats counts escape partitions and wasted low bits" {
 test "report uses decoded length for unknown sample totals" {
     let v = test_track(false)
     v[25] = 0u8
-    let r = storage(v.view_of())?
+    let r = storage(v)?
     assert r.samples == 23 && r.pcm_bits == 736 && r.framing_bits == 144
     assert r.metadata_bytes == 42 && r.padding_bits == 0
     assert storage_text(r).contains("78.26% of 736 bits")

@@ -18,7 +18,8 @@ test "CSV includes independently aligned three second starts" {
 test "CSV requests a timeline and cannot share stdout with JSON" {
     let opts = loud_options(["--csv"],16000)?
     assert opts.csv && opts.timeline && !opts.json
-    for args in [["--csv","--json"],["--json","--csv"],["--csv","--csv"]] {
+    let cases: Vec<Vec<str>> = [["--csv","--json"],["--json","--csv"],["--csv","--csv"]]
+    for args in cases {
         let rejected = try { loud_options(args,48000)?; false } catch { Invalid { .. } => true }
         assert rejected
     }

@@ -2,7 +2,7 @@ namespace groove
 
 fn pair_text(report: PairReport) -> str {
     let status = if report.ready { "Ready" } else { "Cannot reconcile" }
-    let text = std.text.to_bytes("$status · ${report.total} samples · ${report.rate} Hz\n")
+    let text = std.bytes.of_str("$status · ${report.total} samples · ${report.rate} Hz\n")
     text.push_str("Shared ${report.shared} · primary only ${report.primary_only} · backup only ${report.borrowed} · missing ${report.missing}\n")
     if report.shared == 0 { text.push_str("No overlapping audio to compare.\n") }
     if report.first is .Some(c) {
@@ -10,11 +10,11 @@ fn pair_text(report: PairReport) -> str {
     }
     for gap in report.holes { text.push_str("Missing\t${gap.start}\t${gap.end}\n") }
     for part in report.repairs { text.push_str("Backup\t${part.start}\t${part.end}\n") }
-    std.text.from_utf8_slice(text.view_of()) ?? ""
+    std.text.from_utf8_slice(text) ?? ""
 }
 
 fn load_tape(fd: std.os.Fd, size: u64) -> RecoveryTape needs { std.sys.Fs } fails { Invalid, std.sys.IoError } {
-    let meta = metadata(read_prefix(fd,size)?.view_of())?
+    let meta = metadata(read_prefix(fd,size)?)?
     open_tape(meta,size)?
 }
 

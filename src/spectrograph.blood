@@ -1,11 +1,13 @@
 namespace groove
 
+@derive(std.Json)
 struct SliceReading {
     center: u64,
     peaks: Vec<SpectralPeak>,
     tone: Option<PitchFrame> = .None,
 }
 
+@derive(std.Json)
 struct Spectrogram {
     grid: FrequencyGrid,
     step: f64,
@@ -14,6 +16,7 @@ struct Spectrogram {
     notes: Vec<NoteSpan>,
 }
 
+@derive(std.Json)
 struct Spectrograph {
     grid: FrequencyGrid,
     plan: FourierPlan,
@@ -47,7 +50,7 @@ fn sample_column(mut scan: Spectrograph) fails { Invalid } {
     let n = scan.grid.length
     let start = scan.position-n
     let first = (start-scan.grid.first)%n
-    let values = window_power(scan.plan,scan.buffer.view_of(),first,n)?
+    let values = window_power(scan.plan,scan.buffer,first,n)?
     let amplitudes: Vec<f64> = []
     for value in values {
         scan.pixels.push(pixel_level(value))
@@ -55,12 +58,12 @@ fn sample_column(mut scan: Spectrograph) fails { Invalid } {
     }
     let column = SliceReading {
         center: start+n/2,
-        peaks: find_peaks(amplitudes.view_of(),scan.step,3,scan.reference),
+        peaks: find_peaks(amplitudes,scan.step,3,scan.reference),
     }
     if scan.tracker is .Some(tuner) {
         let samples: Vec<f64> = []
         for i in 0..n { samples.push(scan.buffer[(first+i)%n]) }
-        column.tone = .Some(analyze_pitch(tuner.plan,tuner.config,start,samples.view_of())?)
+        column.tone = .Some(analyze_pitch(tuner.plan,tuner.config,start,samples)?)
     }
     scan.columns.push(column)
 }
@@ -85,10 +88,10 @@ fn finish_map(scan: Spectrograph) -> Spectrogram fails { Invalid } {
     if scan.columns.len() != scan.grid.columns { fail Invalid { why: "spectrogram input ended early" } }
     let pitches: Vec<PitchFrame> = []
     for column in scan.columns {
-        if column.tone is .Some(tone) { pitches.push(tone) }
+        if column.tone is .Some(tone) { pitches.push(tone.clone()) }
     }
     Spectrogram {
-        grid: scan.grid, step: scan.step, pixels: std.enc.base64_encode(scan.pixels.view_of()),
-        columns: scan.columns, notes: note_spans(pitches.view_of(),2),
+        grid: scan.grid, step: scan.step, pixels: std.enc.base64_str(scan.pixels, .Standard),
+        columns: scan.columns.clone(), notes: note_spans(pitches,2),
     }
 }

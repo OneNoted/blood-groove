@@ -2,7 +2,7 @@ namespace groove
 
 test "normalized lag products match finite overlapping dot products" {
     let v: Vec<f64> = [0.2,0.3,-0.5,-0.6,0.23,0.5,-0.001,0.4,0.2]
-    let curve = lag_curve(fft_plan(32)?,v.view_of())?
+    let curve = lag_curve(fft_plan(32)?,v)?
     for k in 0..curve.len() {
         let dot = 0.0
         let power = 0.0
@@ -12,7 +12,7 @@ test "normalized lag products match finite overlapping dot products" {
         }
         assert (curve[k]-2.0*dot/power).abs() < 0.00000001
     }
-    let bad = try { lag_curve(fft_plan(16)?,v.view_of())?; false } catch { Invalid { .. } => true }
+    let bad = try { lag_curve(fft_plan(16)?,v)?; false } catch { Invalid { .. } => true }
     assert bad
 }
 
@@ -21,7 +21,7 @@ test "period detection resolves a loud second harmonic and DC offset" {
     let low = unit_tone(2048,146.83/24000.0,0.16)
     let loud = unit_tone(2048,293.66/24000.0,0.60)
     for i in 0..low.len() { low[i] += loud[i]+0.12 }
-    let result = estimate_period(plan,low.view_of(),0.0001,0.85)?
+    let result = estimate_period(plan,low,0.0001,0.85)?
     assert result.clarity > 0.99
     assert (24000.0/result.period-146.83).abs() < 0.01
     assert result.ac_level > 0.4 && result.ac_level < 0.47
@@ -31,23 +31,23 @@ test "a missing fundamental can be inferred from its second and third harmonics"
     let x = unit_tone(1024,330.0/16000.0,0.45)
     let y = unit_tone(1024,495.0/16000.0,0.45)
     for i in 0..x.len() { x[i] += y[i] }
-    let r = estimate_period(fft_plan(2048)?,x.view_of(),0.0001,0.85)?
+    let r = estimate_period(fft_plan(2048)?,x,0.0001,0.85)?
     assert (16000.0/r.period-165.0).abs() < 0.1
 }
 
 test "silence, broadband noise, sub-gate tones and pure DC have no assigned period" {
     let plan = fft_plan(2048)?
     let data = zeros(1024)
-    assert estimate_period(plan,data.view_of(),0.001,0.8)?.period == 0.0
+    assert estimate_period(plan,data,0.001,0.8)?.period == 0.0
     for i in 0..1024 { data[i] = 0.3 }
-    assert estimate_period(plan,data.view_of(),0.001,0.8)?.period == 0.0
+    assert estimate_period(plan,data,0.001,0.8)?.period == 0.0
     let seed = 711u64
     for i in 0..1024 {
         seed = (seed*16807)%2147483647
         data[i] = seed.to_f64()/1073741824.0-1.0
     }
-    let noise = estimate_period(plan,data.view_of(),0.001,0.8)?
+    let noise = estimate_period(plan,data,0.001,0.8)?
     assert noise.period == 0.0 && noise.clarity < 0.3
     let quiet = unit_tone(1024,0.02,0.0004)
-    assert estimate_period(plan,quiet.view_of(),0.001,0.8)?.period == 0.0
+    assert estimate_period(plan,quiet,0.001,0.8)?.period == 0.0
 }

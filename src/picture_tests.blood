@@ -11,10 +11,10 @@ test "picture header lengths count UTF-8 bytes and locate the embedded image" {
     let source = test_header()
     source[4] = 0u8
     let image: Vec<u8> = [0,129,254,1]
-    let body = picture_body(test_picture(),image.view_of())?
-    write_block(mut source,6,body.view_of(),true)?
-    let meta = metadata(source.view_of())?
-    let found = pictures(source.view_of(),meta)?
+    let body = picture_body(test_picture(),image)?
+    write_block(mut source,6,body,true)?
+    let meta = metadata(source)?
+    let found = pictures(source,meta)?
     assert found.len() == 1 && found[0].block == 1 && found[0].index == 0
     assert found[0].description == "Jardin · 夜" && found[0].width == 240
     assert found[0].offset+4 == source.len() && source[found[0].offset+1] == 129
@@ -24,21 +24,21 @@ test "picture header lengths count UTF-8 bytes and locate the embedded image" {
 test "linked pictures are distinguished without embedding the address in the listing" {
     let p = test_picture()
     p.media = "-->"
-    let link = std.text.to_bytes("cover.png")
-    let body = picture_body(p,link.view_of())?
-    let read = read_picture(body.view_of(),0)?
+    let link = std.bytes.of_str("cover.png")
+    let body = picture_body(p,link)?
+    let read = read_picture(body,0)?
     assert read.linked && read.length == link.len()
     assert !picture_text([read]).contains("cover.png")
 }
 
 test "truncated descriptor fields and invalid media types fail" {
-    let bytes = picture_body(test_picture(),std.text.to_bytes("abc").view_of())?
+    let bytes = picture_body(test_picture(),std.bytes.of_str("abc"))?
     for i in 0..bytes.len() {
         let bad = try { read_picture(bytes[0..i],0)?; false } catch { Invalid { .. } => true }
         assert bad
     }
     bytes[8] = 0u8
-    let bad = try { read_picture(bytes.view_of(),0)?; false } catch { Invalid { .. } => true }
+    let bad = try { read_picture(bytes,0)?; false } catch { Invalid { .. } => true }
     assert bad
 }
 
@@ -46,12 +46,12 @@ test "repeated front covers are allowed and icon roles must be unique" {
     for kind in [1u64,2,3] {
         let p = test_picture()
         p.kind = kind
-        let body = picture_body(p,std.text.to_bytes("abc").view_of())?
+        let body = picture_body(p,std.bytes.of_str("abc"))?
         let source = test_header()
         source[4] = 0u8
-        write_block(mut source,6,body.view_of(),false)?
-        write_block(mut source,6,body.view_of(),true)?
-        let valid = try { pictures(source.view_of(),metadata(source.view_of())?)?.len() == 2 } catch { Invalid { .. } => false }
+        write_block(mut source,6,body,false)?
+        write_block(mut source,6,body,true)?
+        let valid = try { pictures(source,metadata(source)?)?.len() == 2 } catch { Invalid { .. } => false }
         assert valid == (kind == 3)
     }
 }

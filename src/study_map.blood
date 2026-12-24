@@ -1,5 +1,6 @@
 namespace groove
 
+@derive(std.Json)
 struct MapOptions {
     channel: str = "",
     reference: u64 = 440,
@@ -12,7 +13,7 @@ fn map_channel(options: StudyOptions) -> str fails { Invalid } {
     let name = options.map.channel
     if name == "mid" || name == "side" {
         if options.pair.len() != 2 { fail Invalid { why: "mid and side need two monitored channels" } }
-        return name
+        return name.clone()
     }
     let channel = time_field(name,7)?
     for i in 0..options.pair.len() {
@@ -35,9 +36,10 @@ fn start_study_map(opts: StudyOptions, rate: u64) -> Option<Spectrograph> fails 
 }
 
 fn study_map_audio(mut graph: Option<Spectrograph>, audio: Audio, bits: u64, opts: StudyOptions) fails { Invalid } {
-    if graph is .Some(scan) {
+    if std.mem.take(mut graph) is .Some(running) {
+        let scan = running.clone()
         let data = project(audio,bits,map_channel(opts)?)?
-        feed_map(mut scan,data.view_of())?
+        feed_map(mut scan,data)?
         graph = .Some(scan)
     }
 }

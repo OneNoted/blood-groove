@@ -1,5 +1,6 @@
 namespace groove
 
+@derive(std.Json)
 struct Residuals {
     method: u64,
     order: u64,

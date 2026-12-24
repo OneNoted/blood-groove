@@ -1,5 +1,6 @@
 namespace groove
 
+@derive(std.Json)
 struct Damage {
     start_byte: u64,
     end_byte: u64,
@@ -8,6 +9,7 @@ struct Damage {
     reason: str,
 }
 
+@derive(std.Json)
 struct RecoveryReport {
     rate: u64,
     total: u64,
@@ -19,6 +21,7 @@ struct RecoveryReport {
     damage: Vec<Damage> = [],
 }
 
+@derive(std.Json)
 struct Recovery {
     cursor: Cursor,
     report: RecoveryReport,
@@ -40,7 +43,7 @@ fn note_loss(mut state: Recovery, absolute: u64, sample: u64) fails { Invalid } 
     if absolute < state.next_byte || sample < start { fail Invalid { why: "overlap in recovery ledger" } }
     if absolute == state.next_byte && sample == start { return }
     if state.report.damage.len() >= 100000 { fail Invalid { why: "more than 100000 damaged runs" } }
-    let why = if state.why != "" { state.why } else { "missing frame sequence" }
+    let why = if state.why != "" { state.why.clone() } else { "missing frame sequence" }
     state.report.damage.push(Damage {
         start_byte: state.next_byte, end_byte: absolute, start: start, end: sample, reason: why,
     })
@@ -64,7 +67,8 @@ fn note_frame(mut state: Recovery, meta: Metadata, row: Packet) fails { Invalid 
     state.report.frames += 1
 }
 
-fn recovery_end(state: Recovery, meta: Metadata) -> RecoveryReport fails { Invalid } {
+fn recovery_end(scan: Recovery, meta: Metadata) -> RecoveryReport fails { Invalid } {
+    let state = scan.clone()
     if state.cursor.base+state.cursor.consumed != state.cursor.size { fail Invalid { why: "recovery stopped before EOF" } }
     note_loss(mut state,state.cursor.size,meta.info.total)?
     state.report.stale_seek += meta.seek.points.len()-state.seek

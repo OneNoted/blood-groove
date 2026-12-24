@@ -1,6 +1,7 @@
 namespace groove
 
-copy struct Biquad {
+@derive(Copy, std.Json)
+struct Biquad {
     b0: f64,
     b1: f64,
     b2: f64,
@@ -8,12 +9,14 @@ copy struct Biquad {
     a2: f64,
 }
 
-copy struct FilterPair {
+@derive(Copy, std.Json)
+struct FilterPair {
     shelf: Biquad,
     roll: Biquad,
 }
 
-copy struct Polynomial {
+@derive(Copy, std.Json)
+struct Polynomial {
     first: f64,
     middle: f64,
     last: f64,

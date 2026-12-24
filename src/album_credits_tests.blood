@@ -3,7 +3,7 @@ namespace groove
 test "embedded track labels never include source clips or selection paths" {
     let a = album_manifest(test_record())?
     let w = test_album_w(128)?
-    let plan = plan_album(a,[w,w])?
+    let plan = plan_album(a,[w.clone(),w])?
     let tags = credited_album(a,plan.sheet)
     let raw = tags.fields[4].value
     assert raw.contains("Kim") && !raw.contains("input") && !raw.contains("clips")
@@ -25,9 +25,9 @@ test "a damaged track list can be replaced explicitly" {
 test "repeated track lists are ambiguous" {
     let a = album_manifest(test_record())?
     let w = test_album_w(128)?
-    let p = plan_album(a,[w,w])?
+    let p = plan_album(a,[w.clone(),w])?
     let tags = credited_album(a,p.sheet)
-    tags.fields.push(tags.fields[4])
+    tags.fields.push(tags.fields[4].clone())
     let bad = try { embedded_credits(tags,p.sheet)?; false } catch { Invalid { .. } => true }
     assert bad
 }

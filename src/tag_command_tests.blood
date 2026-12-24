@@ -2,12 +2,12 @@ namespace groove
 
 test "the plan accounts for exact padding and preserves media byte counts" {
     let source = test_editable_prefix()?
-    let before = metadata(source.view_of())?
+    let before = metadata(source)?
     let changes = MetadataEdits { padding: "250" }
     let comments = Comments { vendor: "Groove", fields: [tag_field("ARTIST=Test")?] }
     replace_unique(mut changes,before,4,comment_body(comments)?)?
-    let result = changed_prefix(source.view_of(),before,changes)?
-    let after = metadata(result.view_of())?
+    let result = changed_prefix(source,before,changes)?
+    let after = metadata(result)?
     let plan = tag_plan(before,after,source.len()+12345)
     assert plan.input_bytes == 12345+before.audio && plan.output_bytes == 12345+after.audio
     assert plan.output_padding == 250 && plan.input_padding == 20
@@ -18,14 +18,14 @@ test "the plan accounts for exact padding and preserves media byte counts" {
 test "replacing a unique comment does not append another metadata block" {
     let source = test_header()
     source[4] = 0u8
-    write_block(mut source,4,comment_body(test_album())?.view_of(),true)?
-    let before = metadata(source.view_of())?
+    write_block(mut source,4,comment_body(test_album())?,true)?
+    let before = metadata(source)?
     let changes = MetadataEdits { padding: "keep" }
-    let updated = before.comments
+    let updated = before.comments.clone()
     tag_operation(mut updated,"--set","album=New")?
     replace_unique(mut changes,before,4,comment_body(updated)?)?
-    let result = changed_prefix(source.view_of(),before,changes)?
-    let after = metadata(result.view_of())?
+    let result = changed_prefix(source,before,changes)?
+    let after = metadata(result)?
     assert after.blocks.len() == 2 && after.comments.vendor == "Original"
     assert after.comments.fields[2].value == "New"
 }
@@ -34,7 +34,8 @@ test "edit parser retains repeated actions and rejects incomplete or ambiguous c
     let opts = tag_steps(["--set","TITLE=A","--add","TITLE=B","--clear","--pad","4096","--json"])?
     assert opts.actions.len() == 3 && opts.actions[1].value == "TITLE=B" && opts.json
     assert opts.padding == "4096"
-    for args in [[],["--json"],["--pad","-1"],["--load"],["--set"],["--pad","0","--pad","1"],["--unknown","a"]] {
+    let cases: Vec<Vec<str>> = [[],["--json"],["--pad","-1"],["--load"],["--set"],["--pad","0","--pad","1"],["--unknown","a"]]
+    for args in cases {
         let bad = try { tag_steps(args)?; false } catch { Invalid { .. } => true }
         assert bad
     }

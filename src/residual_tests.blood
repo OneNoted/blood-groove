@@ -3,7 +3,7 @@ namespace groove
 test "Rice 2 bits with a warmup, then raw three-bit signed residuals" {
     let v: Vec<u8> = [4,165,55,143,184,0]
     let pos = 0u64
-    let r = residuals(v.view_of(),mut pos,8,1)?
+    let r = residuals(v,mut pos,8,1)?
     assert r.method == 0 && r.order == 1 && r.escapes == 1 && pos == 42
     assert r.values.len() == 7 && r.values[0] == 0i64 && r.values[1] == -1i64 && r.values[2] == 5i64
     assert r.values[3] == -1i64 && r.values[4] == 3i64 && r.values[5] == -4i64 && r.values[6] == 0i64
@@ -12,7 +12,7 @@ test "Rice 2 bits with a warmup, then raw three-bit signed residuals" {
 test "Rice2 supports thirty-bit remainders and zero-width escapes" {
     let v: Vec<u8> = [71,195,255,255,255,247,192]
     let pos = 0u64
-    let r = residuals(v.view_of(),mut pos,2,0)?
+    let r = residuals(v,mut pos,2,0)?
     assert r.method == 1 && r.order == 1 && pos == 55
     assert r.values[0] == 2147483647i64 && r.values[1] == 0i64
 }
@@ -21,7 +21,7 @@ test "invalid folded value and incompatible partition order" {
     let cases: Vec<Vec<u8>> = [[67,195,255,255,255,248],[128],[12],[4],[0,0]]
     for v in cases {
         let pos = 0u64
-        let bad = try { residuals(v.view_of(),mut pos,2,1)?; false } catch { Invalid { .. } => true }
+        let bad = try { residuals(v,mut pos,2,1)?; false } catch { Invalid { .. } => true }
         assert bad
     }
 }

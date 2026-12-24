@@ -1,5 +1,6 @@
 namespace groove
 
+@derive(std.Json)
 struct Chapter {
     number: u64,
     title: str,
@@ -12,7 +13,7 @@ fn public_study_options(options: StudyOptions) -> StudyOptions {
     let public = options
     public.credits = ""
     public.rehearsal.score = ""
-    public
+    public.clone()
 }
 
 fn chapter_layout(sheet: CueSheet, format: Wave, range: Window, gaps: str, credits: Vec<SplitCredit>) -> Vec<Chapter> fails { Invalid } {
@@ -42,7 +43,7 @@ fn study_chapters(fd: std.os.Fd, source: Recording, options: StudyOptions) -> Ve
     for block in meta.blocks {
         if block.kind == 5 {
             let bytes = read_extent(fd,block.offset+4,block.length)?
-            let sheet = read_cues(bytes.view_of())?
+            let sheet = read_cues(bytes)?
             return chapter_layout(sheet,source.format,options.range,options.gaps,track_credits(options.credits,meta.comments,sheet)?)?
         }
     }

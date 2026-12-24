@@ -13,18 +13,18 @@ fn metadata_target(data: [u8], at: u64) -> u64 fails { Invalid } {
 fn read_until(fd: std.os.Fd, mut bytes: Vec<u8>, limit: u64) needs { std.sys.Fs } fails { Invalid, std.sys.IoError } {
     let at = bytes.len()
     if at >= limit { return }
-    let got = std.sys.Fs.read_at(fd,at,limit-at,mut bytes)?
+    let got = read_into(fd,at,limit-at,mut bytes)?
     if got != limit-at { fail Invalid { why: "truncated input at byte ${at+got}" } }
 }
 
 fn read_prefix(fd: std.os.Fd, size: u64) -> Vec<u8> needs { std.sys.Fs } fails { Invalid, std.sys.IoError } {
     let bytes: Vec<u8> = []
     read_until(fd,mut bytes,4)?
-    if !std.bytes.eq(bytes.view_of(),std.text.to_bytes("fLaC").view_of()) { fail Invalid { why: "expected native FLAC" } }
+    if !std.bytes.eq(bytes,std.bytes.of_str("fLaC")) { fail Invalid { why: "expected native FLAC" } }
     for i in 0..65536 {
         let at = bytes.len()
         read_until(fd,mut bytes,at+4)?
-        let target = metadata_target(bytes.view_of(),at)?
+        let target = metadata_target(bytes,at)?
         if target > size { fail Invalid { why: "metadata extends beyond input at byte $at" } }
         read_until(fd,mut bytes,target)?
         if bytes[at] >= 128 { return bytes }

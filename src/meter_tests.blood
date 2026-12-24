@@ -4,8 +4,8 @@ test "measure signed endpoints, zero runs and discontinuities across blocks" {
     let meter = ChannelMeter { start: 200 }
     let a: Vec<i64> = [0,-128,-128,0,0]
     let b: Vec<i64> = [0,127,127,127,-128]
-    feed_meter(mut meter,a.view_of(),8)
-    feed_meter(mut meter,b.view_of(),8)
+    feed_meter(mut meter,a,8)
+    feed_meter(mut meter,b,8)
     let result = finish_meter(meter,8)?
     assert result.minimum == -128i64 && result.maximum == 127i64
     assert result.peak_at == 201 && result.peak == 128 && (result.peak_db ?? 1.0) == 0.0
@@ -18,7 +18,7 @@ test "measure signed endpoints, zero runs and discontinuities across blocks" {
 test "silence keeps logarithmic levels undefined" {
     let meter = ChannelMeter { start: 17 }
     let v: Vec<i64> = [0,0,0]
-    feed_meter(mut meter,v.view_of(),24)
+    feed_meter(mut meter,v,24)
     let result = finish_meter(meter,24)?
     assert result.peak_db is .None && result.rms_db is .None && result.crest_db is .None
     assert result.peak_at == 17 && result.longest_zero == 3 && result.zero_at == 17
@@ -29,7 +29,7 @@ test "silence keeps logarithmic levels undefined" {
 test "tiny AC variation survives a near full-scale DC component" {
     let meter = ChannelMeter {}
     let v: Vec<i64> = [2147483645,2147483647,2147483645,2147483647]
-    feed_meter(mut meter,v.view_of(),32)
+    feed_meter(mut meter,v,32)
     let result = finish_meter(meter,32)?
     assert (result.ac_rms-1.0).abs() < 0.000001 && result.dc == 2147483646.0
 }
@@ -37,7 +37,7 @@ test "tiny AC variation survives a near full-scale DC component" {
 test "balanced square wave has zero crest and exact RMS" {
     let meter = ChannelMeter {}
     let v: Vec<i64> = [-16384,16384,-16384,16384]
-    feed_meter(mut meter,v.view_of(),16)
+    feed_meter(mut meter,v,16)
     let result = finish_meter(meter,16)?
     assert result.rms == 16384.0 && result.ac_rms == result.rms
     assert ((result.rms_db ?? 0.0)+6.0206).abs() < 0.0001

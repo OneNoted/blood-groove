@@ -1,5 +1,6 @@
 namespace groove
 
+@derive(std.Json)
 struct StudyOptions {
     title: str,
     range: Window,
@@ -17,7 +18,7 @@ struct StudyOptions {
 fn study_title(source: Recording) -> str {
     if source.native is .Some(meta) {
         for tag in meta.comments.fields {
-            if tag.name.to_ascii_lowercase() == "title" && tag.value.len() > 0 && tag.value.len() <= 240 { return printable(tag.value) }
+            if std.text.ascii_lower_str(tag.name) == "title" && tag.value.len() > 0 && tag.value.len() <= 240 { return printable(tag.value) }
         }
     }
     "Listening study"
@@ -32,21 +33,21 @@ fn study_options(args: Vec<str>, source: Recording) -> StudyOptions fails { Inva
     while i < args.len() {
         let key = args[i]
         if seen.contains(key) { fail Invalid { why: "repeated study option: $key" } }
-        seen.insert(key,true)
+        seen.insert(key.clone(),true)
         i += 1
         if key == "--tune" { options.map.tune = true }
         else if key == "--tracks" { options.tracks = true }
         else if key == "--review" { options.review = true }
         else if key == "--score" && i < args.len() && args[i] != "" {
-            options.rehearsal.score = args[i]
+            options.rehearsal.score = args[i].clone()
             i += 1
         } else if key == "--count-in" && i < args.len() {
             let _ = edit_position(args[i],w.rate)?
-            options.rehearsal.count_in = args[i]
+            options.rehearsal.count_in = args[i].clone()
             i += 1
         } else if key == "--take" && i < args.len() {
             let _ = time_field(args[i],w.channels-1)?
-            options.rehearsal.take = args[i]
+            options.rehearsal.take = args[i].clone()
             i += 1
         } else if key == "--tolerance" && i < args.len() {
             options.rehearsal.tolerance = lesson_number(args[i],100)?
@@ -58,28 +59,28 @@ fn study_options(args: Vec<str>, source: Recording) -> StudyOptions fails { Inva
             i += 1
         }
         else if key == "--credits" && i < args.len() && args[i] != "" {
-            options.credits = args[i]
+            options.credits = args[i].clone()
             i += 1
         } else if key == "--gaps" && i < args.len() {
-            options.gaps = args[i]
+            options.gaps = args[i].clone()
             i += 1
         } else if key == "--art" && i < args.len() {
             if source.native is .None { fail Invalid { why: "study art requires FLAC" } }
-            options.art = .Some(time_field(args[i],65535)?)
+            options.art = .Some(time_field(args[i].clone(),65535)?)
             i += 1
         }
         else if key == "--map" && i < args.len() {
-            options.map.channel = args[i]
+            options.map.channel = args[i].clone()
             i += 1
         } else if key == "--columns" && i < args.len() {
-            options.map.columns = time_field(args[i],512)?
+            options.map.columns = time_field(args[i].clone(),512)?
             i += 1
         } else if key == "--size" && i < args.len() {
-            options.map.size = time_field(args[i],4096)?
+            options.map.size = time_field(args[i].clone(),4096)?
             i += 1
         } else if key == "--title" && i < args.len() {
             if args[i].len() == 0 || args[i].len() > 240 { fail Invalid { why: "expected a title of 1 to 240 bytes" } }
-            options.title = printable(args[i])
+            options.title = printable(args[i].clone())
             i += 1
         } else if key == "--range" && i+1 < args.len() {
             options.range = resolved_window(selection_range(args[i],args[i+1],w.rate)?,w.total)?
@@ -109,7 +110,7 @@ fn study_options(args: Vec<str>, source: Recording) -> StudyOptions fails { Inva
     } else if seen.contains("--size") || seen.contains("--columns") || options.map.tune {
         fail Invalid { why: "use --map CHANNEL with --size, --columns or --tune" }
     }
-    options
+    options.clone()
 }
 
 fn inline_json(text: str) -> str {

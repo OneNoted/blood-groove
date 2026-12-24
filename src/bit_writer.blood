@@ -1,5 +1,6 @@
 namespace groove
 
+@derive(std.Json)
 struct BitWriter {
     bytes: Vec<u8> = [],
     partial: u64 = 0,

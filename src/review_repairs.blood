@@ -13,10 +13,10 @@ fn review_repairs(source: Recording, range: Window) -> Vec<ReviewEvent> fails { 
                 let b = if range.end < span.end { range.end } else { span.end }
                 let context = surround_window(range,a,b,source.format.rate/4)
                 result.push(ReviewEvent {
-                    label: label, at: a, range: context, kind: kind, detail: "${b-a} samples",
+                    label: label.clone(), at: a, range: context, kind: kind.clone(), detail: "${b-a} samples",
                 })
             }
         }
     }
-    result
+    result.clone()
 }

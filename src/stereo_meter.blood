@@ -1,5 +1,6 @@
 namespace groove
 
+@derive(std.Json)
 struct StereoMeter {
     count: u64 = 0,
     mean_left: f64 = 0.0,
@@ -11,6 +12,7 @@ struct StereoMeter {
     side_power: f64 = 0.0,
 }
 
+@derive(std.Json)
 struct StereoLevels {
     correlation: Option<f64> = .None,
     mid_db: Option<f64> = .None,

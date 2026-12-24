@@ -1,6 +1,7 @@
 namespace groove
 
-copy struct BodyMode {
+@derive(Copy, std.Json)
+struct BodyMode {
     cosine: f64,
     sine: f64,
     input: f64,
@@ -21,6 +22,7 @@ fn vibrate_board(mut mode: BodyMode, x: f64) -> f64 {
     current
 }
 
+@derive(std.Json)
 struct Pluck {
     loop_state: StringLoop,
     air: BodyMode,

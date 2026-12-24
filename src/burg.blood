@@ -1,5 +1,6 @@
 namespace groove
 
+@derive(std.Json)
 struct Predictor {
     weights: Vec<f64>,
 }
@@ -8,7 +9,7 @@ fn burg(samples: [i64], limit: u64) -> Vec<Predictor> {
     let choices: Vec<Predictor> = []
     let forward: Vec<f64> = []
     for value in samples { forward.push(value.to_f64()) }
-    let backward = forward
+    let backward = forward.clone()
     let previous: Vec<f64> = []
     let count = samples.len()
     for order in 1..limit+1 {
@@ -28,8 +29,8 @@ fn burg(samples: [i64], limit: u64) -> Vec<Predictor> {
             next.push(previous[i]-reflection*previous[previous.len()-1-i])
         }
         next.push(reflection)
-        choices.push(Predictor { weights: next })
-        previous = next
+        choices.push(Predictor { weights: next.clone() })
+        previous = next.clone()
         if reflection.abs() >= 1.0 { break }
         let at = count
         while at > order {

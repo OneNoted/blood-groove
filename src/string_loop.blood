@@ -1,12 +1,14 @@
 namespace groove
 
-copy struct StringTone {
+@derive(Copy, std.Json)
+struct StringTone {
     pick: f64,
     loss: f64,
     decay: f64,
     noise: f64,
 }
 
+@derive(std.Json)
 struct StringLoop {
     history: Vec<f64> = [],
     older: f64 = 0.0,
@@ -39,7 +41,8 @@ fn damp_string(mut loop_state: StringLoop, value: f64) {
     loop_state.previous = value
 }
 
-fn strike_string(hz: f64, tone: StringTone, seed: u64) -> StringLoop {
+fn strike_string(hz: f64, tone: StringTone, origin: u64) -> StringLoop {
+    let seed = origin
     let sustain = (-6.907755279/(tone.decay*hz)).exp()
     let omega = 6.283185307179586*hz/16000.0
     let limit = (1.0-sustain)/(2.0-2.0*omega.cos())
@@ -58,7 +61,7 @@ fn strike_string(hz: f64, tone: StringTone, seed: u64) -> StringLoop {
 
 fn string_step(mut state: StringLoop, hz: f64) -> f64 {
     let position = state.history.len().to_f64()+1.0-16000.0/hz
-    let value = state.sustain*string_tap(state.history.view_of(),position)
+    let value = state.sustain*string_tap(state.history,position)
     damp_string(mut state,value)
     value
 }

@@ -10,7 +10,8 @@ test "a loud phrase keeps moderately quiet blocks while removing the noise floor
 }
 
 test "silence and short material have no integrated level" {
-    for values in [[0.0,0.0],[0.00000000001]] {
+    let cases: Vec<Vec<f64>> = [[0.0,0.0],[0.00000000001]]
+    for values in cases {
         let r = integrated_levels(values)
         assert r.lufs is .None && r.gate is .None && r.retained == 0
         assert loud_range(values) is .None

@@ -14,7 +14,7 @@ fn pack_clip(mut out: [u64], index: u64, cut: Cut) {
 @export("slice")
 fn preview_slice(words: [u64], start: u64, end: u64, left: u32, right: u32, mut out: [u64]) -> u32 {
     if words.len() == 0 || words.len()%7 != 0 || words.len() > 1792 || left > right { return 0u32 }
-    let region = Window { start: start, end: end }
+    let area = Window { start: start, end: end }
     let span = Window { start: left.to_u64(), end: right.to_u64() }
     let divide = left == right
     let passes = if divide { 2u64 } else { 1u64 }
@@ -27,7 +27,7 @@ fn preview_slice(words: [u64], start: u64, end: u64, left: u32, right: u32, mut 
         let grid = CutGrid {}
         for i in 0..words.len()/7 {
             let cut = unpack_cut(words,i)
-            if advance_cut(mut grid,cut,region) != 0 { return 0u32 }
+            if advance_cut(mut grid,cut,area) != 0 { return 0u32 }
             let part = cut_part(cut,grid.last,span)
             if !part.valid { return 0u32 }
             if part.keep {

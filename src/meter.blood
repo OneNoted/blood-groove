@@ -1,5 +1,6 @@
 namespace groove
 
+@derive(std.Json)
 struct Levels {
     minimum: i64 = 0,
     maximum: i64 = 0,
@@ -22,6 +23,7 @@ struct Levels {
     step_at: u64 = 0,
 }
 
+@derive(std.Json)
 struct ChannelMeter {
     start: u64 = 0,
     count: u64 = 0,
@@ -68,7 +70,7 @@ fn feed_meter(mut meter: ChannelMeter, values: [i64], depth: u64) {
             }
         } else {
             meter.zero_run = 0
-            let sign = value.signum()
+            let sign = (if value < 0 { -1i64 } else { 1i64 })
             if meter.sign != 0i64 && sign != meter.sign { r.crossings += 1 }
             meter.sign = sign
         }

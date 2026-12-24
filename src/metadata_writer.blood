@@ -46,24 +46,24 @@ fn seek_body(points: Vec<SeekPoint>) -> Vec<u8> {
 }
 
 fn channel_tags(w: Wave, tags: Comments) -> Comments fails { Invalid } {
-    let output = tags
+    let output = tags.clone()
     for field in tags.fields {
-        if field.name.to_ascii_lowercase() == "waveformatextensible_channel_mask" { fail Invalid { why: "channel mask is derived from the WAVE input" } }
+        if std.text.ascii_lower_str(field.name) == "waveformatextensible_channel_mask" { fail Invalid { why: "channel mask is derived from the WAVE input" } }
     }
     if w.mask != 0 && w.mask != default_mask(w.channels) {
-        if w.mask.count_ones() != w.channels { fail Invalid { why: "invalid channel mask" } }
+        if w.mask.popcount() != w.channels { fail Invalid { why: "invalid channel mask" } }
         let bytes: Vec<u8> = []
         put_be(mut bytes,w.mask,4)
-        let mask = std.enc.hex_str(bytes.view_of())
+        let mask = std.enc.hex_str(bytes)
         output.fields.push(TagField { name: "WAVEFORMATEXTENSIBLE_CHANNEL_MASK", value: "0x$mask" })
     }
     output
 }
 
 fn flac_prefix(info: StreamInfo, points: Vec<SeekPoint>, tags: Comments) -> Vec<u8> fails { Invalid } {
-    let dest = std.text.to_bytes("fLaC")
-    write_block(mut dest,0,stream_body(info).view_of(),false)?
-    if points.len() != 0 { write_block(mut dest,3,seek_body(points).view_of(),false)? }
-    write_block(mut dest,4,comment_body(tags)?.view_of(),true)?
+    let dest = std.bytes.of_str("fLaC")
+    write_block(mut dest,0,stream_body(info),false)?
+    if points.len() != 0 { write_block(mut dest,3,seek_body(points),false)? }
+    write_block(mut dest,4,comment_body(tags)?,true)?
     dest
 }

@@ -34,7 +34,7 @@ fn best_partitions(mut plan: PlanePlan, folded: Vec<u64>, order: u64, limit: u64
             plan.parameter_bits = if use_wide { 5u64 } else { 4u64 }
             plan.partition_order = level
             plan.parts = if use_wide { wide } else { narrow }
-            plan.folded = folded
+            plan.folded = folded.clone()
         }
     }
 }

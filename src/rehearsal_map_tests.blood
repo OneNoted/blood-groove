@@ -8,7 +8,7 @@ test "nonconcert practice sessions agree with the spectral overlay" {
     tune_rehearsal_map(mut opts,.Some(practice))
     assert opts.map.reference == 432
     let scan = start_study_map(opts,16000)? ?? fail Invalid { why: "missing map" }
-    feed_map(mut scan,unit_tone(8000,432.0/16000.0,0.6).view_of())?
+    feed_map(mut scan,unit_tone(8000,432.0/16000.0,0.6))?
     let result = finish_map(scan)?
     let center = result.columns[2]
     let pitch = center.tone ?? fail Invalid { why: "missing tone" }

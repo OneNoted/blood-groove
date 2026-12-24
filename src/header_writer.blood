@@ -39,6 +39,6 @@ fn make_header(info: Wave, count: u64, number: u64, variable: bool, assignment: 
     if rate == 12 { put_be(mut header,info.rate/1000,1) }
     if rate == 13 { put_be(mut header,info.rate,2) }
     if rate == 14 { put_be(mut header,info.rate/10,2) }
-    header.push(crc8(header.view_of()).to_u8())
+    header.push(crc8(header).to_u8())
     header
 }

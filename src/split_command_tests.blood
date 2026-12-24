@@ -4,7 +4,8 @@ test "split command accepts each option once and requires an explicit filename p
     let opts = split_options(["build/set","--gaps","previous","--credits","parts.json","--plan","--json"])?
     assert opts.prefix == "build/set" && opts.plan && opts.json && opts.credits == "parts.json"
     assert opts.gaps == "previous"
-    for args in [[],[""],["A","--plan","--plan"],["A","--bad"],["A","--credits"],["A","--gaps","other"],["A","--gaps","next","--gaps","previous"]] {
+    let cases: Vec<Vec<str>> = [[],[""],["A","--plan","--plan"],["A","--bad"],["A","--credits"],["A","--gaps","other"],["A","--gaps","next","--gaps","previous"]]
+    for args in cases {
         let bad = try { split_options(args)?; false } catch { Invalid { .. } => true }
         assert bad
     }

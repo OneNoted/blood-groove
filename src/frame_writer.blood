@@ -2,7 +2,7 @@ namespace groove
 
 fn close_frame(mut sink: BitWriter, table: [u64]) {
     flush_bits(mut sink)
-    let check = crc16(sink.bytes.view_of(),table)
+    let check = crc16(sink.bytes,table)
     put_be(mut sink.bytes,check,2)
 }
 

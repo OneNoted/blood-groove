@@ -1,6 +1,7 @@
 namespace groove
 
-copy struct Cut {
+@derive(Copy, std.Json)
+struct Cut {
     start: u64,
     end: u64,
     join: u64 = 0,
@@ -10,7 +11,8 @@ copy struct Cut {
     reverse: bool = false,
 }
 
-copy struct CutGrid {
+@derive(Copy, std.Json)
+struct CutGrid {
     samples: u64 = 0,
     clips: u64 = 0,
     last: u64 = 0,

@@ -30,7 +30,7 @@ fn cue_text(sheet: CueSheet) -> str fails { Invalid } {
     let lead = sheet.tracks[sheet.tracks.len()-1]
     text.push_str("REM FLAC__lead-in ${sheet.lead_in}\n")
     text.push_str("REM FLAC__lead-out ${lead.number} ${lead.offset}\n")
-    std.text.from_utf8_slice(text.view_of()) ?? ""
+    std.text.from_utf8_slice(text) ?? ""
 }
 
 fn cue_stamp(value: str) -> u64 fails { Invalid } {

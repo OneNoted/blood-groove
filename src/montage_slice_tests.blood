@@ -40,13 +40,13 @@ test "all admitted output slices reproduce their original integer samples" {
 test "packed divide preserves edges and fails cleanly within a fade" {
     let words: Vec<u64> = [17,30,0,815,3,2,1]
     let result: Vec<u64> = [0,0,0,0,0,0,0,0,0,0,0,0,0,0]
-    assert preview_slice(words.view_of(),17,100,5,5,mut result) == 2
-    let a = unpack_cut(result.view_of(),0)
-    let b = unpack_cut(result.view_of(),1)
+    assert preview_slice(words,17,100,5,5,mut result) == 2
+    let a = unpack_cut(result,0)
+    let b = unpack_cut(result,1)
     assert a.start == 25 && a.end == 30 && a.fade_in == 3 && a.fade_out == 0
     assert b.start == 17 && b.end == 25 && b.fade_in == 0 && b.fade_out == 2 && b.gain == 815
-    assert preview_slice(words.view_of(),17,100,2,2,mut result) == 0
-    assert preview_slice(words.view_of(),17,100,4,10,mut result) == 1
+    assert preview_slice(words,17,100,2,2,mut result) == 0
+    assert preview_slice(words,17,100,4,10,mut result) == 1
     assert result[0] == 20 && result[1] == 26
-    assert preview_slice(words.view_of(),17,100,4,14,mut result) == 0
+    assert preview_slice(words,17,100,4,14,mut result) == 0
 }

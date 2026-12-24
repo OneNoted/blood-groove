@@ -1,6 +1,7 @@
 namespace groove
 
-copy struct PitchConfig {
+@derive(Copy, std.Json)
+struct PitchConfig {
     rate: u64,
     size: u64,
     hop: u64,
@@ -11,6 +12,7 @@ copy struct PitchConfig {
     reference: u64 = 440,
 }
 
+@derive(std.Json)
 struct PitchFrame {
     start: u64,
     end: u64,
@@ -22,6 +24,7 @@ struct PitchFrame {
     ac_db: Option<f64>,
 }
 
+@derive(std.Json)
 struct PitchTracker {
     plan: FourierPlan,
     config: PitchConfig,
@@ -33,7 +36,7 @@ struct PitchTracker {
 }
 
 fn pitch_tracker(cfg: PitchConfig, start: u64) -> PitchTracker fails { Invalid } {
-    if cfg.size < 64 || cfg.size > 32768 || !cfg.size.is_power_of_two() {
+    if cfg.size < 64 || cfg.size > 32768 || (cfg.size.popcount() != 1) {
         fail Invalid { why: "pitch window must be a power of two from 64 to 32768" }
     }
     if cfg.hop < cfg.size/16 || cfg.hop > cfg.size {
@@ -57,7 +60,7 @@ fn capture_pitch(mut tracker: PitchTracker) fails { Invalid } {
     let offset = tracker.seen-n
     let samples: Vec<f64> = []
     for i in 0..n { samples.push(tracker.input[(offset+i)%cfg.size]) }
-    let result = analyze_pitch(tracker.plan,cfg,tracker.start+offset,samples.view_of())?
+    let result = analyze_pitch(tracker.plan,cfg,tracker.start+offset,samples)?
     tracker.frames.push(result)
     tracker.last = tracker.seen
 }
@@ -96,5 +99,5 @@ fn feed_pitch(mut tracker: PitchTracker, values: [f64]) fails { Invalid } {
 fn finish_pitch(mut tracker: PitchTracker) -> Vec<PitchFrame> fails { Invalid } {
     if tracker.seen == 0 { fail Invalid { why: "empty pitch selection" } }
     if tracker.last != tracker.seen { capture_pitch(mut tracker)? }
-    tracker.frames
+    tracker.frames.clone()
 }

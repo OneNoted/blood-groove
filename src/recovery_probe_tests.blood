@@ -1,8 +1,8 @@
 namespace groove
 
 fn test_probe(raw: Vec<u8>, at: u64, length: u64, eof: bool) -> Probe fails { Invalid } {
-    let info = metadata(raw.view_of())?.info
-    probe_frame(raw[0..length],at,info,crc_table().view_of(),eof)
+    let info = metadata(raw)?.info
+    probe_frame(raw[0..length],at,info,crc_table(),eof)
 }
 
 test "a broken second header does not disqualify an intact first packet" {

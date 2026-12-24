@@ -1,5 +1,6 @@
 namespace groove
 
+@derive(std.Json)
 struct FrameHeader {
     variable: bool,
     number: u64,

@@ -1,5 +1,6 @@
 namespace groove
 
+@derive(std.Json)
 struct Column {
     start: u64,
     end: u64,
@@ -8,6 +9,7 @@ struct Column {
     rms: f64,
 }
 
+@derive(std.Json)
 struct Bins {
     window: Window,
     limit: u64,

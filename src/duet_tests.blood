@@ -21,8 +21,8 @@ test "sample-clock rests leave exactly zeroed bytes on both sides" {
     let a = read_lesson("duet 120 432\n_ 1\nA4 1\n_ 1\n")?
     let wav = render_duet(a)?
     assert wav.len() == 44+4000
-    for i in 44..44+333*4 { assert wav[i] == 0 }
-    for i in 44+667*4..wav.len() { assert wav[i] == 0 }
+    for i in 44u64..44+333*4 { assert wav[i] == 0 }
+    for i in 44u64+667*4..wav.len() { assert wav[i] == 0 }
 }
 
 test "the reed integrates delayed vibrato without moving the reference pitch" {

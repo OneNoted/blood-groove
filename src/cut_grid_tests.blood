@@ -31,10 +31,10 @@ test "three overlapping cuts and invalid source bounds fail without advancing" {
 test "packed editor geometry keeps source positions above four gigasamples" {
     let packed: Vec<u64> = [5000000000,5000000020,0,1000,0,0,0,5000000000,5000000032,5,800,0,6,1]
     let offsets: Vec<u64> = [0,0,0]
-    assert arrange_edits(packed.view_of(),5000000000,5000000100,mut offsets) == 0
+    assert arrange_edits(packed,5000000000,5000000100,mut offsets) == 0
     assert offsets[0] == 0 && offsets[1] == 15 && offsets[2] == 47
     packed[9] = 26
-    assert arrange_edits(packed.view_of(),5000000000,5000000100,mut offsets) == 104
+    assert arrange_edits(packed,5000000000,5000000100,mut offsets) == 104
 }
 
 test "gain and reversal have precise per-sample endpoints" {

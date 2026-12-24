@@ -19,7 +19,7 @@ test "channel routing validates selected source and output formats" {
     let mono = lane_format(lane,.None)?
     assert mono.bits == 24 && mono.channels == 1 && mono.mask == 4 && mono.total == 800
     let other = open_lane(b,500,0,Window { start: 50, end: 850 })?
-    let stereo = lane_format(lane,.Some(other))?
+    let stereo = lane_format(lane,.Some(other.clone()))?
     assert stereo.bits == 32 && stereo.mask == 3 && stereo.channels == 2 && stereo.total == 800
     let invalid = try { open_lane(a,500,8,Window { start: 0, end: 1 })?; false } catch { Invalid { .. } => true }
     assert invalid

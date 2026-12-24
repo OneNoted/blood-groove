@@ -7,7 +7,7 @@ test "complex FFT matches a direct transform on a small signal" {
         x.real[i] = ((i*11)%13).to_f64()-6.0
         x.imag[i] = ((i*3)%7).to_f64()-3.0
     }
-    let before = x
+    let before = x.clone()
     transform(plan,mut x,false)?
     for k in 0..16 {
         let re = 0.0

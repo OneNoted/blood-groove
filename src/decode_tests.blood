@@ -26,29 +26,29 @@ test "side difference needs one more bit than a signed PCM sample" {
 
 test "packet decoder consumes exactly the two coded channels" {
     let v = test_track(false)
-    let report = metadata(v.view_of())?
-    let indexes = packets(v.view_of(),report)?
-    let plane = decode_packet(v.view_of(),report.info,indexes[1])?
+    let report = metadata(v)?
+    let indexes = packets(v,report)?
+    let plane = decode_packet(v,report.info,indexes[1])?
     assert plane.channels.len() == 2 && plane.channels[0].len() == 7
     assert plane.channels[0][0] == -8i64 && plane.channels[1][6] == 0i64
     assert plane.coding[0].kind == "constant" && plane.coding[1].length_bits == 24
     let short = indexes[1]
     short.length -= 1
-    let bad = try { decode_packet(v.view_of(),report.info,short)?; false } catch { Invalid { .. } => true }
+    let bad = try { decode_packet(v,report.info,short)?; false } catch { Invalid { .. } => true }
     assert bad
 }
 
 test "exact range spans a frame boundary in a stream with unknown length" {
     let v = test_track(false)
     v[25] = 0u8
-    let bytes = decode_wave(v.view_of(),13,18)?
-    let w = wave(bytes.view_of())?
+    let bytes = decode_wave(v,13,18)?
+    let w = wave(bytes)?
     assert w.total == 5 && w.rate == 44100 && bytes.len() == 64
-    let a = pcm_read(bytes.view_of(),w,0,w.total)?
+    let a = pcm_read(bytes,w,0,w.total)?
     assert a.channels[0][4] == -8i64 && a.channels[1][0] == 0i64
-    let whole = decode_wave(v.view_of(),0,0)?
-    assert wave(whole.view_of())?.total == 23
-    let bad = try { decode_wave(v.view_of(),0,24)?; false } catch { Invalid { .. } => true }
+    let whole = decode_wave(v,0,0)?
+    assert wave(whole)?.total == 23
+    let bad = try { decode_wave(v,0,24)?; false } catch { Invalid { .. } => true }
     assert bad
 }
 

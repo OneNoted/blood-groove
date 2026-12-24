@@ -1,10 +1,12 @@
 namespace groove
 
-copy struct CueIndex {
+@derive(Copy, std.Json)
+struct CueIndex {
     number: u64,
     offset: u64,
 }
 
+@derive(std.Json)
 struct CueTrack {
     number: u64,
     offset: u64,
@@ -14,6 +16,7 @@ struct CueTrack {
     indices: Vec<CueIndex> = [],
 }
 
+@derive(std.Json)
 struct CueSheet {
     catalog: str = "",
     lead_in: u64 = 0,

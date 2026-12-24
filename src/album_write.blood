@@ -4,9 +4,9 @@ fn album_prefix(album: Album, plan: AlbumPlan, track: Track) -> Vec<u8> fails { 
     if track.info.total != plan.samples { fail Invalid { why: "album duration differs from plan" } }
     if track.index.mark != track.index.marks.len() { fail Invalid { why: "unfinished cue seek table" } }
     let raw = track_prefix(track,credited_album(album,plan.sheet))?
-    let meta = metadata(raw.view_of())?
-    let changes = cue_revision(meta,.Some(plan.sheet),"4096")?
-    changed_prefix(raw.view_of(),meta,changes)?
+    let meta = metadata(raw)?
+    let changes = cue_revision(meta,.Some(plan.sheet.clone()),"4096")?
+    changed_prefix(raw,meta,changes)?
 }
 
 fn written_samples(session: Assembly) -> u64 {
@@ -29,7 +29,7 @@ fn write_album(album: Album, mut plan: AlbumPlan, dest: str, paths: Vec<str>, fo
         if item.input == 0 {
             write_gap(output,mut session,item.end)?
         } else {
-            let job = Selection { path: paths[item.input-1], range: Window { start: item.start, end: item.end } }
+            let job = Selection { path: paths[item.input-1].clone(), range: Window { start: item.start, end: item.end } }
             copy_selection(job,i+1 == plan.items.len(),output,mut session)?
         }
     }

@@ -1,5 +1,6 @@
 namespace groove
 
+@derive(std.Json)
 struct WaveDirectory {
     next: u64 = 12,
     end: u64,

@@ -1,11 +1,13 @@
 namespace groove
 
+@derive(std.Json)
 struct Tuning {
     midi: i64,
     name: str,
     cents: f64,
 }
 
+@derive(std.Json)
 struct SpectralPeak {
     bin: u64,
     hz: f64,
@@ -46,16 +48,16 @@ fn find_peaks(values: [f64], step: f64, limit: u64, reference: u64) -> Vec<Spect
         if values[i] < 0.000001 || values[i] <= values[i-1] || values[i] < values[i+1] { continue }
         let peak = peak_bin(values,i,step,reference)
         let at = result.len()
-        if at < limit { result.push(peak) }
+        if at < limit { result.push(peak.clone()) }
         else {
             if peak.db <= result[at-1].db { continue }
             at -= 1
         }
         while at > 0 && result[at-1].db < peak.db {
-            result[at] = result[at-1]
+            result[at] = result[at-1].clone()
             at -= 1
         }
         result[at] = peak
     }
-    result
+    result.clone()
 }

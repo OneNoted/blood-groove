@@ -1,11 +1,13 @@
 namespace groove
 
+@derive(std.Json)
 struct PartialBand {
     hz: f64,
     amplitude: f64,
     relative: Option<f64> = .None,
 }
 
+@derive(std.Json)
 struct HarmonicProfile {
     start: u64,
     end: u64,
@@ -46,7 +48,7 @@ fn harmonic_profile(samples: [f64], start: u64, rate: u64, hz: f64) -> Option<Ha
     for harmonic in 1..9 {
         let frequency = harmonic.to_f64()*hz
         if frequency+2.0*resolution >= 0.5*rate.to_f64() { break }
-        let amplitude = 2.0*partial_projection(window.view_of(),circle*frequency/rate.to_f64())/gain
+        let amplitude = 2.0*partial_projection(window,circle*frequency/rate.to_f64())/gain
         profile.bands.push(PartialBand { hz: frequency, amplitude: amplitude })
         if amplitude > peak {
             profile.dominant = harmonic

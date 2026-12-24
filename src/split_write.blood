@@ -1,5 +1,6 @@
 namespace groove
 
+@derive(std.Json)
 struct SplitPath {
     dest: str,
     stage: str,
@@ -39,7 +40,7 @@ fn stage_split(source: std.os.Fd, mut scan: SpliceReader, info: StreamInfo, w: W
     let complete = false
     defer { if !complete { let _ = try std.sys.Fs.remove(path.stage) } }
     defer { let _ = try std.sys.Fs.close(move output) }
-    std.sys.Fs.write_all(output,prefix.view_of())?
+    std.sys.Fs.write_all(output,prefix)?
     copy_extent(input,output,0,track.bytes)?
     complete = true
     item.reused = track.reused
@@ -51,11 +52,11 @@ fn split_album(source: std.os.Fd, size: u64, meta: Metadata, w: Wave, prefix: st
     let origin = SeekPoint { sample: 0, offset: 0, count: 0 }
     let scan = SpliceReader { cursor: begin_cursor(meta,origin,size) }
     let stages: Vec<str> = []
-    defer { for name in stages { let _ = try std.sys.Fs.remove(name) } }
+    defer { for i in 0u64..stages.len() { let _ = try std.sys.Fs.remove(stages[i]) } }
     for i in 0..items.len() {
-        let item = items[i]
+        let item = items[i].clone()
         stage_split(source,mut scan,meta.info,w,mut item,paths[i])?
-        stages.push(paths[i].stage)
+        stages.push(paths[i].stage.clone())
         items[i] = item
     }
     if scan.cursor.base+scan.cursor.consumed != size || scan.retained is .Some {

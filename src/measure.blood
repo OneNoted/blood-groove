@@ -1,11 +1,13 @@
 namespace groove
 
+@derive(std.Json)
 struct MeasureOptions {
     range: Window = Window { start: 0, end: 0 },
     bins: u64 = 0,
     json: bool = false,
 }
 
+@derive(std.Json)
 struct Measurement {
     rate: u64,
     bits: u64,
@@ -15,6 +17,7 @@ struct Measurement {
     stereo: Option<StereoLevels> = .None,
 }
 
+@derive(std.Json)
 struct MeasurementState {
     report: Measurement,
     meters: Vec<ChannelMeter> = [],
@@ -36,21 +39,21 @@ fn measure_audio(mut state: MeasurementState, audio: Audio) fails { Invalid } {
     for c in 0..audio.channels.len() {
         let plane = audio.channels[c]
         if plane.len() != audio.channels[0].len() { fail Invalid { why: "incomplete measurement block" } }
-        feed_meter(mut state.meters[c],plane.view_of(),state.report.bits)
-        if state.bins.len() != 0 { feed_bins(mut state.bins[c],plane.view_of()) }
+        feed_meter(mut state.meters[c],plane,state.report.bits)
+        if state.bins.len() != 0 { feed_bins(mut state.bins[c],plane) }
     }
     if audio.channels.len() == 2 {
-        feed_stereo(mut state.stereo,audio.channels[0].view_of(),audio.channels[1].view_of())
+        feed_stereo(mut state.stereo,audio.channels[0],audio.channels[1])
     }
 }
 
 fn measurement(state: MeasurementState) -> Measurement fails { Invalid } {
-    let report = state.report
+    let report = state.report.clone()
     for meter in state.meters {
         if meter.count != report.range.end-report.range.start { fail Invalid { why: "incomplete measurement" } }
         report.channels.push(finish_meter(meter,report.bits)?)
     }
-    for bins in state.bins { report.waveform.push(bins.rows) }
+    for bins in state.bins { report.waveform.push(bins.rows.clone()) }
     if state.meters.len() == 2 { report.stereo = .Some(stereo_levels(state.stereo,report.bits)) }
     report
 }

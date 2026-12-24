@@ -14,9 +14,9 @@ test "montage-show refuses conflicting copies and impossible playback lengths" {
     let tags = montage_credit(Comments {},test_montage())
     for i in 0..4 {
         let w = stream_format(44100,2,16,0,20)?
-        let invalid = tags
+        let invalid = tags.clone()
         if i == 0 { invalid = Comments {} }
-        if i == 1 { invalid.fields.push(tags.fields[1]) }
+        if i == 1 { invalid.fields.push(tags.fields[1].clone()) }
         if i == 2 { w.total = 21 }
         if i == 3 { w.rate = 22050 }
         let bad = try { recovered_montage(invalid,w)?; false } catch { Invalid { .. } => true }

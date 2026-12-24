@@ -17,15 +17,15 @@ fn audio_slice(audio: Audio, start: u64, end: u64) -> Audio fails { Invalid } {
 }
 
 fn join_audio(left: Audio, right: Audio) -> Audio fails { Invalid } {
-    if left.channels.len() == 0 { return right }
+    if left.channels.len() == 0 { return right.clone() }
     if left.channels.len() != right.channels.len() { fail Invalid { why: "incompatible channel count at edit boundary" } }
     let combined = Audio {}
     for c in 0..left.channels.len() {
         let plane = left.channels[c]
         for value in right.channels[c] { plane.push(value) }
-        combined.channels.push(plane)
+        combined.channels.push(plane.clone())
     }
-    combined
+    combined.clone()
 }
 
 fn edge_split(count: u64) -> u64 {

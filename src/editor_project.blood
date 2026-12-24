@@ -1,17 +1,19 @@
 namespace groove
 
+@derive(std.Json)
 struct EditorProject {
     edit: Montage,
     channels: u64,
     wasm: str,
 }
 
-fn editor_options(source: Recording, args: Vec<str>, initial: Option<Montage>) -> StudyOptions fails { Invalid } {
+fn editor_options(source: Recording, given: Vec<str>, initial: Option<Montage>) -> StudyOptions fails { Invalid } {
+    let args = given.clone()
     if initial is .Some(edit) {
         let _ = montage_plan(edit,source.format)?
         args.push("--range")
-        args.push("${edit.region.start}")
-        args.push("${edit.region.end}")
+        args.push("${edit.r#region.start}")
+        args.push("${edit.r#region.end}")
     }
     study_options(args,source)?
 }
@@ -22,17 +24,17 @@ fn initial_montage(w: Wave, options: StudyOptions) -> Montage {
     if name.trim() == "" || name.len() > 230 { name = "Untitled" }
     Montage {
         title: "$name edit", version: 1, rate: w.rate, samples: w.total,
-        region: span, cuts: [Cut { start: span.start, end: span.end }],
+        r#region: span, cuts: [Cut { start: span.start, end: span.end }],
     }
 }
 
 fn editor_project(w: Wave, options: StudyOptions, initial: Option<Montage>, wasm: str) -> EditorProject fails { Invalid } {
-    let edit = initial ?? initial_montage(w,options)
+    let edit = initial.clone() ?? initial_montage(w,options)
     let _ = montage_plan(edit,w)?
-    if edit.region.start != options.range.start || edit.region.end != options.range.end {
+    if edit.r#region.start != options.range.start || edit.r#region.end != options.range.end {
         fail Invalid { why: "editor preview region differs from the edit list" }
     }
-    EditorProject { edit: edit, channels: w.channels, wasm: wasm }
+    EditorProject { edit: edit, channels: w.channels, wasm: wasm.clone() }
 }
 
 fn editor_code(bytes: [u8]) -> str fails { Invalid } {
@@ -41,5 +43,5 @@ fn editor_code(bytes: [u8]) -> str fails { Invalid } {
     for i in 0..8 {
         if bytes[i] != signature[i] { fail Invalid { why: "rebuild the editor with mise run editor-module" } }
     }
-    std.enc.base64_encode(bytes)
+    std.enc.base64_str(bytes, .Standard)
 }

@@ -26,8 +26,8 @@ test "all practice timbres share the score clock and silence" {
     for name in ["wire","nylon","reed"] {
         let wav = voiced_duet(lesson,name)?
         assert wav.len() == 8044
-        for i in 44..44+667*4 { assert wav[i] == 0 }
-        for i in 44+1667*4..8044 { assert wav[i] == 0 }
+        for i in 44u64..44+667*4 { assert wav[i] == 0 }
+        for i in 44u64+1667*4..8044 { assert wav[i] == 0 }
     }
     let bad = try { voiced_duet(lesson,"unknown")?; false } catch { Invalid { .. } => true }
     assert bad

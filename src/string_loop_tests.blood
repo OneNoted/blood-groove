@@ -4,15 +4,15 @@ test "fractional delay reproduces constants and cubic sample paths" {
     let source: Vec<f64> = [0.0,1.0,8.0,27.0,64.0,125.0,216.0]
     for i in 0..32 {
         let x = 1.0+i.to_f64()/8.0
-        assert (string_tap(source.view_of(),x)-x*x*x).abs() < 0.0000001
+        assert (string_tap(source,x)-x*x*x).abs() < 0.0000001
     }
     let flat: Vec<f64> = [-1.0,-1.0,-1.0,-1.0]
-    assert (string_tap(flat.view_of(),1.72)+1.0).abs() < 0.000001
+    assert (string_tap(flat,1.72)+1.0).abs() < 0.000001
 }
 
 test "wire and nylon string loops stay finite at both bent score extremes" {
     for name in ["wire","nylon"] {
-        for hz in [52.0,1320.0] {
+        for hz in [52.0f64,1320.0] {
             let state = strike_string(hz,string_tone(name)?,17)
             let peak = 0.0
             let energy = 0.0

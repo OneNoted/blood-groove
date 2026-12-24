@@ -14,13 +14,13 @@ test "filter memory crosses input packet boundaries and decays under DC" {
     let state = loud_channel(48000,16,1.0)?
     let block: Vec<i64> = []
     for i in 0..4000 { block.push(-32768i64) }
-    let complete = state
-    let first = accumulate_loud(mut state,block.view_of(),0,37)
-    let rest = accumulate_loud(mut state,block.view_of(),37,4000)
-    let total = accumulate_loud(mut complete,block.view_of(),0,4000)
+    let complete = state.clone()
+    let first = accumulate_loud(mut state,block,0,37)
+    let rest = accumulate_loud(mut state,block,37,4000)
+    let total = accumulate_loud(mut complete,block,0,4000)
     assert (first+rest-total).abs() < 0.00000001
     assert state.peak == 32768
-    assert accumulate_loud(mut state,block.view_of(),0,4000) < 0.000000001
+    assert accumulate_loud(mut state,block,0,4000) < 0.000000001
 }
 
 test "surround energy is weighted and LFE contributes to peak only" {
@@ -28,9 +28,9 @@ test "surround energy is weighted and LFE contributes to peak only" {
     let planes = loud_channels(w)?
     assert planes[3].weight == 0.0 && planes[4].weight == 1.41
     let samples = [-8388608i64,0i64,0i64]
-    let center = accumulate_loud(mut planes[2],samples.view_of(),0,3)
-    let side = accumulate_loud(mut planes[4],samples.view_of(),0,3)
-    let lfe = accumulate_loud(mut planes[3],samples.view_of(),0,3)
+    let center = accumulate_loud(mut planes[2],samples,0,3)
+    let side = accumulate_loud(mut planes[4],samples,0,3)
+    let lfe = accumulate_loud(mut planes[3],samples,0,3)
     assert (side/center-1.41).abs() < 0.00000001
     assert lfe == 0.0 && planes[3].peak == 8388608
 }

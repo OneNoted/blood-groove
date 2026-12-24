@@ -30,14 +30,14 @@ test "bad album metadata fails before opening a source" {
 
 test "album size limits include the separate lead-out slot" {
     let album = album_manifest(test_record())?
-    let part = album.tracks[0]
-    for i in 2..100 { album.tracks.push(part) }
+    let part = album.tracks[0].clone()
+    for i in 2..100 { album.tracks.push(part.clone()) }
     album.cd = true
     let rejected = try { album_check(album)?; false } catch { Invalid { .. } => true }
     assert rejected
     album.cd = false
     album_check(album)?
-    for i in 100..255 { album.tracks.push(part) }
+    for i in 100..255 { album.tracks.push(part.clone()) }
     rejected = try { album_check(album)?; false } catch { Invalid { .. } => true }
     assert rejected
 }

@@ -1,5 +1,6 @@
 namespace groove
 
+@derive(std.Json)
 struct CoachOptions {
     channel: str,
     start: u64 = 0,
@@ -15,14 +16,14 @@ fn coach_options(args: Vec<str>, rate: u64, channels: u64) -> CoachOptions fails
     while i < args.len() {
         let key = args[i]
         if seen.contains(key) { fail Invalid { why: "duplicate practice option: $key" } }
-        seen.insert(key,true)
+        seen.insert(key.clone(),true)
         i += 1
         if key == "--partials" { opts.partials = true; continue }
         if key == "--json" { opts.json = true; continue }
         if i >= args.len() { fail Invalid { why: "missing value for $key" } }
         if key == "--channel" {
             let _ = time_field(args[i],channels-1)?
-            opts.channel = args[i]
+            opts.channel = args[i].clone()
         }
         else if key == "--start" { opts.start = edit_position(args[i],rate)? }
         else if key == "--tolerance" { opts.tolerance = lesson_number(args[i],100)? }
@@ -30,7 +31,7 @@ fn coach_options(args: Vec<str>, rate: u64, channels: u64) -> CoachOptions fails
         i += 1
     }
     if opts.tolerance == 0 { fail Invalid { why: "use a tolerance of 1 through 100 cents" } }
-    opts
+    opts.clone()
 }
 
 fn coach_file(lesson: Lesson, path: str, args: Vec<str>) -> str needs { std.sys.Fs } fails { Invalid, std.sys.IoError } {
@@ -48,7 +49,7 @@ fn coach_file(lesson: Lesson, path: str, args: Vec<str>) -> str needs { std.sys.
     while reader.position < reader.window.end {
         let audio = next_audio(fd,mut reader)?
         let samples = project(audio,w.bits,opts.channel)?
-        scan_practice(mut scan,samples.view_of())?
+        scan_practice(mut scan,samples)?
     }
     let report = practice_report(chart,scan,opts)?
     if opts.json { "${std.json.encode(report)}\n" } else { coach_text(report) }

@@ -1,5 +1,6 @@
 namespace groove
 
+@derive(std.Json)
 struct MarkOptions {
     attenuation: u64 = 60,
     hold: u64,
@@ -7,25 +8,29 @@ struct MarkOptions {
     rails: u64 = 3,
 }
 
-copy struct QuietInterval {
+@derive(Copy, std.Json)
+struct QuietInterval {
     start: u64,
     end: u64,
     interruptions: u64 = 0,
 }
 
-copy struct EndpointInterval {
+@derive(Copy, std.Json)
+struct EndpointInterval {
     channel: u64,
     start: u64,
     end: u64,
     value: i64,
 }
 
+@derive(std.Json)
 struct Marks {
     threshold: u64,
     quiet: Vec<QuietInterval> = [],
     endpoints: Vec<EndpointInterval> = [],
 }
 
+@derive(std.Json)
 struct Marker {
     position: u64,
     full: i64,
@@ -39,7 +44,7 @@ fn marker(start: u64, depth: u64, channels: u64, options: MarkOptions) -> Marker
     let full = 1u64 << (depth-1)
     let threshold = (full.to_f64()*10.0f64.pow(-options.attenuation.to_f64()/20.0)).floor().to_u64()
     let scan = Marker {
-        position: start, full: full.to_i64(), options: options,
+        position: start, full: full.to_i64(), options: options.clone(),
         current: QuietInterval { start: start, end: start },
         result: Marks { threshold: threshold },
     }
@@ -94,5 +99,5 @@ fn mark_audio(mut scan: Marker, audio: Audio) fails { Invalid } {
 fn finish_marks(mut scan: Marker) -> Marks fails { Invalid } {
     close_quiet(mut scan)?
     for c in 0..scan.runs.len() { close_endpoint(mut scan,c)? }
-    scan.result
+    scan.result.clone()
 }

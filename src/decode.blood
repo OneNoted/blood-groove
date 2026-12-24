@@ -1,5 +1,6 @@
 namespace groove
 
+@derive(std.Json)
 struct Audio {
     channels: Vec<Vec<i64>> = [],
     coding: Vec<Coding> = [],
@@ -40,8 +41,8 @@ fn decode_packet(data: [u8], info: StreamInfo, packet: Packet) -> Audio fails { 
     padding_bits(frame,mut pos)?
     if pos != frame.len()*8 { fail Invalid { why: "unexpected data after subframes at byte $start" } }
     if header.assignment >= 8 {
-        let left = audio.channels[0]
-        let right = audio.channels[1]
+        let left = std.mem.take(mut audio.channels[0])
+        let right = std.mem.take(mut audio.channels[1])
         undo_stereo(mut left,mut right,header.assignment,info.bits)?
         audio.channels[0] = left
         audio.channels[1] = right

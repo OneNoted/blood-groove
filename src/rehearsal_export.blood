@@ -7,7 +7,7 @@ fn rehearsal_template(base: StudyTemplate, panel: str, css: str, controls: str) 
         result.styles = "${base.styles}\n$css"
         result.script = "${base.script}\n$controls"
     }
-    result
+    result.clone()
 }
 
 fn with_rehearsal(base: StudyTemplate) -> StudyTemplate needs { std.sys.Fs } fails { Invalid, std.sys.IoError } {

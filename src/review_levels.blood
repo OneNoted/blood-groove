@@ -1,5 +1,6 @@
 namespace groove
 
+@derive(std.Json)
 struct ReviewBar {
     moment: Window,
     short: Option<Window> = .None,
@@ -8,6 +9,7 @@ struct ReviewBar {
     retained: bool,
 }
 
+@derive(std.Json)
 struct ReviewEvent {
     kind: str,
     label: str,
@@ -16,6 +18,7 @@ struct ReviewEvent {
     detail: str,
 }
 
+@derive(std.Json)
 struct GainPreview {
     target: f64,
     db: f64,
@@ -24,6 +27,7 @@ struct GainPreview {
     limited: bool,
 }
 
+@derive(std.Json)
 struct MixReview {
     integrated: Integrated,
     span: Option<LoudRange>,
@@ -97,11 +101,11 @@ fn review_peaks(mut review: MixReview) {
 fn finish_review(meter: ProgrammeMeter) -> MixReview fails { Invalid } {
     let levels = loud_result(meter.loud,true)?
     let peaks = headroom_result(meter.headroom)?
-    let result = MixReview { integrated: levels.integrated, span: levels.range_lu, peaks: peaks }
+    let result = MixReview { integrated: levels.integrated.clone(), span: levels.range_lu.clone(), peaks: peaks.clone() }
     result.csv = loud_csv(levels)
     review_bars(mut result,levels)
     review_peaks(mut result)
-    let source = Programme { levels: levels, peaks: peaks }
+    let source = Programme { levels: levels.clone(), peaks: peaks }
     if levels.integrated.lufs is .Some {
         for step in 0..19 {
             let target = step.to_f64()-26.0

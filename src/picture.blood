@@ -1,5 +1,6 @@
 namespace groove
 
+@derive(std.Json)
 struct Picture {
     index: u64 = 0,
     block: u64 = 0,
@@ -26,7 +27,7 @@ fn picture_role(kind: u64) -> str {
         "Lead artist","Artist","Conductor","Ensemble","Composer","Lyricist","Recording location",
         "Recording session","Performance","Film still","Brightly colored fish","Illustration","Artist logo","Publisher logo",
     ]
-    if kind < names.len() { names[kind] } else { "Reserved" }
+    if kind < names.len() { names[kind].clone() } else { "Reserved" }
 }
 
 fn picture_string(bytes: [u8], mut at: u64, media: bool) -> str fails { Invalid } {
@@ -53,7 +54,7 @@ fn read_picture(bytes: [u8], base: u64) -> Picture fails { Invalid } {
         fail Invalid { why: "picture payload length disagrees with block" }
     }
     Picture {
-        kind: kind, role: picture_role(kind), media: media, description: description,
+        kind: kind, role: picture_role(kind), media: media.clone(), description: description,
         width: be32(bytes,at), height: be32(bytes,at+4), depth: be32(bytes,at+8), colors: be32(bytes,at+12),
         offset: base+at+20, length: be32(bytes,at+16), linked: media == "-->",
     }
@@ -82,7 +83,7 @@ fn picture_body(p: Picture, data: [u8]) -> Vec<u8> fails { Invalid } {
     if 32+p.media.len()+p.description.len()+data.len() > 16777215 { fail Invalid { why: "picture exceeds FLAC metadata limit" } }
     let bytes: Vec<u8> = []
     put_be(mut bytes,p.kind,4)
-    for value in [p.media,p.description] {
+    for value in [p.media.clone(),p.description.clone()] {
         put_be(mut bytes,value.len(),4)
         bytes.push_str(value)
     }
@@ -92,10 +93,10 @@ fn picture_body(p: Picture, data: [u8]) -> Vec<u8> fails { Invalid } {
 }
 
 fn picture_text(items: Vec<Picture>) -> str {
-    let text = std.text.to_bytes("Index\tRole\tMedia\tPixels\tBytes\tDescription\n")
+    let text = std.bytes.of_str("Index\tRole\tMedia\tPixels\tBytes\tDescription\n")
     for p in items {
         let media = if p.linked { "Link" } else { p.media }
         text.push_str("${p.index}\t${p.role}\t$media\t${p.width}×${p.height}\t${p.length}\t${printable(p.description)}\n")
     }
-    std.text.from_utf8_slice(text.view_of()) ?? ""
+    std.text.from_utf8_slice(text) ?? ""
 }

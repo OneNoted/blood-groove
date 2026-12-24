@@ -1,5 +1,6 @@
 namespace groove
 
+@derive(std.Json)
 struct StudyImage {
     media: str,
     width: u64,
@@ -14,7 +15,7 @@ fn study_image(p: Picture, data: [u8]) -> StudyImage fails { Invalid } {
         fail Invalid { why: "study art must fit 8192 pixels per side and 24 megapixels" }
     }
     StudyImage {
-        media: image.media, width: image.width, height: image.height, bytes: std.enc.base64_encode(data),
+        media: image.media, width: image.width, height: image.height, bytes: std.enc.base64_str(data, .Standard),
     }
 }
 
@@ -26,7 +27,7 @@ fn study_cover(fd: std.os.Fd, source: Recording, art: Option<u64>) -> Option<Stu
             if block.kind != 6 { continue }
             if count == index {
                 let body = read_extent(fd,block.offset+4,block.length)?
-                let p = read_picture(body.view_of(),0)?
+                let p = read_picture(body,0)?
                 return .Some(study_image(p,body[p.offset..p.offset+p.length])?)
             }
             count += 1

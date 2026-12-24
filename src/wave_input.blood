@@ -2,20 +2,20 @@ namespace groove
 
 fn read_extent(fd: std.os.Fd, at: u64, length: u64) -> Vec<u8> needs { std.sys.Fs } fails { Invalid, std.sys.IoError } {
     let data: Vec<u8> = []
-    let got = std.sys.Fs.read_at(fd,at,length,mut data)?
+    let got = read_into(fd,at,length,mut data)?
     if got != length { fail Invalid { why: "truncated input at byte ${at+got}" } }
     data
 }
 
 fn wave_file(fd: std.os.Fd, size: u64) -> Wave needs { std.sys.Fs } fails { Invalid, std.sys.IoError } {
     let root = read_extent(fd,0,12)?
-    let d = wave_directory(root.view_of(),size)?
+    let d = wave_directory(root,size)?
     while d.next < d.end {
         let header = read_extent(fd,d.next,8)?
-        observe_chunk(mut d,header.view_of())?
+        observe_chunk(mut d,header)?
     }
     let format = read_extent(fd,d.format,d.length)?
-    finish_wave(d,format.view_of())?
+    finish_wave(d,format)?
 }
 
 fn pcm_window(fd: std.os.Fd, info: Wave, start: u64, end: u64) -> Audio needs { std.sys.Fs } fails { Invalid, std.sys.IoError } {
@@ -24,5 +24,16 @@ fn pcm_window(fd: std.os.Fd, info: Wave, start: u64, end: u64) -> Audio needs { 
     let local = info
     local.offset = 0
     local.total = end-start
-    pcm_read(data.view_of(),local,0,local.total)?
+    pcm_read(data,local,0,local.total)?
+}
+
+fn read_into(fd: std.os.Fd, at: u64, length: u64, mut data: Vec<u8>) -> u64 needs { std.sys.Fs } fails { std.sys.IoError } {
+    let start = data.len()
+    while data.len()-start < length {
+        let chunk = std.bytes.Bytes.new()
+        let got = std.sys.Fs.read_at(fd,at+data.len()-start,length-(data.len()-start),mut chunk)?
+        if got == 0 { break }
+        for i in 0..chunk.len() { data.push(chunk.view_of()[i]) }
+    }
+    data.len()-start
 }

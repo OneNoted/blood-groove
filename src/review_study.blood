@@ -1,11 +1,13 @@
 namespace groove
 
+@derive(std.Json)
 struct ChapterReading {
     number: u64,
     level: Option<f64>,
     sample_peak: Option<f64>,
 }
 
+@derive(std.Json)
 struct ReviewState {
     meter: ProgrammeMeter,
     format: Wave,
@@ -17,11 +19,12 @@ struct ReviewState {
 fn start_review(source: Recording, opts: StudyOptions, chapters: Vec<Chapter>) -> Option<ReviewState> fails { Invalid } {
     if !opts.review { return .None }
     let meter = begin_review(source.format,opts.range,opts.ceiling)?
-    .Some(ReviewState { meter: meter, format: source.format, chapters: chapters })
+    .Some(ReviewState { meter: meter, format: source.format.clone(), chapters: chapters.clone() })
 }
 
 fn review_audio(mut state: Option<ReviewState>, audio: Audio) fails { Invalid } {
-    if state is .Some(r) {
+    if std.mem.take(mut state) is .Some(running) {
+        let r = running.clone()
         let start = r.meter.loud.range.start+r.meter.loud.samples
         let end = start+audio.channels[0].len()
         feed_programme(mut r.meter,audio)?
@@ -30,7 +33,7 @@ fn review_audio(mut state: Option<ReviewState>, audio: Audio) fails { Invalid } 
             if item.start >= end { break }
             let span = Window { start: item.start, end: item.end }
             if r.current is .None { r.current = .Some(begin_loudness(r.format,span)?) }
-            let active = r.current ?? fail Invalid { why: "missing chapter meter" }
+            let active = std.mem.take(mut r.current) ?? fail Invalid { why: "missing chapter meter" }
             let a = if item.start < start { start } else { item.start }
             let b = if item.end > end { end } else { item.end }
             if a >= b { fail Invalid { why: "unexpected cue sequence in review" } }
@@ -48,8 +51,8 @@ fn end_review(state: Option<ReviewState>, source: Recording) -> Option<MixReview
     if state is .Some(r) {
         if r.readings.len() != r.chapters.len() { fail Invalid { why: "missing chapter levels" } }
         let result = finish_review(r.meter)?
-        result.cues = r.readings
-        for event in review_repairs(source,r.meter.loud.range)? { result.events.push(event) }
+        result.cues = r.readings.clone()
+        for event in review_repairs(source,r.meter.loud.range)? { result.events.push(event.clone()) }
         return .Some(result)
     }
     .None

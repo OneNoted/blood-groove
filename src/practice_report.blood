@@ -3,23 +3,23 @@ namespace groove
 fn practice_report(chart: Exercise, scan: PracticeScan, opts: CoachOptions) -> Coaching fails { Invalid } {
     let readings = finish_practice(scan)?
     let report = Coaching {
-        channel: opts.channel, rate: chart.rate, reference: chart.reference, tolerance: opts.tolerance,
+        channel: opts.channel.clone(), rate: chart.rate, reference: chart.reference, tolerance: opts.tolerance,
         partials: opts.partials,
     }
     for i in 0..chart.notes.len() {
         let result = assess_note(chart.notes[i],readings[i],opts.tolerance)
         if result.cents is .Some {
             report.measured += 1
-            if opts.partials { result.profile = scan.profiles[i] }
+            if opts.partials { result.profile = scan.profiles[i].clone() }
         }
         if result.verdict == "centered" { report.centered += 1 }
         report.results.push(result)
     }
-    report
+    report.clone()
 }
 
 fn partial_text(report: Coaching) -> str {
-    let text = std.text.to_bytes("\nCenter window · partials in dB relative to strongest\nLine\tNote\tBeat Hz\tPlayed Hz")
+    let text = std.bytes.of_str("\nCenter window · partials in dB relative to strongest\nLine\tNote\tBeat Hz\tPlayed Hz")
     for n in 1..9 { text.push_str("\tH$n") }
     text.push_str("\n")
     for item in report.results {
@@ -34,5 +34,5 @@ fn partial_text(report: Coaching) -> str {
         } else { text.push_str("\t·") }
         text.push_str("\n")
     }
-    std.text.from_utf8_slice(text.view_of()) ?? ""
+    std.text.from_utf8_slice(text) ?? ""
 }

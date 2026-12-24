@@ -2,7 +2,7 @@ namespace groove
 
 fn scale_audio(audio: Audio, multiplier: f64, bits: u64) -> Audio fails { Invalid } {
     let result = Audio {}
-    let limit = 1i64 << (bits-1)
+    let limit = 1i64 << (bits-1).to_i64()
     for channel in audio.channels {
         let output: Vec<i64> = []
         for sample in channel {
@@ -32,14 +32,14 @@ fn render_gain(fd: std.os.Fd, source: Recording, size: u64, dest: str, plan: Gai
     let reader = audio_reader(source,size,meter.loud.range)?
     let saved = save_metadata(fd,source)?
     let track = new_track(w,w.rate*10)
-    track.index.marks = saved.marks
+    track.index.marks = saved.marks.clone()
     while reader.position < reader.window.end {
         let raw = next_audio(fd,mut reader)?
         let audio = scale_audio(raw,plan.multiplier,w.bits)?
         feed_programme(mut meter,audio)?
-        let frame = encode_frame(w,audio,track.info.total,true,track.table.view_of(),EncodeOptions {})?
+        let frame = encode_frame(w,audio,track.info.total,true,track.table,EncodeOptions {})?
         accept_block(mut track,audio.channels[0].len(),frame.len(),false)?
-        std.sys.Fs.write_all(output,frame.view_of())?
+        std.sys.Fs.write_all(output,frame)?
     }
     let result = programme_result(meter)?
     check_gain_result(result)?

@@ -3,7 +3,7 @@ namespace groove
 fn test_sync_reading(at: u64, shift: i64, correlation: f64, status: str) -> SyncReading {
     SyncReading {
         window: Window { start: at, end: at+500 },
-        timing: LagEstimate { best: SyncPeak { shift: shift, correlation: correlation }, status: status },
+        timing: LagEstimate { best: SyncPeak { shift: shift, correlation: correlation }, status: status.clone() },
     }
 }
 
@@ -26,14 +26,14 @@ test "distributed synchronization checks sample the full common interval" {
 test "changing lag or polarity blocks auto-sync even with high peaks" {
     let first = test_sync_reading(0,7,0.98,"distinct")
     let later = test_sync_reading(100000,10,0.99,"distinct")
-    let report = sync_survey([first,later])
+    let report = sync_survey([first.clone(),later.clone()])
     assert report.status == "moving" && report.spread == 3 && (report.change_ppm ?? 0.0) == 30.0
     later.timing.best.shift = 7
-    assert sync_survey([first,later]).status == "distinct"
+    assert sync_survey([first.clone(),later.clone()]).status == "distinct"
     later.timing.best.correlation = -1.0
-    assert sync_survey([first,later]).status == "polarity"
+    assert sync_survey([first.clone(),later.clone()]).status == "polarity"
     later.timing.status = "ambiguous"
-    assert sync_survey([first,later]).status == "ambiguous"
+    assert sync_survey([first.clone(),later.clone()]).status == "ambiguous"
     assert sync_survey([first,later]).change_ppm is .None
 }
 

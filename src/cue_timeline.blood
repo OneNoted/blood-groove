@@ -1,5 +1,6 @@
 namespace groove
 
+@derive(std.Json)
 struct CueSpan {
     number: u64,
     offset: u64,
@@ -53,12 +54,12 @@ fn cue_spans(sheet: CueSheet, w: Wave, gaps: str) -> Vec<CueSpan> fails { Invali
 }
 
 fn cue_span_text(spans: Vec<CueSpan>) -> str {
-    let text = std.text.to_bytes("Track\tStart\tProgram\tEnd\tLength\tType\tPre\tISRC\n")
+    let text = std.bytes.of_str("Track\tStart\tProgram\tEnd\tLength\tType\tPre\tISRC\n")
     for item in spans {
         let kind = if item.data { "DATA" } else { "AUDIO" }
         let pre = if item.pre { "yes" } else { "no" }
         let r = item.range
         text.push_str("${item.number}\t${r.start}\t${item.program}\t${r.end}\t${r.end-r.start}\t$kind\t$pre\t${item.isrc}\n")
     }
-    std.text.from_utf8_slice(text.view_of()) ?? ""
+    std.text.from_utf8_slice(text) ?? ""
 }

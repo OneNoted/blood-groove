@@ -1,7 +1,7 @@
 namespace groove
 
 fn layout_field(name: str) -> bool {
-    name.to_ascii_lowercase() == "waveformatextensible_channel_mask"
+    std.text.ascii_lower_str(name) == "waveformatextensible_channel_mask"
 }
 
 fn validate_tag(field: TagField) fails { Invalid } {
@@ -15,23 +15,23 @@ fn tag_operation(mut tags: Comments, action: str, argument: str) fails { Invalid
     let updated: Vec<TagField> = []
     if action == "--clear" {
         for field in tags.fields {
-            if layout_field(field.name) { updated.push(field) }
+            if layout_field(field.name) { updated.push(field.clone()) }
         }
         tags.fields = updated
         return
     }
     let drop = action == "--drop"
-    let edit = if drop { TagField { name: argument, value: "" } } else { tag_field(argument)? }
+    let edit = if drop { TagField { name: argument.clone(), value: "" } } else { tag_field(argument)? }
     validate_tag(edit)?
-    if action == "--add" { tags.fields.push(edit); return }
+    if action == "--add" { tags.fields.push(edit.clone()); return }
     if !drop && action != "--set" { fail Invalid { why: "unsupported tag edit: $action" } }
-    let key = edit.name.to_ascii_lowercase()
+    let key = std.text.ascii_lower_str(edit.name)
     let inserted = false
     for field in tags.fields {
-        if field.name.to_ascii_lowercase() != key { updated.push(field) }
-        else if !drop && !inserted { updated.push(edit); inserted = true }
+        if std.text.ascii_lower_str(field.name) != key { updated.push(field.clone()) }
+        else if !drop && !inserted { updated.push(edit.clone()); inserted = true }
     }
-    if !drop && !inserted { updated.push(edit) }
+    if !drop && !inserted { updated.push(edit.clone()) }
     tags.fields = updated
 }
 
@@ -40,7 +40,7 @@ fn reload_tags(mut tags: Comments, text: str) fails { Invalid } {
     if fields.len() > 100000 { fail Invalid { why: "too many tag fields" } }
     let protected: Vec<TagField> = []
     for field in tags.fields {
-        if layout_field(field.name) { protected.push(field) }
+        if layout_field(field.name) { protected.push(field.clone()) }
     }
     let seen = 0u64
     for field in fields {
@@ -52,7 +52,7 @@ fn reload_tags(mut tags: Comments, text: str) fails { Invalid } {
         } else { validate_tag(field)? }
     }
     if seen == 0 {
-        for field in protected { fields.push(field) }
+        for field in protected { fields.push(field.clone()) }
     } else if seen != protected.len() { fail Invalid { why: "incomplete speaker layout" } }
     tags.fields = fields
 }
@@ -60,5 +60,5 @@ fn reload_tags(mut tags: Comments, text: str) fails { Invalid } {
 fn tag_text(tags: Comments) -> str {
     let bytes: Vec<u8> = []
     for field in tags.fields { bytes.push_str("${field.name}=${printable(field.value)}\n") }
-    std.text.from_utf8_slice(bytes.view_of()) ?? ""
+    std.text.from_utf8_slice(bytes) ?? ""
 }

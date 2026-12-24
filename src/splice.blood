@@ -1,5 +1,6 @@
 namespace groove
 
+@derive(std.Json)
 struct Assembly {
     track: Track,
     pending: Audio = Audio {},
@@ -23,6 +24,7 @@ fn copy_selection(job: Selection, last: bool, output: std.os.Fd, mut session: As
     write_window(source,mut scan,meta.info,range,last,output,mut session)?
 }
 
+@derive(std.Json)
 struct SpliceReader {
     cursor: Cursor,
     retained: Option<Packet> = .None,
@@ -41,11 +43,11 @@ fn write_window(source: std.os.Fd, mut scan: SpliceReader, info: StreamInfo, ran
         if local.start != local.end {
             let final = last && done
             if reusable(session.pending,local,row.count,final) {
-                let frame = retime(scan.cursor.bytes.view_of(),row,info,session.track.format,session.track.info.total,scan.cursor.table.view_of())?
+                let frame = retime(scan.cursor.bytes,row,info,session.track.format,session.track.info.total,scan.cursor.table)?
                 accept_block(mut session.track,row.count,frame.len(),true)?
-                std.sys.Fs.write_all(output,frame.view_of())?
+                std.sys.Fs.write_all(output,frame)?
             } else {
-                let audio = decode_packet(scan.cursor.bytes.view_of(),info,row)?
+                let audio = decode_packet(scan.cursor.bytes,info,row)?
                 emit_audio(output,mut session,audio,local,final)?
             }
         }
@@ -60,7 +62,7 @@ fn commit_track(stage: str, dest: str, body: str, track: Track, prefix: Vec<u8>)
     let output = std.sys.Fs.open(stage,std.sys.OpenHow.CreateNew)?
     defer { let _ = try std.sys.Fs.remove(stage) }
     defer { let _ = try std.sys.Fs.close(move output) }
-    std.sys.Fs.write_all(output,prefix.view_of())?
+    std.sys.Fs.write_all(output,prefix)?
     copy_extent(source,output,0,track.bytes)?
     publish(stage,dest)?
 }

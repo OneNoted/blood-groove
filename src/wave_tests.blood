@@ -12,7 +12,7 @@ fn test_wave() -> Vec<u8> {
 
 test "odd unknown chunks keep the PCM payload aligned" {
     let source = test_wave()
-    let info = wave(source.view_of())?
+    let info = wave(source)?
     assert info.rate == 8000 && info.channels == 1 && info.bits == 8
     assert info.offset == 56 && info.total == 3 && info.stride == 1
 }
@@ -21,7 +21,7 @@ test "reject inconsistent fields and impossible chunk sizes" {
     for index in [4u64,16u64,28u64,32u64,34u64,40u64,44u64,46u64,52u64] {
         let v = test_wave()
         v[index] = 255u8
-        let bad = try { wave(v.view_of())?; false } catch { Invalid { .. } => true }
+        let bad = try { wave(v)?; false } catch { Invalid { .. } => true }
         assert bad
     }
 }
@@ -36,7 +36,7 @@ fn extensible_format() -> Vec<u8> {
 
 test "twenty valid bits in a twenty-four-bit container" {
     let raw = extensible_format()
-    let info = wave_format(raw.view_of())?
+    let info = wave_format(raw)?
     assert info.bits == 20 && info.container == 24 && info.mask == 3
     assert info.rate == 48000 && info.stride == 6 && info.channels == 2
 }
@@ -45,7 +45,7 @@ test "reject unexpected extensible subtypes and excessive valid bits" {
     for index in [16u64,18u64,24u64,37u64] {
         let raw = extensible_format()
         raw[index] = 33u8
-        let bad = try { wave_format(raw.view_of())?; false } catch { Invalid { .. } => true }
+        let bad = try { wave_format(raw)?; false } catch { Invalid { .. } => true }
         assert bad
     }
 }

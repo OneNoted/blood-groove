@@ -31,6 +31,6 @@ test "excessively short notes and incomplete files are distinct" {
     let short = try { finish_practice(scan)?; false } catch { Invalid { .. } => true }
     assert short
     let data = zeros(100)
-    scan_practice(mut scan,data.view_of())?
+    scan_practice(mut scan,data)?
     assert finish_practice(scan)?[0].len() == 0
 }

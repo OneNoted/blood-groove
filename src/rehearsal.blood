@@ -1,5 +1,6 @@
 namespace groove
 
+@derive(std.Json)
 struct RehearsalOptions {
     score: str = "",
     count_in: str = "0",
@@ -7,6 +8,7 @@ struct RehearsalOptions {
     take: str = "",
 }
 
+@derive(std.Json)
 struct RehearsalScan {
     chart: Exercise,
     opts: CoachOptions,
@@ -15,6 +17,7 @@ struct RehearsalScan {
     position: u64,
 }
 
+@derive(std.Json)
 struct Rehearsal {
     bpm: u64,
     slot: u64,
@@ -51,7 +54,8 @@ fn start_rehearsal(options: StudyOptions, rate: u64) -> Option<RehearsalScan> ne
 }
 
 fn rehearsal_audio(mut session: Option<RehearsalScan>, audio: Audio, bits: u64) fails { Invalid } {
-    if session is .Some(scan) {
+    if std.mem.take(mut session) is .Some(running) {
+        let scan = running.clone()
         let base = scan.position
         let end = base+audio.channels[0].len()
         if base < scan.chart.end && end > scan.chart.start {

@@ -1,10 +1,12 @@
 namespace groove
 
+@derive(std.Json)
 struct SyncReading {
     window: Window,
     timing: LagEstimate,
 }
 
+@derive(std.Json)
 struct SyncSurvey {
     readings: Vec<SyncReading>,
     spread: u64,
@@ -43,7 +45,7 @@ fn sync_survey(readings: Vec<SyncReading>) -> SyncSurvey {
         if peak.shift < low { low = peak.shift }
         if peak.shift > high { high = peak.shift }
         if peak.correlation*first.timing.best.correlation < 0.0 { swapped = true }
-        if status == "distinct" && reading.timing.status != "distinct" { status = reading.timing.status }
+        if status == "distinct" && reading.timing.status != "distinct" { status = reading.timing.status.clone() }
     }
     let spread = (high-low).to_u64()
     let ppm: Option<f64> = .None
@@ -53,11 +55,11 @@ fn sync_survey(readings: Vec<SyncReading>) -> SyncSurvey {
         let change = last.timing.best.shift-first.timing.best.shift
         ppm = .Some(change.to_f64()*1000000.0/(last.window.start-first.window.start).to_f64())
     }
-    SyncSurvey { readings: readings, spread: spread, status: status, change_ppm: ppm }
+    SyncSurvey { readings: readings.clone(), spread: spread, status: status, change_ppm: ppm }
 }
 
 fn survey_text(report: SyncSurvey) -> str {
-    let out = std.text.to_bytes("Start\tEnd\tDelay\tSigned match\tStatus\n")
+    let out = std.bytes.of_str("Start\tEnd\tDelay\tSigned match\tStatus\n")
     for item in report.readings {
         let peak = item.timing.best
         out.push_str("${item.window.start}\t${item.window.end}\t${peak.shift}\t${hundredths(peak.correlation*100.0)}%\t${item.timing.status}\n")
@@ -65,5 +67,5 @@ fn survey_text(report: SyncSurvey) -> str {
     out.push_str("Spread ${report.spread} samples")
     if report.change_ppm is .Some(change) { out.push_str(" · endpoint change ${hundredths(change)} ppm") }
     out.push_str("\n")
-    std.text.from_utf8_slice(out.view_of()) ?? ""
+    std.text.from_utf8_slice(out) ?? ""
 }

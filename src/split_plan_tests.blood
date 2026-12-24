@@ -30,7 +30,7 @@ test "track identifiers may be nonsequential but credits must be unique and matc
     assert plan_split(rows,Comments {},credits)?[1].suffix == "-123.flac"
     let unmatched = try { plan_split(rows,Comments {},[SplitCredit { number: 2, title: "Unknown" }])?; false } catch { Invalid { .. } => true }
     assert unmatched
-    let duplicate = try { plan_split(rows,Comments {},[credits[0],credits[0]])?; false } catch { Invalid { .. } => true }
+    let duplicate = try { plan_split(rows,Comments {},[credits[0].clone(),credits[0].clone()])?; false } catch { Invalid { .. } => true }
     assert duplicate
     rows[1].data = true
     let bad = try { plan_split(rows,Comments {},[])?; false } catch { Invalid { .. } => true }

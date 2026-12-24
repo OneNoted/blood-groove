@@ -1,11 +1,13 @@
 namespace groove
 
-copy struct PracticeProbe {
+@derive(Copy, std.Json)
+struct PracticeProbe {
     index: u64,
     start: u64,
     end: u64,
 }
 
+@derive(std.Json)
 struct PracticeScan {
     end: u64,
     position: u64,
@@ -50,9 +52,9 @@ fn practice_point(mut scan: PracticeScan, probe: PracticeProbe) fails { Invalid 
     let data: Vec<f64> = []
     let cfg = scan.tracker.config
     for i in probe.start..probe.end { data.push(scan.tracker.input[i%cfg.size]) }
-    let frame = analyze_pitch(scan.tracker.plan,cfg,probe.start,data.view_of())?
+    let frame = analyze_pitch(scan.tracker.plan,cfg,probe.start,data)?
     if scan.partials && scan.readings[probe.index].len() == 1 && frame.hz > 0.0 {
-        scan.profiles[probe.index] = harmonic_profile(data.view_of(),probe.start,cfg.rate,frame.hz)
+        scan.profiles[probe.index] = harmonic_profile(data,probe.start,cfg.rate,frame.hz)
     }
     scan.readings[probe.index].push(frame)
     scan.next += 1
@@ -80,5 +82,5 @@ fn finish_practice(scan: PracticeScan) -> Vec<Vec<PitchFrame>> fails { Invalid }
     if scan.position != scan.end || scan.next < scan.probes.len() {
         fail Invalid { why: "performance is shorter than the exercise" }
     }
-    scan.readings
+    scan.readings.clone()
 }

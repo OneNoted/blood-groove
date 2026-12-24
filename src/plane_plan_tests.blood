@@ -11,7 +11,7 @@ test "a pure ramp becomes two warmups and one zero-width escape" {
     assert sink.bytes.len()*8+sink.used == p.cost
     flush_bits(mut sink)
     let pos = 0u64
-    let actual = subframe(sink.bytes.view_of(),mut pos,256,16)?
+    let actual = subframe(sink.bytes,mut pos,256,16)?
     for i in 0..256 { assert actual.values[i] == v[i] }
 }
 
@@ -25,11 +25,11 @@ test "extreme residuals are ineligible for prediction" {
 
 test "full frame planning keeps a ramp smaller than verbatim" {
     let source = test_recording(307)?
-    let compressed = encode_wave(source.view_of(),EncodeOptions { block: 256 })?
-    let direct = encode_wave(source.view_of(),EncodeOptions { block: 256, predict: false })?
+    let compressed = encode_wave(source,EncodeOptions { block: 256 })?
+    let direct = encode_wave(source,EncodeOptions { block: 256, predict: false })?
     assert compressed.len()*4 < direct.len()
-    assert std.bytes.eq(decode_wave(compressed.view_of(),0,0)?.view_of(),source.view_of())
-    assert std.bytes.eq(decode_wave(direct.view_of(),0,0)?.view_of(),source.view_of())
+    assert std.bytes.eq(decode_wave(compressed,0,0)?,source)
+    assert std.bytes.eq(decode_wave(direct,0,0)?,source)
 }
 
 test "bit lengths and shifts agree for signed low-bit padded polynomials" {
@@ -46,7 +46,7 @@ test "bit lengths and shifts agree for signed low-bit padded polynomials" {
         write_plan(mut sink,p)
         flush_bits(mut sink)
         let pos = 0u64
-        let output = subframe(sink.bytes.view_of(),mut pos,64,24)?
+        let output = subframe(sink.bytes,mut pos,64,24)?
         assert pos == p.cost
         for i in 0..64 { assert output.values[i] == v[i] }
     }

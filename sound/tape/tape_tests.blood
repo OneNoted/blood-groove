@@ -196,6 +196,12 @@ test "an audit refuses a wrong digest, a wrong seek point and dirty padding" {
     assert audit(Source.open(data)?, data)?.digest == .NotStored
 }
 
+test "a dense seek table takes no more room than the file has frames" {
+    let block = ramp(5000)
+    let header = meta.Header.read(flac_file(block, Recipe { format: stereo()?, total: 5000, block: .Some(1000), interval: .Some(1) })?)?
+    assert header.seek.points.len() == 5 && header.padding() == 0
+}
+
 test "an ID3 tag behind the audio is not taken for damage" {
     let block = ramp(1000)
     let data = flac_file(block, Recipe { format: stereo()?, total: 1000, block: .Some(256) })?

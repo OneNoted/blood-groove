@@ -53,6 +53,7 @@ pub fn Track.new(move recipe: Recipe) -> Track fails { sound.Fault } {
     if block < codec.MIN_BLOCK || block > codec.MAX_BLOCK { fail .Refused("a block has ${codec.MIN_BLOCK} to ${codec.MAX_BLOCK} samples, not $block") }
     let interval = recipe.interval ?? recipe.format.rate * SECONDS_BETWEEN_POINTS
     let points = recipe.marks.len() + (if interval == 0 { 0 } else { (recipe.total - 1) / interval + 1 })
+    if recipe.block is .Some(size) { points = std.num.min(points, (recipe.total - 1) / size + 1) }
     if points > meta.MOST_POINTS { fail .Refused("$points seek points are too many, use a longer interval") }
     recipe.tags.vendor = meta.VENDOR
     recipe.tags.set_speakers(recipe.format)

@@ -72,7 +72,7 @@ class Edits(Case):
             struct.pack_into("<h", values, at, struct.unpack_from("<h", self.pcm, at)[0] + delta)
         found = json.loads(groove("compare", self.flac, write_wave(self.work / "changed.wav", values), "--json", code=1))
         self.assertEqual([found["equal"], found["changed"], found["compared"]], [False, 3, TOTAL])
-        self.assertEqual([found["first"]["at"], found["first"]["channel"]], [1023, 1])
+        self.assertEqual([found["first"]["sample"], found["first"]["channel"]], [1023, 1])
         self.assertEqual(found["channels"], [{"changed": 2, "peak": 29}, {"changed": 2, "peak": 47}])
         self.assertTrue(query("compare", self.flac, self.wav)["equal"])
 

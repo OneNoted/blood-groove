@@ -45,7 +45,7 @@ pub fn cuttings(pieces: [cue.Piece], source: meta.Tags, credits: [Credit]) -> Ve
 
 pub fn render_cutting(source: tape.Source, data: [u8], cutting: Cutting, file: std.os.Fd) -> edit.Outcome needs { std.sys.Fs } fails { sound.Fault, std.sys.IoError } {
     let track = tape.Track.new(tape.Recipe { format: source.format, total: cutting.range.len(), tags: meta.Tags { fields: cutting.tags.clone() } })?
-    edit.copy_span(source, data, cutting.range, mut track, file)?
+    edit.copy_span(source, data, cutting.range, mut track) { mut full => full.flush(file)? }?
     track.close(file)?
     edit.Outcome { reused: track.reused, rebuilt: track.rebuilt }
 }

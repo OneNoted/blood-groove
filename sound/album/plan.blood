@@ -81,7 +81,7 @@ pub fn render(album: Album, plan: Plan, sources: [tape.Source], data: Vec<[u8]>,
         let span = sound.Span { start: piece.start, end: piece.end }
         match piece.input {
             .None => track.add_silence(span.len())?,
-            .Some(input) => edit.copy_span(sources[input - 1], data[input - 1], span, mut track, file)?,
+            .Some(input) => edit.copy_span(sources[input - 1], data[input - 1], span, mut track) { mut full => full.flush(file)? }?,
         }
         track.flush(file)?
     }

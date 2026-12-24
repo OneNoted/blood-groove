@@ -31,13 +31,13 @@ pub fn check_alike(sources: [tape.Source]) fails { sound.Fault } {
     for source in sources { source.check_like(sources[0])? }
 }
 
-pub fn copy_span(source: tape.Source, data: [u8], span: sound.Span, mut track: tape.Track, file: std.os.Fd) needs { std.sys.Fs } fails { sound.Fault, std.sys.IoError } {
+pub fn copy_span(source: tape.Source, data: [u8], span: sound.Span, mut track: tape.Track, added: (mut tape.Track) -> () fails E) fails { sound.Fault, E } {
     match source.kind {
         .Wave(_) => {
             let reader = source.reader(data, span)
             while reader.next(source, data)? is .Some(block) {
                 track.add(block)?
-                track.flush(file)?
+                added(mut track)?
             }
         },
         .Flac(header) => {
@@ -46,7 +46,7 @@ pub fn copy_span(source: tape.Source, data: [u8], span: sound.Span, mut track: t
                 let frame = frames.next(data, header)? ?? fail .Refused("the recording ends at sample ${frames.sample}")
                 let part = frame.span().meet(span) ?? continue
                 track.keep(data, frame, part)?
-                track.flush(file)?
+                added(mut track)?
             }
         },
     }
@@ -60,7 +60,7 @@ pub struct Outcome {
 
 pub fn render(sources: [tape.Source], data: Vec<[u8]>, plan: Plan, file: std.os.Fd) -> Outcome needs { std.sys.Fs } fails { sound.Fault, std.sys.IoError } {
     let track = tape.Track.new(tape.Recipe { format: sources[0].format, total: plan.samples, tags: sources[0].tags().without(STALE_TAGS) })?
-    for piece in plan.pieces { copy_span(sources[piece.input], data[piece.input], piece.span(), mut track, file)? }
+    for piece in plan.pieces { copy_span(sources[piece.input], data[piece.input], piece.span(), mut track) { mut full => full.flush(file)? }? }
     track.close(file)?
     Outcome { reused: track.reused, rebuilt: track.rebuilt }
 }

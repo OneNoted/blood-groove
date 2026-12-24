@@ -1,4 +1,4 @@
-import { load, withoutId3 } from "./viewer.js"
+import { load } from "./viewer.js"
 
 const STEP_SAMPLES = 131072
 const COLUMNS_AT_ONCE = 256
@@ -9,7 +9,8 @@ const WINDOW_SECONDS = 0.05
 const windowFor = (rate) => 2 ** Math.min(13, Math.max(8, Math.round(Math.log2(rate * WINDOW_SECONDS))))
 
 let start
-const viewer = new Promise((resolve) => (start = resolve))
+let viewer = new Promise((resolve) => (start = resolve))
+let engine = null
 let recording = null
 let turn = 0
 let columns = 0
@@ -53,12 +54,19 @@ async function read(mine, checking) {
   if (checking) say({ kind: "report", turn: mine, report: recording.report() })
 }
 
-async function bytesOf(source) {
-  return withoutId3(new Uint8Array(source instanceof ArrayBuffer ? source : await source.arrayBuffer()))
+const bytesOf = async (source) => new Uint8Array(await source.arrayBuffer())
+
+function restart() {
+  turn++
+  recording = null
+  viewer = load(engine)
 }
 
 const orders = {
-  start: ({ module }) => start(load(module)),
+  start({ module }) {
+    engine = module
+    start(load(module))
+  },
   async open({ source, wide, ticket }) {
     const mine = ++turn
     const open = await viewer
@@ -105,6 +113,8 @@ onmessage = async ({ data }) => {
   try {
     await orders[data.order](data)
   } catch (error) {
-    say({ kind: "failed", order: data.order, ticket: data.ticket, why: error instanceof RangeError ? "There is not enough memory for this recording." : error.message })
+    const isFull = error instanceof RangeError || error instanceof WebAssembly.RuntimeError
+    if (error instanceof WebAssembly.RuntimeError) restart()
+    say({ kind: "failed", order: data.order, ticket: data.ticket, why: isFull ? "There is not enough memory for this recording." : error.message })
   }
 }

@@ -12,7 +12,7 @@
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="Groove">
 <meta property="og:title" content="Look inside a FLAC file">
-<meta property="og:description" content="See the spectrogram of a recording, check every frame, and save any passage as FLAC without coding it again. It runs in your browser and uploads nothing.">
+<meta property="og:description" content="See the spectrogram of a recording, check every frame, and cut out any passage without losing a sample. It runs in your browser and uploads nothing.">
 <meta property="og:url" content="https://onenoted.github.io/blood-groove/">
 <meta property="og:image" content="https://onenoted.github.io/blood-groove/card.png">
 <meta property="og:image:width" content="1200">
@@ -74,7 +74,7 @@
 <div class="words">
 <h1 id="title">Look inside a FLAC file</h1>
 <div class="lead">
-<p>See the spectrogram of a recording, check every frame, and save any passage as FLAC without coding it again. Your file stays in this browser.</p>
+<p>See the spectrogram of a recording, check every frame, and cut out any passage without losing a sample. Your file stays in this browser.</p>
 <p class="open"><label class="button" for="file">Open a recording</label><input id="file" type="file" accept=".flac,.wav,.wave,audio/flac,audio/x-flac,audio/wav,audio/x-wav"> <span>or drop a FLAC or WAV here</span></p>
 </div>
 </div>
@@ -85,7 +85,7 @@
 <div class="name"><h2 id="name">Citrus FM</h2><p id="format">FLAC, 24 kHz, 16 bit, stereo</p></div>
 <div class="examples switch" role="group" aria-label="Examples">
 <button type="button" data-example="citrus.flac" data-name="Citrus FM" aria-pressed="true">Citrus FM</button>
-<button type="button" data-example="after-mp3.flac" data-name="Citrus FM, after an MP3" data-prefer="linear" aria-pressed="false">The same, after an MP3</button>
+<button type="button" data-example="after-mp3.flac" data-name="Citrus FM, after an MP3" data-prefer="linear" data-note="Above 7.7 kHz there is nothing left. The MP3 threw it away, and yet this FLAC file passes every check." aria-pressed="false">The same, after an MP3</button>
 <button type="button" data-example="cairn.flac" data-name="Cairn" aria-pressed="false">Six strings</button>
 </div>
 </div>
@@ -135,7 +135,7 @@
 <p>FLAC keeps exactly what it was given. If that was an MP3, the top of the picture is missing: an MP3 of 128 kbit/s usually ends near 16 or 17 kHz, and above that line there is nothing.</p>
 <p>Here is the demo song twice, first as it was made, then after a trip through an MP3 of 48 kbit/s. Both files are FLAC, and both pass every check.</p>
 <p>Take a missing top as a hint and not as proof. Old tapes and quiet music have no treble either, and a good MP3 of 320 kbit/s only ends near 20 kHz.</p>
-<p><button type="button" class="button" data-example="after-mp3.flac" data-name="Citrus FM, after an MP3" data-prefer="linear">Look at the second one above</button></p>
+<p><button type="button" class="button" data-example="after-mp3.flac" data-name="Citrus FM, after an MP3" data-prefer="linear" data-note="Above 7.7 kHz there is nothing left. The MP3 threw it away, and yet this FLAC file passes every check.">Look at the second one above</button></p>
 </div>
 <figure>
 <img src="before.webp" width="720" height="240" loading="lazy" alt="Spectrogram of the original song. The drum strokes reach up to 12 kHz">

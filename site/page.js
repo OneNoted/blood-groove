@@ -18,6 +18,7 @@ const say = (id, text) => ($(id).textContent = text)
 const count = (value) => value.toLocaleString("en-US")
 const plural = (value, one, many) => `${count(value)} ${value === 1 ? one : many}`
 const clamp = (value, least, most) => Math.min(most, Math.max(least, value))
+const weigh = (bytes) => (bytes < 1e6 ? `${Math.max(1, Math.round(bytes / 1000))} KB` : `${(bytes / 1e6).toFixed(1)} MB`)
 const signed = (value) => value.toFixed(1).replace("-", "−")
 const wide = () => Math.min(MOST_COLUMNS, Math.round(timeline.clientWidth * Math.min(2, devicePixelRatio)))
 
@@ -103,7 +104,7 @@ function tellPassage() {
   if (recording.kind !== "FLAC") {
     say("story", passage ? `A passage of ${length}. Saving it as FLAC loses nothing.` : "Drag across the picture to choose a passage, or save the whole recording as FLAC.")
   } else if (!passage) {
-    say("story", "Each bar under the picture is one FLAC frame. Drag across the picture to choose a passage.")
+    say("story", recording.note ?? "Each bar under the picture is one FLAC frame. Drag across the picture to choose a passage.")
   } else {
     const { kept, coded } = frames.across(passage)
     const ends = coded ? `, and the ${coded === 1 ? "one frame" : "two frames"} it cuts through ${coded === 1 ? "is" : "are"} coded again without loss` : ""
@@ -207,7 +208,7 @@ function showReport({ turn: from, report }) {
   say("factDigest", report.fault ? "not reached" : digests[report.digest])
   say("factFrames", isFlac ? `${count(frames.count)}${report.fault ? " before the damage" : ", all intact"}` : "WAV has none")
   const plain = 44 + recording.total * recording.channels * Math.ceil(recording.bits / 8)
-  say("factSize", isFlac ? `${Math.round((recording.size / plain) * 100)} % of the WAV` : `${(recording.size / 1e6).toFixed(1)} MB`)
+  say("factSize", isFlac ? `${Math.round((recording.size / plain) * 100)} % of the WAV` : weigh(recording.size))
   const top = picture.highestSound(QUIETEST_DB) / 1000
   say("factTop", top ? `${top.toFixed(1)} of ${(recording.rate / 2000).toFixed(1)} kHz` : "silence")
   say("factBits", `${report.used_bits} of ${recording.bits}`)
@@ -228,9 +229,8 @@ function showSaved({ bytes, kept, coded }) {
   link.download = name
   link.click()
   setTimeout(() => URL.revokeObjectURL(link.href), 60_000)
-  const size = bytes.length < 1e6 ? `${Math.max(1, Math.round(bytes.length / 1000))} KB` : `${(bytes.length / 1e6).toFixed(1)} MB`
   const how = form === "flac" ? ` ${count(kept)} copied, ${count(coded)} coded.` : ""
-  say("story", `Saved ${name}, ${size}.${how && ` Frames:${how}`}`)
+  say("story", `Saved ${name}, ${weigh(bytes.length)}.${how && ` Frames:${how}`}`)
 }
 
 function setTools(isOn) {
@@ -281,23 +281,23 @@ const answers = {
 worker.onmessage = ({ data }) => answers[data.kind](data)
 worker.onerror = () => refuse("The viewer could not start. It needs a browser with module workers.")
 
-function open(source, name, isExample = false) {
+function open(source, name, note, isExample = false) {
   halt()
   $("story").classList.remove("wrong")
   if (source.size > MOST_BYTES) return refuse(`${name} is larger than 1 GB. The program has no such limit.`)
-  opening = { source, name, isExample, ticket: ++tickets }
+  opening = { source, name, note, isExample, ticket: ++tickets }
   setTools(false)
   showExample()
   say("story", `Opening ${name} …`)
   worker.postMessage({ order: "open", source, wide: wide(), ticket: opening.ticket })
 }
 
-async function openExample({ example, name, prefer }) {
+async function openExample({ example, name, prefer, note }) {
   if (prefer) setScale(prefer)
   try {
     const response = await fetch(example)
     if (!response.ok) throw new Error()
-    open(await response.blob(), name, true)
+    open(await response.blob(), name, note, true)
   } catch {
     refuse(`${name} could not be loaded. Your own files still open.`)
   }

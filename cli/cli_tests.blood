@@ -150,6 +150,18 @@ test "a page holds only the panels that were asked for" {
     }
 }
 
+test "the pages inside the program are those in the studio folder" {
+    provide { std.sys.SystemFs } {
+        for (path, packed) in [
+            ("study.html", STUDY_HTML), ("study.css", STUDY_CSS), ("study.js", STUDY_JS), ("editor.html", EDITOR_HTML), ("editor.css", EDITOR_CSS), ("editor.js", EDITOR_JS),
+            ("review.html", REVIEW_HTML), ("review.css", REVIEW_CSS), ("review.js", REVIEW_JS), ("rehearsal.html", REHEARSAL_HTML), ("rehearsal.css", REHEARSAL_CSS),
+            ("rehearsal.js", REHEARSAL_JS), ("trim.html", TRIM_HTML), ("timeline.js", TIMELINE_JS),
+        ] {
+            if packed.trim_end() != std.sys.Fs.read_text("studio/$path")?.trim_end() { std.test.fail_msg("studio/$path has changed, run mise run pack") }
+        }
+    }
+}
+
 test "tables align numbers to the right and words to the left" {
     let table = Table.of(["Name", "Bytes"])
     table.row(["a", "10"])

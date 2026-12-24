@@ -1,19 +1,4 @@
 const PROGRESS = ["reading", "finished", "damaged"]
-const ID3_HEADER = 10
-const ID3_TAIL = 128
-
-const starts = (bytes, at, text) => at >= 0 && [...text].every((letter, i) => bytes[at + i] === letter.charCodeAt(0))
-
-export function withoutId3(bytes) {
-  let from = 0
-  if (starts(bytes, 0, "ID3")) {
-    const size = bytes.subarray(6, 10).reduce((sum, byte) => sum * 128 + (byte & 127), 0)
-    from = ID3_HEADER + size + (bytes[5] & 16 ? ID3_HEADER : 0)
-  }
-  if (!starts(bytes, from, "fLaC")) return bytes
-  const to = starts(bytes, bytes.length - ID3_TAIL, "TAG") ? bytes.length - ID3_TAIL : bytes.length
-  return bytes.subarray(from, to)
-}
 
 export async function load(module) {
   const { exports } = await WebAssembly.instantiate(module, {})

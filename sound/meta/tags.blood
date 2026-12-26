@@ -12,8 +12,7 @@ pub struct Tag {
 }
 
 fn is_name(text: str) -> bool {
-    for i in 0..text.len() { if text.byte(i) < ' ' || text.byte(i) > '~' || text.byte(i) == '=' { return false } }
-    true
+    std.slice.all<u8>(text) { byte => byte >= ' ' && byte <= '~' && byte != '=' }
 }
 
 pub fn Tag.parse(text: str) -> Option<Tag> {

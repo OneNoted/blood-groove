@@ -4,7 +4,7 @@ run = "blood check"
 
 [tasks.lint]
 description = "Lint every package"
-run = "blood lint cli sound mixer viewer"
+run = "blood lint"
 
 [tasks.test]
 description = "Run all tests"

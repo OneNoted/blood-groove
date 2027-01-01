@@ -47,7 +47,7 @@ fn with_all<R>(paths: [str], body: ([tape.Source], Vec<[u8]>) -> R fails E) -> R
     let files = Vec.new_linear<std.ReadMap>()
     defer unmap_all(move files)
     for path in paths { files.push_linear(tape.map(path)?) }
-    let data: Vec<[u8]> = [file.view_of() for file in files.view_linear()]
+    let data: Vec<[u8]> = [files.view_linear()[i].view_of() for i in 0..files.len()]
     let sources = [open_source(paths[i], data[i])? for i in 0..paths.len()]
     body(sources, data)?
 }
